@@ -16,7 +16,8 @@ import (
 // Look for actual membership even if a historical landing retained surface
 // fields. Only a single numeric selection enters this path. Other selectors
 // retain the existing iteration semantics.
-func (s *State) handleExplicitLaunch(p, g int, spec string, sess net.Responder) bool {
+func (s *State) handleExplicitLaunch(p, g int, args []string, sess net.Responder) bool {
+	spec := args[0]
 	if spec == "" || (spec[0] != '#' && (spec[0] < '0' || spec[0] > '9')) {
 		return false
 	}
@@ -33,7 +34,10 @@ func (s *State) handleExplicitLaunch(p, g int, spec string, sess net.Responder) 
 	if sh.Type == model.OtypeProbe && s.handleHeldProbeLaunch(p, g, id, sh, sess) {
 		return true
 	}
-	return s.handleStarPeerUndock(p, g, id, sh, sess)
+	if s.handleStarPeerUndock(p, g, id, sh, sess) {
+		return true
+	}
+	return len(args) == 1 && s.handleSurfaceLaunch(p, g, id, sh, sess)
 }
 
 func (s *State) handleHeldProbeLaunch(p, g int, id uint32, sh *model.Ship, sess net.Responder) bool {

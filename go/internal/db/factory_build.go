@@ -56,7 +56,10 @@ type PlanetFactoryBuild struct {
 	Proposed   commandrules.PlanetFactoryChange
 	Allocation FactoryAllocation
 }
-type preparedFactoryBuild struct{ checks, writes []commandRecord }
+type preparedFactoryBuild struct {
+	checks, writes []commandRecord
+	surface        *surfaceLocationCheck
+}
 
 func (out *preparedFactoryBuild) add(bucket, key []byte, before, after any, write bool) error {
 	var b, a []byte
@@ -195,6 +198,11 @@ func (s *Store) commitShipRecords(method, operation string, allocations []Factor
 			}
 			if e := s.metaFault(fmt.Sprintf(operation+".check:%d", i+1)); e != nil {
 				return commandError(CommandIO)
+			}
+		}
+		if prepared.surface != nil {
+			if err := prepared.surface.verify(tx); err != nil {
+				return err
 			}
 		}
 		if len(allocations) != 0 {
