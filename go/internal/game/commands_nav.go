@@ -25,7 +25,7 @@ func (s *State) cmdLand(p, g int, args []string, sess net.Responder) {
 		return
 	}
 
-	if s.handleProbeLanding(p, g, args[0], args[1], sess) {
+	if s.handleProbeLanding(p, g, args[0], args[1], sess) || s.handleSurfaceLand(p, g, args, sess) {
 		return
 	}
 	ships := s.shipsBySpec(p, g, args[0])

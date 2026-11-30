@@ -62,6 +62,11 @@ func TestPlanetFactoryBuildCrashChild(t *testing.T) {
 		if strings.HasPrefix(stage, "friendly-dock.") {
 			command = "dock #77 #78"
 		}
+		if strings.HasPrefix(stage, "surface-land.") {
+			sh := state.ships[77]
+			state.dirs[0][0] = model.Directory{Level: model.LevelPlan, StarNum: sh.StOrbits, PlanetNum: sh.PNumOrbits}
+			command = "land #77 0,0"
+		}
 		if strings.HasPrefix(stage, "surface-launch.") {
 			command = "launch #77"
 		}
@@ -72,9 +77,9 @@ func TestPlanetFactoryBuildCrashChild(t *testing.T) {
 			command = "land #78 #77"
 		}
 		switch stage {
-		case "surface-launch.preinstall", "star-cargo-build.preinstall", "probe-scrap.preinstall", "friendly-dock.preinstall", "peer-undock.preinstall", "probe-land.preinstall", "factory-build.preinstall", "cargo-build.preinstall", "probe-build.preinstall", "probe-launch.preinstall":
+		case "surface-land.preinstall", "surface-launch.preinstall", "star-cargo-build.preinstall", "probe-scrap.preinstall", "friendly-dock.preinstall", "peer-undock.preinstall", "probe-land.preinstall", "factory-build.preinstall", "cargo-build.preinstall", "probe-build.preinstall", "probe-launch.preinstall":
 			state.testHooks = &testHooks{beforeCommandInstall: boundary}
-		case "surface-launch.installed", "star-cargo-build.installed", "probe-scrap.installed", "friendly-dock.installed", "peer-undock.installed", "probe-land.installed", "factory-build.installed", "cargo-build.installed", "probe-build.installed", "probe-launch.installed":
+		case "surface-land.installed", "surface-launch.installed", "star-cargo-build.installed", "probe-scrap.installed", "friendly-dock.installed", "peer-undock.installed", "probe-land.installed", "factory-build.installed", "cargo-build.installed", "probe-build.installed", "probe-launch.installed":
 			state.testHooks = &testHooks{afterCommandInstall: boundary}
 		}
 	})
