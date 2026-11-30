@@ -519,7 +519,8 @@ func TestCR17SurfaceLaunchAfterLegacyLanding(t *testing.T) {
 	if orbiting.ship.Docked || orbiting.ship.WhatOrbits != model.LevelPlan || orbiting.planet.Ships != 77 || orbiting.star.AP[0] != 5 {
 		t.Fatal("fixture must start settled in planet orbit with five AP")
 	}
-	if out := f.command(t, "land #77 0,0"); !strings.Contains(out, "s77 landed on planet.") {
+	// Bare numeric selection still reaches the real legacy surface writer.
+	if out := f.command(t, "land 77 0,0"); !strings.Contains(out, "s77 landed on planet.") {
 		t.Fatal("legacy land did not complete", out)
 	}
 	landed := surfaceSaved(t, f)
@@ -585,7 +586,7 @@ func TestCR17SurfaceLaunchLegacyLocation(t *testing.T) {
 				}
 			}
 		})
-		if out := f.command(t, "land #77 0,0"); !strings.Contains(out, "landed on planet.") {
+		if out := f.command(t, "land 77 0,0"); !strings.Contains(out, "landed on planet.") {
 			t.Fatal(out)
 		}
 		expectSurfaceLaunchNoWrite(t, f, "Launch deferred", ModeServing)

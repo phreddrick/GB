@@ -41,7 +41,7 @@ func (s *State) runSurfaceLaunch(p, g int, id uint32, sess net.Responder) {
 		fail()
 		return
 	}
-	w, in, pending, err := s.surfaceLaunchStage(p, g, id)
+	w, orbit, pending, err := s.surfaceStage(p, g, id)
 	if err != nil || !w.owns() {
 		fail()
 		return
@@ -50,6 +50,9 @@ func (s *State) runSurfaceLaunch(p, g int, id uint32, sess net.Responder) {
 		_ = sess.Send("Launch deferred: surface records are unsettled; retry after the next persisted turn.\n")
 		return
 	}
+	sh := w.ships[id].before
+	in := commandrules.SurfaceLaunch{Player: p, Governor: g, Selected: id, Race: w.races[p].before,
+		Star: w.stars[sh.StOrbits].before, Planet: w.planets[[2]uint8{sh.StOrbits, sh.PNumOrbits}].before, Orbit: orbit}
 	change, err := commandrules.PlanSurfaceLaunch(in, s.cfg)
 	switch {
 	case errors.Is(err, commandrules.ErrSurfaceOverloaded):
@@ -120,50 +123,46 @@ func (s *State) reportSurfaceLaunch(in commandrules.SurfaceLaunch, sh *model.Shi
 	sendf(sess, "%s launched from planet, using %.1f fuel.\n", name, change.Fuel)
 }
 
-func (s *State) surfaceLaunchStage(p, g int, id uint32) (*commandWorkspace, commandrules.SurfaceLaunch, bool, error) {
-	var in commandrules.SurfaceLaunch
+func (s *State) surfaceStage(p, g int, id uint32) (*commandWorkspace, []*model.Ship, bool, error) {
 	bad := commandrules.ErrSurfaceLaunchInput
 	if p < 1 || p > model.MaxPlayers || g < 0 || g > model.MaxGovernors || s.sdata == nil {
-		return nil, in, false, bad
+		return nil, nil, false, bad
 	}
 	w := newCommandWorkspace(s)
 	w.scope = &workspaceScope{p, g, s.dirs[p-1][g]}
-	race, err := w.race(p)
-	if err != nil {
-		return w, in, false, err
+	if _, err := w.race(p); err != nil {
+		return w, nil, false, err
 	}
 	sh, err := w.ship(id)
 	if err != nil {
-		return w, in, false, err
+		return w, nil, false, err
 	}
 	actor := surfaceLocationView{w.star, w.planet, w.ship, s.surfaceLaunchMembership}
 	orbit, historical, _, err := actor.locate(id, sh, sh.StOrbits, sh.PNumOrbits)
 	if err != nil {
-		return w, in, false, err
+		return w, nil, false, err
 	}
 	stored := surfaceLocationView{s.store.GetStar, s.store.GetPlanet, s.store.GetShip, s.store.SurfaceLaunchMembership}
 	saved, err := stored.ship(id)
 	if err != nil || (saved != nil && saved.Number != id) {
-		return w, in, false, bad
+		return w, nil, false, bad
 	}
 	_, historicalSaved, heldSaved, err := stored.locate(id, saved, sh.StOrbits, sh.PNumOrbits)
 	if err != nil {
-		return w, in, false, err
+		return w, nil, false, err
 	}
-	in = commandrules.SurfaceLaunch{Player: p, Governor: g, Selected: id, Race: race,
-		Star: w.stars[sh.StOrbits].before, Planet: w.planets[[2]uint8{sh.StOrbits, sh.PNumOrbits}].before, Orbit: orbit}
 	if heldSaved {
 		// The independently validated saved hold explains the stale surface
 		// fields. The ordinary location walker assumes those fields are
 		// authoritative, so use the hold proof here for deferral only.
 		r, err := s.store.GetRace(p)
 		if err != nil || r == nil || r.PlayerNum != p {
-			return w, in, false, bad
+			return w, nil, false, bad
 		}
-		return w, in, true, nil
+		return w, orbit, true, nil
 	}
 	pending, err := s.walkAdmission(w, id)
-	return w, in, pending || historical || historicalSaved, err
+	return w, orbit, pending || historical || historicalSaved, err
 }
 
 func (s *State) surfaceLaunchMembership(id uint32) (commandrules.SurfaceMembership, error) {

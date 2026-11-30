@@ -54,12 +54,14 @@ links and competing roots HALT. Once the command is admitted, no fallback to
 the legacy writer occurs. Late conflicts, uncertain results and failed actor
 installation halt without a stale shutdown flush.
 
-A normal same-star surface landing through legacy `land` spends one star AP
+An out-of-scope same-star surface landing through legacy `land` (such as a
+bare numeric selector) spends one star AP
 in actor memory. It saves the landed ship and planet while the stored star
 still has its prior AP balance. An immediate `launch #N` of the otherwise
 eligible Shuttle defers with no additional AP debit or writes. After the next
 persisted turn settles the landing debit, the Shuttle can launch and spend
-exactly one more AP.
+exactly one more AP. The [checked explicit landing](cr17c-shuttle-surface-landing.md)
+commits its AP immediately and supports an immediate checked launch.
 
 Every confirmed change installs at its existing actor address before either
 the caller or observers see launch output. Gravity, observer and caller
