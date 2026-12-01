@@ -111,7 +111,7 @@ func (s *State) doTurn(update bool) error {
 		}
 	}
 
-	// --- Per-star / per-planet processing ---
+	// --- Star stability and planetary motion before ship actions ---
 	// planetCount counts non-asteroid planets (mirrors Planet_count in C).
 	planetCount := 0
 	for i, star := range s.stars {
@@ -136,7 +136,6 @@ func (s *State) doTurn(update bool) error {
 			if update {
 				s.movePlanet(star, planet, i, int(pnum))
 			}
-			s.doPlanet(star, planet, i, int(pnum), update)
 		}
 	}
 
@@ -181,6 +180,23 @@ func (s *State) doTurn(update bool) error {
 	for _, ship := range s.ships {
 		if ship != nil && ship.Alive && ship.Type == model.StypeMissile && s.shipAttacksPlanet(ship) {
 			s.doMissile(ship)
+		}
+	}
+
+	// Like doturn.c, run planet interiors after ship actions, the rebuilt
+	// orbit lists and the late weapon passes. The consumer sees this update's
+	// temperature adjustments and ships at their current destinations.
+	if update {
+		for i, star := range s.stars {
+			if star == nil {
+				continue
+			}
+			s.Progress()
+			for pnum := uint8(0); pnum < star.NumPlanets; pnum++ {
+				if planet := s.planets[uint8(i)][pnum]; planet != nil {
+					s.doPlanet(star, planet, i, int(pnum), update)
+				}
+			}
 		}
 	}
 
