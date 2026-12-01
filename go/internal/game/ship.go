@@ -223,7 +223,7 @@ func (s *State) notifyStar(playerNum, governor, god, starNum int, msg string) {
 // doShip processes a single ship for one turn tick.
 // Corresponds to doship() in doship.c.
 // Called by doTurn for every live ship.
-func (s *State) doShip(ship *model.Ship, update bool) {
+func (s *State) doShip(ship *model.Ship, update bool, presence []turnStarPresence) {
 	segments := s.cfg.MovesPerUpdate
 
 	ship.Active = true
@@ -323,6 +323,13 @@ func (s *State) doShip(ship *model.Ship, update bool) {
 		pw.Destruct += uint64(ship.Destruct)
 		pw.Popn += uint64(ship.Popn)
 		pw.Troops += uint64(ship.Troops)
+
+		// C samples star AP inputs here, before special effects, late weapons
+		// and any ships created during planet work.
+		if ship.WhatOrbits != model.LevelUniv && int(ship.StOrbits) < len(presence) {
+			presence[ship.StOrbits].ships[ship.Owner-1]++
+			presence[ship.StOrbits].popn[ship.Owner-1] += uint64(ship.Popn)
+		}
 	}
 
 	// Mark star/planet inhabited by this ship.

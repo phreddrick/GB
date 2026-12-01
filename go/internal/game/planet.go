@@ -112,6 +112,12 @@ func (s *State) doPlanet(star *model.Star, planet *model.Planet, starNum, planet
 		return // movement segments do not process planet interiors
 	}
 
+	// C chooses the sector order before planet-local ship actions and weather.
+	coords := permuteSects(planet)
+	if s.testHooks != nil && s.testHooks.orderPlanetSectors != nil {
+		s.testHooks.orderPlanetSectors(planet, coords)
+	}
+
 	numRaces := s.numRaces()
 
 	// ---- Per-race compatibility with this planet -------------------------
@@ -160,10 +166,6 @@ func (s *State) doPlanet(star *model.Star, planet *model.Planet, starNum, planet
 	var totCapt int64
 	claims := 0
 
-	coords := permuteSects(planet)
-	if s.testHooks != nil && s.testHooks.orderPlanetSectors != nil {
-		s.testHooks.orderPlanetSectors(planet, coords)
-	}
 	for _, c := range coords {
 		p := planet.SectorAt(c.x, c.y)
 
@@ -402,6 +404,22 @@ func (s *State) doPlanet(star *model.Star, planet *model.Planet, starNum, planet
 					p.Popn = 0
 					p.Troops = 0
 					p.Condition = model.SectorWasted
+				}
+			}
+			// Once revolt has triggered, intimidation draws once per sector
+			// and wastes only former-master sectors on a set draw.
+			if s.stinfo[starNum][planetNum].Intimidated {
+				for _, c := range coords {
+					if intRand(0, 1) == 0 {
+						continue
+					}
+					p := planet.SectorAt(c.x, c.y)
+					if p.Owner == planet.SlavedTo {
+						p.Owner = 0
+						p.Popn = 0
+						p.Troops = 0
+						p.Condition = model.SectorWasted
+					}
 				}
 			}
 			msg := fmt.Sprintf("\nThere has been a SLAVE REVOLT on /%s/%s!\n"+

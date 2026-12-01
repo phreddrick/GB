@@ -68,14 +68,50 @@ func (s *State) doTurn(update bool) error {
 		return fmt.Errorf("reload ships: %w", err)
 	}
 
-	// Post and clear ground-assault counters accumulated since the last turn.
-	s.outputGroundAttacks()
-
 	if update {
 		// Reset per-turn accumulators.
 		s.power = [model.MaxPlayers]model.Power{}
 		// Reset per-turn stinfo scratch data.
 		s.stinfo = [model.NumStars][model.MaxPlanets]StarPlanetInfo{}
+	}
+
+	// --- Mine pre-pass: trigger auto-detonation for armed mines ---
+	// Corresponds to `for(i=1;i<=Num_ships;i++) domine(i,0)` in doturn.c.
+	for shipNo, ship := range s.ships {
+		if ship != nil && ship.Alive && ship.Type == model.StypeMine {
+			s.doMine(shipNo, false)
+		}
+	}
+
+	// --- Star stability and planetary motion before ship actions ---
+	// planetCount counts non-asteroid planets (mirrors Planet_count in C).
+	planetCount := 0
+	for i, star := range s.stars {
+		if star == nil {
+			continue
+		}
+		s.Progress()
+		starPlanets := s.planets[uint8(i)]
+
+		if update {
+			s.fixStability(star)
+		}
+
+		for pnum := uint8(0); pnum < star.NumPlanets; pnum++ {
+			planet := starPlanets[pnum]
+			if planet == nil {
+				continue
+			}
+			if planet.Type != model.PlanetAsteroid {
+				planetCount++
+			}
+			if update {
+				s.movePlanet(star, planet, i, int(pnum))
+			}
+		}
+	}
+
+	if update {
 		// Reset VN brain accumulators.
 		s.vnTotalMad = 0
 		s.vnMostMad = 0
@@ -111,40 +147,12 @@ func (s *State) doTurn(update bool) error {
 		}
 	}
 
-	// --- Star stability and planetary motion before ship actions ---
-	// planetCount counts non-asteroid planets (mirrors Planet_count in C).
-	planetCount := 0
-	for i, star := range s.stars {
-		if star == nil {
-			continue
-		}
-		s.Progress()
-		starPlanets := s.planets[uint8(i)]
+	// Report prior ground assaults after mines and orbital motion, before ships.
+	s.outputGroundAttacks()
 
-		if update {
-			s.fixStability(star)
-		}
-
-		for pnum := uint8(0); pnum < star.NumPlanets; pnum++ {
-			planet := starPlanets[pnum]
-			if planet == nil {
-				continue
-			}
-			if planet.Type != model.PlanetAsteroid {
-				planetCount++
-			}
-			if update {
-				s.movePlanet(star, planet, i, int(pnum))
-			}
-		}
-	}
-
-	// --- Mine pre-pass: trigger auto-detonation for armed mines ---
-	// Corresponds to `for(i=1;i<=Num_ships;i++) domine(i,0)` in doturn.c.
-	for shipNo, ship := range s.ships {
-		if ship != nil && ship.Alive && ship.Type == model.StypeMine {
-			s.doMine(shipNo, false)
-		}
+	var presence []turnStarPresence
+	if update {
+		presence = make([]turnStarPresence, len(s.stars))
 	}
 
 	// --- Per-ship processing: slower ships first (speed 0..9) ---
@@ -156,7 +164,7 @@ func (s *State) doTurn(update bool) error {
 			if int(ship.Speed) != speed {
 				continue
 			}
-			s.doShip(ship, update)
+			s.doShip(ship, update, presence)
 			// Missiles not aimed at a planet fire now (planet-aimed ones fire later).
 			if ship.Type == model.StypeMissile && !s.shipAttacksPlanet(ship) {
 				s.doMissile(ship)
@@ -183,135 +191,45 @@ func (s *State) doTurn(update bool) error {
 		}
 	}
 
-	// Like doturn.c, run planet interiors after ship actions, the rebuilt
-	// orbit lists and the late weapon passes. The consumer sees this update's
-	// temperature adjustments and ships at their current destinations.
-	if update {
-		for i, star := range s.stars {
-			if star == nil {
+	// Finish each star before the next star's planet pass. Occupation is
+	// sampled before production, while AP uses the census from production
+	// plus ship presence sampled during the earlier ship pass.
+	for i, star := range s.stars {
+		if star == nil {
+			continue
+		}
+		s.Progress()
+		var occupied uint64
+		for pnum := uint8(0); pnum < star.NumPlanets; pnum++ {
+			planet := s.planets[uint8(i)][pnum]
+			if planet == nil {
 				continue
 			}
-			s.Progress()
-			for pnum := uint8(0); pnum < star.NumPlanets; pnum++ {
-				if planet := s.planets[uint8(i)][pnum]; planet != nil {
-					s.doPlanet(star, planet, i, int(pnum), update)
+			for player := range planet.Info {
+				if planet.Info[player].NumSectsOwned > 0 {
+					occupied |= 1 << uint(player)
+				}
+			}
+			star.Inhabited |= occupied
+			if update {
+				s.doPlanet(star, planet, i, int(pnum), update)
+				for player := range planet.Info {
+					presence[i].popn[player] += uint64(planet.Info[player].Popn)
 				}
 			}
 		}
+		if update {
+			s.finishStarAccounting(star, presence[i], occupied)
+		}
 	}
 
-	// Test-only fault point: planets and ships have been processed and the
-	// in-memory world is half advanced (commit_test.go).
+	// Test-only fault point: local ship and planet work is complete, before
+	// global accounting and the atomic commit.
 	if s.testHooks != nil && s.testHooks.midTurn != nil {
 		s.testHooks.midTurn(update)
 	}
 
 	if update {
-		// --- Post-ship: per-star accounting ---
-		// Compute starpopns[star][player-1] and starnumships[star][player-1]
-		// from in-memory planet and ship data (mirrors accumulation done by
-		// doplanet/doship in the C version).
-		type starAccum struct {
-			popn  [model.MaxPlayers]uint64
-			ships [model.MaxPlayers]uint16
-		}
-		starAcc := make([]starAccum, len(s.stars))
-
-		// Accumulate from planets: per-player popn from Info[].
-		for starIdx := range s.stars {
-			byPlanet := s.planets[uint8(starIdx)]
-			for _, planet := range byPlanet {
-				if planet == nil {
-					continue
-				}
-				for j := 0; j < model.MaxPlayers; j++ {
-					if planet.Info[j].Popn > 0 {
-						starAcc[starIdx].popn[j] += uint64(planet.Info[j].Popn)
-					}
-				}
-			}
-		}
-
-		// Accumulate from ships.
-		for _, ship := range s.ships {
-			if ship == nil || !ship.Alive {
-				continue
-			}
-			if ship.WhatOrbits == model.LevelUniv {
-				continue
-			}
-			starIdx := int(ship.StOrbits)
-			if starIdx < 0 || starIdx >= len(s.stars) {
-				continue
-			}
-			ownerIdx := int(ship.Owner) - 1
-			if ownerIdx < 0 || ownerIdx >= model.MaxPlayers {
-				continue
-			}
-			starAcc[starIdx].ships[ownerIdx]++
-			starAcc[starIdx].popn[ownerIdx] += uint64(ship.Popn)
-		}
-
-		// Per-star: update inhabited bits, APs, block systems_owned.
-		for starIdx, star := range s.stars {
-			if star == nil {
-				continue
-			}
-
-			// inhabited[star] bitmask — which players have any sectors.
-			var starInhab uint64
-			byPlanet := s.planets[uint8(starIdx)]
-			for _, planet := range byPlanet {
-				if planet == nil {
-					continue
-				}
-				for j := 0; j < model.MaxPlayers; j++ {
-					if planet.Info[j].NumSectsOwned > 0 {
-						starInhab |= 1 << uint(j)
-						star.SetInhabited(j + 1)
-					}
-				}
-			}
-
-			for i := 0; i < model.MaxPlayers; i++ {
-				// Update inhabited bit based on starpopns.
-				if starAcc[starIdx].popn[i] > 0 {
-					star.SetInhabited(i + 1)
-				} else {
-					star.ClearInhabited(i + 1)
-				}
-
-				if star.IsInhabited(i + 1) {
-					aps := int(star.AP[i]) + s.apAdd(
-						int(starAcc[starIdx].ships[i]),
-						int(starAcc[starIdx].popn[i]),
-						s.races[i])
-					if aps > 255 { // LIMIT_APs
-						aps = 255
-					}
-					star.AP[i] = uint8(aps)
-				}
-			}
-
-			// Block systems_owned: a block "owns" a star if all its members
-			// that inhabit the star are block members.
-			// Mirrors the inhabited/dummy logic in doturn.c lines 333-336.
-			if starInhab != 0 {
-				for i := 0; i < len(s.races); i++ {
-					if i >= model.MaxPlayers {
-						break
-					}
-					bl := s.blocks[i]
-					members := bl.Invite & bl.Pledge
-					// block owns the star if every inhabiting player is a member
-					if members != 0 && (starInhab&^members) == 0 {
-						bl.SystemsOwned++
-						s.blocks[i] = bl
-					}
-				}
-			}
-		}
-
 		// --- Sdata AP update ---
 		// Add planet_points APs to universe-level sdata, for governed races.
 		for i := 0; i < len(s.races); i++ {
@@ -319,8 +237,7 @@ func (s *State) doTurn(update bool) error {
 			if r == nil {
 				continue
 			}
-			// Reset block systems_owned before recount (done above already; VPs set below).
-			s.blocks[i].VPs = 0 // will be set below
+			s.blocks[i].VPs = 0 // finalized below
 
 			if s.governed(r) {
 				aps := int(s.sdata.AP[i]) + int(r.PlanetPoints)
@@ -497,6 +414,41 @@ func (s *State) doTurn(update bool) error {
 		}
 	}
 	return nil
+}
+
+// turnStarPresence holds the in-turn inputs to per-star AP generation.
+type turnStarPresence struct {
+	popn  [model.MaxPlayers]uint64
+	ships [model.MaxPlayers]uint16
+}
+
+func (s *State) finishStarAccounting(star *model.Star, presence turnStarPresence, occupied uint64) {
+	for i, popn := range presence.popn {
+		if popn == 0 {
+			star.ClearInhabited(i + 1)
+			continue
+		}
+		star.SetInhabited(i + 1)
+		if popn > math.MaxInt {
+			popn = math.MaxInt
+		}
+		aps := int(star.AP[i]) + s.apAdd(int(presence.ships[i]), int(popn), s.races[i])
+		if aps > 255 {
+			aps = 255
+		}
+		star.AP[i] = uint8(aps)
+	}
+
+	if occupied == 0 {
+		return
+	}
+	for i := range s.races {
+		bl := &s.blocks[i]
+		members := bl.Invite & bl.Pledge
+		if members != 0 && occupied&^members == 0 {
+			bl.SystemsOwned++
+		}
+	}
 }
 
 // rebuildOrbitChains clears all nextship/ships linked-list pointers and
@@ -810,28 +762,24 @@ func (s *State) shipAttacksPlanet(ship *model.Ship) bool {
 // accumulated since the last turn, then clears the counters.
 // Mirrors output_ground_attacks() in doturn.c.
 func (s *State) outputGroundAttacks() {
-	for i := 0; i < model.MaxPlayers; i++ {
-		if i >= len(s.races) || s.races[i] == nil {
+	for star, system := range s.stars {
+		if system == nil {
 			continue
 		}
-		for j := 0; j < model.MaxPlayers; j++ {
-			if j >= len(s.races) || s.races[j] == nil {
+		for i, attacker := range s.races {
+			if attacker == nil {
 				continue
 			}
-			for star := 0; star < model.NumStars; star++ {
+			for j, defender := range s.races {
+				if defender == nil {
+					continue
+				}
 				n := s.groundAssaults[i][j][star]
 				if n == 0 {
 					continue
 				}
-				starName := "?"
-				if star < len(s.stars) && s.stars[star] != nil {
-					starName = s.stars[star].Name
-				}
 				msg := fmt.Sprintf("%s: %s [%d] assaults %s [%d] %d time(s).\n",
-					starName,
-					s.races[i].Name, i+1,
-					s.races[j].Name, j+1,
-					n)
+					system.Name, attacker.Name, i+1, defender.Name, j+1, n)
 				s.post(model.NewsCombat, msg)
 				s.groundAssaults[i][j][star] = 0
 			}

@@ -60,7 +60,7 @@ func TestWalkScheduledTurnsAndRestart(t *testing.T) {
 	f.restart(t)
 	for _, update := range []bool{false, true} {
 		before := f.state.Status()
-		seenIncome := false
+		sawPreIncome := false
 		onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
 			when := f.state.sched.nextSegment.Add(time.Nanosecond)
 			if update {
@@ -68,9 +68,11 @@ func TestWalkScheduledTurnsAndRestart(t *testing.T) {
 			}
 			f.state.now = func() time.Time { return when }
 			if update {
-				f.state.testHooks.midTurn = func(up bool) {
-					if up {
-						seenIncome = true
+				// Star income now follows this star's planet work, before
+				// the whole turn's midTurn hook.
+				f.state.testHooks.orderPlanetSectors = func(planet *model.Planet, _ []sectorCoord) {
+					if planet.StarNum == f.star && planet.PlanetNum == f.planet {
+						sawPreIncome = true
 						if f.state.stars[f.star].AP[0] != 49 {
 							t.Error("walk AP debit lost before legitimate update income")
 						}
@@ -101,10 +103,10 @@ func TestWalkScheduledTurnsAndRestart(t *testing.T) {
 		}
 		if update {
 			onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
-				if !seenIncome {
+				if !sawPreIncome {
 					t.Error("update hook not exercised")
 				}
-				f.state.testHooks.midTurn = nil
+				f.state.testHooks.orderPlanetSectors = nil
 			})
 		}
 
