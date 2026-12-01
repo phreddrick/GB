@@ -968,7 +968,6 @@ go/internal/game/turn.go	gosec	G115: integer overflow conversion int -> uint16	f
 go/internal/game/turn.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).handleVictory	threshold := uint16(planetCount) * uint16(victoryPercent) / 100
 go/internal/game/turn.go	gosec	G115: integer overflow conversion int64 -> uint64	func (*State).doTurn	r.VictoryScore = uint64(raw)
 go/internal/game/turn.go	gosec	G115: integer overflow conversion uint64 -> int	func (*State).doTurn	aps := int(s.sdata.AP[i]) + int(r.PlanetPoints)
-go/internal/game/turn.go	gosec	G115: integer overflow conversion uint64 -> int	func (*State).doTurn	int(starAcc[starIdx].popn[i]),
 go/internal/game/turn.go	gosec	G115: integer overflow conversion uint64 -> int64	func (*State).doTurn	vcs[i].money += int64(s.races[i].Governor[j].Money)
 go/internal/game/turn.go	gosec	G115: integer overflow conversion uint64 -> int64	func (*State).doTurn	vcs[i].money = int64(s.races[i].Governor[0].Money)
 go/internal/game/turn.go	gosec	G115: integer overflow conversion uint64 -> uint16	func (*State).computePowerBlocks	pb.VPs[i] = uint16(bl.VPs)
