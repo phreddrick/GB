@@ -291,14 +291,11 @@ func (s *State) doShip(ship *model.Ship, update bool, presence []turnStarPresenc
 	// Refresh size (in C this is "for debugging", but Body() uses it).
 	ship.Size = uint16(s.shipSize(ship))
 
-	// --- Orbit of another ship: sync ownership ------------------------------
-	if ship.WhatOrbits == model.LevelShip {
-		mother := s.ships[ship.DestShipNo]
-		if mother != nil && mother.Owner != ship.Owner {
-			mother.Owner = ship.Owner
-			mother.Governor = ship.Governor
-		}
-	} else if ship.WhatOrbits != model.LevelUniv &&
+	// Held ships take authority from the prepass. C's reverse check in
+	// doship updates a separate on-disk copy, which do_turn overwrites
+	// with its authoritative ship array. Applying it here would undo
+	// the in-memory ownership pass, particularly for nested holds.
+	if ship.WhatOrbits != model.LevelShip && ship.WhatOrbits != model.LevelUniv &&
 		(ship.Popn > 0 || ship.Type == model.OtypeProbe) {
 		// Mark star explored/inhabited by the ship's owner.
 		star := s.stars[ship.StOrbits]
@@ -388,55 +385,6 @@ func (s *State) doShip(ship *model.Ship, update bool, presence []turnStarPresenc
 
 	if ship.Type == model.StypePod {
 		s.doPod(ship)
-	}
-}
-
-// ---- Mass / ownership propagation ------------------------------------------
-
-// doMass recomputes the mass of a ship and all ships docked within it
-// recursively, then adds cargo mass on top.
-// Mirrors domass() in doship.c.
-func (s *State) doMass(ship *model.Ship) {
-	race := s.raceByNum(int(ship.Owner))
-	var raceMass float64
-	if race != nil {
-		raceMass = race.Mass
-	}
-
-	ship.Mass = 0
-	ship.Hanger = 0
-	sh := ship.Ships
-	for sh != 0 {
-		child := s.ships[sh]
-		if child == nil {
-			break
-		}
-		s.doMass(child)
-		ship.Mass += child.Mass
-		ship.Hanger += child.Size
-		sh = child.NextShip
-	}
-
-	ship.Mass += s.getMass(ship)
-	ship.Mass += float64(ship.Popn+ship.Troops) * raceMass
-	ship.Mass += float64(ship.Destruct) * s.cfg.MassDestruct
-	ship.Mass += ship.Fuel * s.cfg.MassFuel
-	ship.Mass += float64(ship.Resource) * s.cfg.MassResource
-}
-
-// doOwn propagates ownership to all ships docked inside a ship recursively.
-// Mirrors doown() in doship.c.
-func (s *State) doOwn(ship *model.Ship) {
-	sh := ship.Ships
-	for sh != 0 {
-		child := s.ships[sh]
-		if child == nil {
-			break
-		}
-		s.doOwn(child)
-		child.Owner = ship.Owner
-		child.Governor = ship.Governor
-		sh = child.NextShip
 	}
 }
 

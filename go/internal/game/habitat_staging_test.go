@@ -290,25 +290,24 @@ func testHabitatCompleteStateAndBoundaries(t *testing.T, f *habitatFixture) {
 		assertActorStoreAgreement(t, f.actorEnrollmentFixture)
 		assertHabitatOrbit(t, f)
 		x := f.snapshot(t)
-		if !x.StoredFactory.On || x.StoredCarrier.Resource != 72 || x.StoredCarrier.Hanger != 1 || x.StoredFactory.Number != f.factory || x.StoredCarrier.Number != f.carrier || !x.StoredFactory.Alive || !x.StoredCarrier.Alive {
-			t.Fatal(stage, "activation lost or cost refunded")
+		// The first prepass sees the activation-time size (1). Movement
+		// restores the design size, so the next prepass accounts for size 2.
+		wantHanger := uint16(1)
+		if stage == "update" || stage == "restart" {
+			wantHanger = 2
 		}
-		wantCarrierOwner := before.StoredCarrier.Owner
+		if !x.StoredFactory.On || x.StoredCarrier.Resource != 72 || x.StoredCarrier.Hanger != wantHanger || x.StoredFactory.Number != f.factory || x.StoredCarrier.Number != f.carrier || !x.StoredFactory.Alive || !x.StoredCarrier.Alive {
+			t.Fatal(stage, "activation, debit or hold accounting changed")
+		}
+		wantFactoryOwner := before.StoredFactory.Owner
 		if stage != "restart before turn" {
-			// Existing doShip mirrors doship.c:112-118: a carried ship
-			// synchronizes its containing ship's owner/governor. Activation
-			// itself and a restart before any turn preserve foreign ownership.
-			// Go lacks C's earlier doown prepass (CR-13); this assertion
-			// preserves that known turn behavior, not complete C turn parity.
-			wantCarrierOwner = before.StoredFactory.Owner
+			// C doown transfers the held factory to the carrier's authority.
+			// Command activation and a restart alone keep prior ownership.
+			wantFactoryOwner = before.StoredCarrier.Owner
 		}
-		if x.StoredFactory.Owner != before.StoredFactory.Owner || x.StoredFactory.Race != before.StoredFactory.Race || x.StoredCarrier.Owner != wantCarrierOwner || x.StoredCarrier.Race != before.StoredCarrier.Race {
-			t.Fatal(stage, "factory/carrier ownership differs from existing turn rules")
+		if x.StoredFactory.Owner != wantFactoryOwner || x.StoredFactory.Race != before.StoredFactory.Race || x.StoredCarrier.Owner != before.StoredCarrier.Owner || x.StoredCarrier.Race != before.StoredCarrier.Race {
+			t.Fatal(stage, "factory/carrier ownership differs from C prepass rules")
 		}
-		// doship.c:110 (and State.doShip) recompute every ship's size each
-		// turn, so the 0.2-scaled factory size reverts to ship_size after the
-		// first turn while the habitat keeps the activation-time hanger; this
-		// is the original C behaviour and is not changed here.
 		if stage == "segment" && x.StoredFactory.Size != 2 {
 			t.Fatal("turn-time size semantics changed", x.StoredFactory.Size)
 		}

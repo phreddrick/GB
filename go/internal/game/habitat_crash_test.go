@@ -210,10 +210,14 @@ func testHabitatRealProcessCrash(t *testing.T, carrierOwner uint8) {
 				x := f.snapshot(t)
 				wantOn, wantResource, wantHanger := false, uint16(100), uint16(2)
 				if committed {
-					wantOn, wantResource, wantHanger = true, 72, 1
+					wantOn, wantResource = true, 72
+					if kind == "segment" {
+						wantHanger = 1 // the first prepass still sees activation-time size
+					}
 				}
-				if x.StoredFactory.On != wantOn || x.StoredCarrier.Resource != wantResource || x.StoredCarrier.Hanger != wantHanger || int(x.StoredFactory.Size) != f.state.shipSize(x.StoredFactory) {
-					t.Fatal(kind, "crash recovery lost complete activation identity")
+				if x.StoredFactory.On != wantOn || x.StoredCarrier.Resource != wantResource || x.StoredCarrier.Hanger != wantHanger || int(x.StoredFactory.Size) != f.state.shipSize(x.StoredFactory) ||
+					x.StoredCarrier.Owner != carrierOwner || x.StoredFactory.Owner != carrierOwner || x.StoredFactory.Race != 1 {
+					t.Fatal(kind, "crash recovery lost activation, identity or C hold accounting")
 				}
 			}
 			free, e := f.store.FreeShipNums()

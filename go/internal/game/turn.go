@@ -150,6 +150,12 @@ func (s *State) doTurn(update bool) error {
 	// Report prior ground assaults after mines and orbital motion, before ships.
 	s.outputGroundAttacks()
 
+	// C interleaves domass and doown in ascending ship order before
+	// movement, for both updates and segments.
+	if err := s.prepareShipMassAndOwnership(); err != nil {
+		return err
+	}
+
 	var presence []turnStarPresence
 	if update {
 		presence = make([]turnStarPresence, len(s.stars))
