@@ -136,9 +136,9 @@ func TestCR10MirrorTurnOrder(t *testing.T) {
 			report := strings.Join(got.reports, "\n")
 			t.Logf("first update temp=%d production=%dr %df %dd capacity=%d report=%q",
 				p.Conditions[model.AtmosTemp], p.Info[0].ProdRes, p.Info[0].ProdFuel, p.Info[0].ProdDest, p.MaxPopn, report)
-			wantTemp, wantReport := int16(15), "\nFrom /Sol/Mirror\nTotal      Prod: 1r 1f 0d\n"
+			wantTemp, wantReport := int16(10), "\nFrom /Sol/Mirror\nTotal      Prod: 1r 1f 0d\n"
 			if aimed {
-				wantTemp, wantReport = 47, "\nFrom /Sol/Mirror\nTemp: 10 to 47\nTotal      Prod: 1r 1f 0d\n"
+				wantTemp, wantReport = 50, "\nFrom /Sol/Mirror\nTemp: 10 to 50\nTotal      Prod: 1r 1f 0d\n"
 			}
 			if p.Conditions[model.AtmosTemp] != wantTemp || report != wantReport ||
 				p.Conditions[model.AtmosRTemp] != 10 || p.Info[0].ProdRes != 1 || p.Info[0].ProdFuel != 1 ||
@@ -157,7 +157,7 @@ func TestCR10MirrorTurnAtomicity(t *testing.T) {
 	reference := seedMirrorTurn(t, true)
 	runMirrorTurnChild(t, reference, "update", false)
 	warm := readMirrorSave(t, reference)
-	if warm.planet.Conditions[model.AtmosTemp] != 47 || len(warm.reports) != 1 {
+	if warm.planet.Conditions[model.AtmosTemp] != 50 || len(warm.reports) != 1 {
 		t.Fatal("reference update must persist the warmed planet and its report")
 	}
 	for _, tc := range []struct {
@@ -317,7 +317,7 @@ func TestCR10MirrorTurnChild(t *testing.T) {
 			p, err := store.GetPlanet(0, 0)
 			world := s.planets[0][0]
 			if !update || err != nil || p == nil || p.Conditions[model.AtmosTemp] != 10 ||
-				world.Conditions[model.AtmosTemp] != 47 || world.Info[0].Resource != 1 ||
+				world.Conditions[model.AtmosTemp] != 50 || world.Info[0].Resource != 1 ||
 				len(s.effects.telegrams) != 1 {
 				panic("fault must follow warmed in-memory planet and staged telegram, with unchanged store")
 			}

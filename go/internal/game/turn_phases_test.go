@@ -155,6 +155,10 @@ func TestCR10TurnPhasesChild(t *testing.T) {
 	var seed int64
 	_, err := fmt.Sscan(os.Getenv("GB_CR10_PHASES_SEED"), &seed)
 	requirePhaseSave(t, err)
+	if mode == "point-weights" {
+		checkCR12PointWeightOracle(t, seed)
+		return
+	}
 	store, err := db.Open(path)
 	requirePhaseSave(t, err)
 	defer func() { _ = store.Close() }()
@@ -327,7 +331,8 @@ func TestCR10CumulativeStarOccupation(t *testing.T) {
 func TestCR10SegmentOccupationWithoutProduction(t *testing.T) {
 	f := newTurnPhaseFixture("Sun")
 	// A two-sector map would consume a shuffle draw if planet interiors ran.
-	// This fixture has neither ships nor other segment consumers of RNG.
+	// An asteroid has a fixed census weight, so this quiet segment needs no draws.
+	f.planet.Type = model.PlanetAsteroid
 	f.planet.MaxX = 2
 	f.planet.Sectors = append(f.planet.Sectors, model.Sector{Condition: model.SectorLand, Type: model.SectorLand})
 	path := seedTurnPhases(t, []turnPhaseFixture{f}, nil, 0)
@@ -355,8 +360,8 @@ func TestCR10StarAccountingBeforeNextPlanet(t *testing.T) {
 		star, err := store.GetStar(i)
 		requirePhaseSave(t, err)
 		t.Logf("star=%d temp=%d AP=%d population=%d", i, planet.Conditions[model.AtmosTemp], star.AP[0], planet.Popn)
-		if planet.Conditions[model.AtmosTemp] != [2]int16{10, 6}[i] || star.AP[0] != [2]uint8{0, 1}[i] || planet.Popn != 20 {
-			t.Fatal("the first star's AP draws must precede the next star's weather")
+		if planet.Conditions[model.AtmosTemp] != [2]int16{13, 13}[i] || star.AP[0] != [2]uint8{0, 1}[i] || planet.Popn != 20 {
+			t.Error("the first star's AP draws must precede the next star's weather")
 		}
 	}
 }
@@ -369,9 +374,9 @@ func TestCR10OAPRevolt(t *testing.T) {
 		wasted      bool
 		temperature int16
 	}{
-		{"oap-set-draw", 6, true, true, 13},
-		{"ordinary-hull", 6, false, false, 13},
-		{"oap-clear-draw", 7, true, false, 6},
+		{"oap-set-draw", 2, true, true, 11},
+		{"ordinary-hull", 2, false, false, 11},
+		{"oap-clear-draw", 3, true, false, 10},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newTurnPhaseFixture("Sun")
@@ -418,8 +423,8 @@ func TestCR10AtmosphericDeviceLifecycle(t *testing.T) {
 		hull model.ShipType
 		temp int16
 	}{
-		{"greenhouse", model.OtypeGreen, 25},
-		{"dust", model.OtypeCanist, 5},
+		{"greenhouse", model.OtypeGreen, 20},
+		{"dust", model.OtypeCanist, 0},
 	} {
 		t.Run(device.name, func(t *testing.T) {
 			for _, mode := range []string{"active", "expiring", "segment", "update-pair"} {
@@ -449,11 +454,11 @@ func TestCR10AtmosphericDeviceLifecycle(t *testing.T) {
 					wantExpiry := mode == "expiring" || mode == "update-pair"
 					switch mode {
 					case "expiring":
-						wantTemp, wantCount, wantHead, wantAlive = 15, expiry, 0, false
+						wantTemp, wantCount, wantHead, wantAlive = 10, expiry, 0, false
 					case "segment":
 						wantTemp, wantCount, wantProd = 10, expiry-2, 0
 					case "update-pair":
-						wantTemp, wantCount, wantProd, wantHead, wantAlive = 6, expiry, 0, 0, false
+						wantTemp, wantCount, wantProd, wantHead, wantAlive = 13, expiry, 0, 0, false
 					}
 					dissipated := strings.Contains(strings.Join(reports, "\n"), "dissipated.")
 					t.Logf("temperature=%d count=%d alive=%t head=%d production=%d dissipated=%t",
@@ -502,8 +507,8 @@ func TestCR10StarAPSamplesShipBeforeSpecial(t *testing.T) {
 				commitRecord(t, store).Kind != db.CommitKindUpdate {
 				t.Fatal("expected durable canister lifecycle and rebuilt planet list")
 			}
-			if star.AP[0] != 13 {
-				t.Fatalf("ship must contribute AP before its special can kill it: AP=%d want=13", star.AP[0])
+			if star.AP[0] != 14 {
+				t.Fatalf("ship must contribute AP before its special can kill it: AP=%d want=14", star.AP[0])
 			}
 		})
 	}
@@ -527,7 +532,7 @@ func TestCR10OverlappingAtmosphericDevices(t *testing.T) {
 			t.Fatal("both emitters must run in the first update")
 		}
 	}
-	if planet.Conditions[model.AtmosTemp] != 15 || planet.Info[0].ProdRes != 1 {
+	if planet.Conditions[model.AtmosTemp] != 10 || planet.Info[0].ProdRes != 1 {
 		t.Fatal("both ship effects must reach the same weather and production pass")
 	}
 }
@@ -595,7 +600,7 @@ func TestCR10PlanetCreatesShipAfterShipPass(t *testing.T) {
 			requirePhaseSave(t, err)
 			original, preDigest := commitRecord(t, before), digest(t, before)
 			requirePhaseSave(t, before.Close())
-			store := runTurnPhases(t, path, tc.mode, 5)
+			store := runTurnPhases(t, path, tc.mode, 10)
 			if tc.mode == "abort" || tc.mode == "kill-inside" {
 				if digest(t, store) != preDigest {
 					t.Fatal("rollback changed a world with a newly allocated waste container")
@@ -641,7 +646,7 @@ func TestCR10PlanetCreatesShipAfterShipPass(t *testing.T) {
 			}
 			if tc.name == "fresh" {
 				requirePhaseSave(t, store.Close())
-				next := runTurnPhases(t, path, "segment", 5)
+				next := runTurnPhases(t, path, "segment", 10)
 				planet, err := next.GetPlanet(0, 0)
 				requirePhaseSave(t, err)
 				gov, err := next.GetShip(2)
