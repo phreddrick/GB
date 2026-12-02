@@ -59,6 +59,7 @@ type PlanetFactoryBuild struct {
 type preparedFactoryBuild struct {
 	checks, writes []commandRecord
 	surface        *surfaceLocationCheck
+	marketListing  *marketListing
 }
 
 func (out *preparedFactoryBuild) add(bucket, key []byte, before, after any, write bool) error {
@@ -132,8 +133,8 @@ func (s *Store) commitConstruction(method, operation string, allocation FactoryA
 	return s.commitShipRecords(method, operation, []FactoryAllocation{allocation}, prepare)
 }
 
-// Only construction consumes an ID. Launch uses the same CAS, maintenance,
-// uncertainty and readback boundaries, without consulting the allocator.
+// Checked commands share the CAS, maintenance, uncertainty and readback
+// boundaries. Ship construction and market listing check their own allocator.
 func (s *Store) commitShipRecords(method, operation string, allocations []FactoryAllocation, prepare func() (preparedFactoryBuild, error)) (outcome CommandOutcome, err error) {
 	outcome = CommandNotCommitted
 	if e := s.writeAllowed(method); e != nil {
@@ -214,6 +215,15 @@ func (s *Store) commitShipRecords(method, operation string, allocations []Factor
 				return commandError(CommandStale)
 			}
 		}
+		if prepared.marketListing != nil {
+			market, err := marketSnapshotTx(tx)
+			if err != nil {
+				return commandError(CommandCorrupt)
+			}
+			if !sameMarket(market, prepared.marketListing.before) {
+				return commandError(CommandStale)
+			}
+		}
 		if e := s.metaFault(operation + ".validated"); e != nil {
 			return commandError(CommandIO)
 		}
@@ -232,6 +242,19 @@ func (s *Store) commitShipRecords(method, operation string, allocations []Factor
 				}
 			}
 			if e := s.metaFault(fmt.Sprintf("%s.write:%d", operation, len(prepared.writes)+i+1)); e != nil {
+				return commandError(CommandIO)
+			}
+		}
+		if listing := prepared.marketListing; listing != nil {
+			if len(listing.before.free) > 0 {
+				if e := popFreeNumsTx(tx.Bucket(BucketCommodFree), listing.before.free[:1]); e != nil {
+					return commandError(CommandCorrupt)
+				}
+				if e := s.metaFault(fmt.Sprintf("%s.write:%d", operation, len(prepared.writes)+1)); e != nil {
+					return commandError(CommandIO)
+				}
+			}
+			if _, e := appendNewsTx(tx.Bucket(BucketNews), model.NewsTransfer, listing.announcement); e != nil {
 				return commandError(CommandIO)
 			}
 		}

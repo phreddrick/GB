@@ -111,6 +111,21 @@ func (s *State) cmdProfile(p, g int, args []string, sess net.Responder) {
 	}
 }
 
+// cmdTreasury reports the C treasury breakdown for the issuing governor.
+func (s *State) cmdTreasury(player, governor int, sess net.Responder) {
+	race := s.raceByNum(player)
+	if race == nil {
+		return
+	}
+	gov := &race.Governor[governor]
+	sendf(sess, "Income last update was: %d\t\tCosts last update was: %d\n",
+		gov.Income+gov.ProfitMarket, gov.Maintain+gov.CostTech+gov.CostMarket)
+	sendf(sess, "    Market: %5d\t\t\t     Market: %5d\n", gov.ProfitMarket, gov.CostMarket)
+	sendf(sess, "    Taxes:  %5d\t\t\t       Tech: %5d\n", gov.Income, gov.CostTech)
+	sendf(sess, "\t\t\t\t\t      Maint: %5d\n", gov.Maintain)
+	sendf(sess, "You have: %d\n", gov.Money)
+}
+
 func (s *State) showProfile(viewer, viewerGov, target int, sess net.Responder) {
 	race := s.raceByNum(target)
 	if race == nil {

@@ -148,6 +148,7 @@ type WorldCommit struct {
 	Schedule  *ScheduleRecord
 	News      []NewsEntry
 	Telegrams []TelegramEntry
+	Market    *MarketSettlement
 
 	// ShipFreePops and CommodFreePops are the free-list numbers the turn
 	// consumed, in pop order (most recent free entry first). The commit
@@ -324,6 +325,8 @@ func (c *WorldCommit) validate() error {
 		return fmt.Errorf("%w: negative schedule counters", ErrInvalidCommit)
 	case c.Kind == CommitKindUpdate && c.Schedule.NumSegments != 0:
 		return fmt.Errorf("%w: update commit with segment counter %d", ErrInvalidCommit, c.Schedule.NumSegments)
+	case c.Market != nil && c.Kind != CommitKindUpdate:
+		return fmt.Errorf("%w: market settlement requires a full update", ErrInvalidCommit)
 	case c.Stars == nil || c.Planets == nil || c.Races == nil || c.Ships == nil:
 		return fmt.Errorf("%w: world collections are nil", ErrInvalidCommit)
 	case c.StarData == nil:
@@ -446,7 +449,11 @@ func (s *Store) CommitWorld(c *WorldCommit) (*CommitRecord, error) {
 		if err := popFreeNumsTx(tx.Bucket(BucketShipFree), c.ShipFreePops); err != nil {
 			return fmt.Errorf("ship free list: %w", err)
 		}
-		if err := popFreeNumsTx(tx.Bucket(BucketCommodFree), c.CommodFreePops); err != nil {
+		if c.Market != nil {
+			if err := applyMarketSettlement(tx, c.Market, c.CommodFreePops); err != nil {
+				return fmt.Errorf("market settlement: %w", err)
+			}
+		} else if err := popFreeNumsTx(tx.Bucket(BucketCommodFree), c.CommodFreePops); err != nil {
 			return fmt.Errorf("commodity free list: %w", err)
 		}
 		if err := put(meta, KeySchedule, c.Schedule); err != nil {

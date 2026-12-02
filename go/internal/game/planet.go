@@ -758,7 +758,9 @@ func (s *State) produce(star *model.Star, planet *model.Planet,
 	// Troop maintenance cost
 	if sec.Troops > 0 && s.races[idx] != nil {
 		govIdx := int(star.Governor[idx])
-		s.races[idx].Governor[govIdx].Maintain += uint64(s.cfg.UpdateTroopCost) * uint64(sec.Troops)
+		if err := s.addMaintenance(&s.races[idx].Governor[govIdx], 0, sec.Troops); err != nil {
+			panic(err) // the CR-18 turn guard aborts and restores the previous commit
+		}
 	} else if sec.Popn == 0 {
 		sec.Owner = 0
 	}

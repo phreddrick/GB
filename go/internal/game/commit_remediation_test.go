@@ -556,7 +556,7 @@ func TestStagedAllocationCommitsAndRestartContinues(t *testing.T) {
 func TestStagedCommodityAllocation(t *testing.T) {
 	s, store, _ := newTestEngine(t, true)
 	for i := 1; i <= 2; i++ {
-		if err := store.PutCommod(&model.Commodity{Number: uint32(i), Owner: 1}); err != nil {
+		if err := store.PutCommod(&model.Commodity{Number: uint32(i), Owner: 1, Amount: 1}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -879,7 +879,7 @@ func seedShips(t *testing.T, store *db.Store, sc allocScenario) {
 func seedCommods(t *testing.T, store *db.Store, sc allocScenario) {
 	t.Helper()
 	for _, n := range sc.existing {
-		if err := store.PutCommod(&model.Commodity{Number: n, Owner: 1}); err != nil {
+		if err := store.PutCommod(&model.Commodity{Number: n, Owner: 1, Amount: 1}); err != nil {
 			t.Fatal(err)
 		}
 	}
