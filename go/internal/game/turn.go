@@ -205,9 +205,25 @@ func (s *State) doTurn(update bool) error {
 			if planet == nil {
 				continue
 			}
+			// As in doturn.c, segments also accrue this census. Only a
+			// full update resets it, pays it out and advances victory.
+			half := uint16(planet.MaxX) * uint16(planet.MaxY) / 2
 			for player := range planet.Info {
-				if planet.Info[player].NumSectsOwned > 0 {
-					occupied |= 1 << uint(player)
+				owned := planet.Info[player].NumSectsOwned
+				if owned == 0 {
+					continue
+				}
+				occupied |= 1 << uint(player)
+				race := s.races[player]
+				if race == nil {
+					continue
+				}
+				if planet.Type != model.PlanetAsteroid && owned > half {
+					race.ControlledPlanets++
+				}
+				// Draw separately for every occupying race, even without a capital.
+				if points := planetPoints(planet.Type); points > 0 {
+					race.PlanetPoints += uint64(points)
 				}
 			}
 			star.Inhabited |= occupied
@@ -366,8 +382,7 @@ func (s *State) doTurn(update bool) error {
 				r.VictoryTurns = 0
 			}
 
-			// If a race controls >50% of VICTORY_PERCENT threshold, everyone
-			// gets 100% translation of them.
+			// C's floor-rounded half-victory threshold unlocks translation.
 			halfThreshold := uint16(planetCount) * victoryPercent / 200
 			if r.ControlledPlanets >= halfThreshold {
 				for j := 0; j < len(s.races); j++ {
@@ -414,6 +429,22 @@ func (s *State) doTurn(update bool) error {
 		}
 	}
 	return nil
+}
+
+// planetPoints returns the original C weights from tweakables.h.
+func planetPoints(kind uint8) int {
+	switch kind {
+	case model.PlanetAsteroid:
+		return 1
+	case model.PlanetEarth:
+		return intRand(5, 8)
+	case model.PlanetGasGiant:
+		return intRand(8, 20)
+	case model.PlanetMars, model.PlanetIceball, model.PlanetWater, model.PlanetForest, model.PlanetDesert:
+		return intRand(2, 3)
+	default:
+		return 0
+	}
 }
 
 // turnStarPresence holds the in-turn inputs to per-star AP generation.
