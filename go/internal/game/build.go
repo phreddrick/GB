@@ -36,6 +36,7 @@ import (
 	"strings"
 
 	"github.com/phreddrick/GB/go/internal/commandrules"
+	"github.com/phreddrick/GB/go/internal/db"
 	"github.com/phreddrick/GB/go/internal/model"
 	"github.com/phreddrick/GB/go/internal/net"
 )
@@ -1723,24 +1724,24 @@ func (s *State) cmdMod(p, g int, args []string, sess net.Responder) {
 
 // --- Market commands (cmdSell / cmdBid) ---
 
-// commodityNames maps commodity type to display name.
-var commodityNames = [4]string{"resources", "destruct", "fuel", "crystals"}
-
 // cmdSell handles "sell <commodity> <amount>": puts a lot on the market.
 // Mirrors sell() in build.c. Only available when Market feature is enabled.
 func (s *State) cmdSell(p, g int, args []string, sess net.Responder) {
 	if !s.cfg.Market {
-		sess.Send("The commodity market is not enabled.\n")
+		_ = sess.Send("The commodity market is not enabled.\n")
 		return
 	}
 
+	if p < 1 || p > model.MaxPlayers || g < 0 || g > model.MaxGovernors {
+		return
+	}
 	dir := s.dirs[p-1][g]
 	if int(dir.Level) != model.LevelPlan {
-		sess.Send("You have to be in a planet scope to sell.\n")
+		_ = sess.Send("You have to be in a planet scope to sell.\n")
 		return
 	}
 	if len(args) < 2 {
-		sess.Send("Syntax: sell <commodity> <amount>\n")
+		_ = sess.Send("Syntax: sell <commodity> <amount>\n")
 		return
 	}
 
@@ -1749,236 +1750,181 @@ func (s *State) cmdSell(p, g int, args []string, sess net.Responder) {
 		return
 	}
 	if race.Guest {
-		sess.Send("Guest races can't sell anything.\n")
+		_ = sess.Send("Guest races can't sell anything.\n")
 		return
 	}
 
-	snum := int(dir.StarNum)
-	pnum := int(dir.PlanetNum)
+	snum, pnum := dir.StarNum, dir.PlanetNum
+	if int(snum) >= len(s.stars) {
+		_ = sess.Send("No such planet.\n")
+		return
+	}
 
 	star := s.stars[snum]
-	if star != nil && g != 0 && int(star.Governor[p-1]) != g {
-		sess.Send("You are not authorized in this system.\n")
+	if star == nil || (g != 0 && int(star.Governor[p-1]) != g) {
+		_ = sess.Send("You are not authorized in this system.\n")
 		return
 	}
 
 	amount, _ := strconv.Atoi(args[1])
 	if amount <= 0 {
-		sess.Send("Try using positive values.\n")
+		_ = sess.Send("Try using positive values.\n")
 		return
 	}
 
-	ap := star.AP[p-1]
-	apNeeded := amount
-	if int(ap) < apNeeded {
-		apNeeded = int(ap)
-	}
-	if !s.enoughAP(p, g, ap, apNeeded) {
-		return
+	apNeeded := star.AP[p-1]
+	if amount <= math.MaxUint8 && amount < int(apNeeded) {
+		apNeeded = uint8(amount)
 	}
 
-	planet := s.planets[uint8(snum)][uint8(pnum)]
+	planet := s.marketPlanet(snum, pnum)
 	if planet == nil {
-		sess.Send("No such planet.\n")
+		_ = sess.Send("No such planet.\n")
 		return
 	}
 	if planet.SlavedTo != 0 && int(planet.SlavedTo) != p {
-		sess.Send(fmt.Sprintf("This planet is enslaved to player %d.\n", planet.SlavedTo))
+		_ = sess.Send(fmt.Sprintf("This planet is enslaved to player %d.\n", planet.SlavedTo))
 		return
 	}
 
-	// Check for undamaged space port or government center
-	ok := false
-	sh := planet.Ships
-	for sh != 0 {
-		existing := s.ships[sh]
-		if existing == nil {
-			break
-		}
-		if existing.Alive && int(existing.Owner) == p && existing.Damage == 0 &&
-			model.Shipdata[existing.Type][model.AbilPort] != 0 {
-			ok = true
-			break
-		}
-		sh = existing.NextShip
+	if !s.hasMarketPort(p, planet) {
+		_ = sess.Send("You don't have an undamaged space port or government center here.\n")
+		return
 	}
+
+	item, ok := commodityType(args[0][0])
 	if !ok {
-		sess.Send("You don't have an undamaged space port or government center here.\n")
+		_ = sess.Send("Permitted commodities are r, d, f, and x.\n")
 		return
 	}
-
-	commod := args[0][0]
-	var item uint8
-	switch commod {
-	case 'r':
-		if planet.Info[p-1].Resource == 0 {
-			sess.Send("You don't have any resources here to sell!\n")
-			return
-		}
-		if amount > int(planet.Info[p-1].Resource) {
-			amount = int(planet.Info[p-1].Resource)
-		}
-		planet.Info[p-1].Resource -= uint16(amount)
-		item = model.CommodResource
-	case 'd':
-		if planet.Info[p-1].Destruct == 0 {
-			sess.Send("You don't have any destruct here to sell!\n")
-			return
-		}
-		if amount > int(planet.Info[p-1].Destruct) {
-			amount = int(planet.Info[p-1].Destruct)
-		}
-		planet.Info[p-1].Destruct -= uint16(amount)
-		item = model.CommodDestruct
-	case 'f':
-		if planet.Info[p-1].Fuel == 0 {
-			sess.Send("You don't have any fuel here to sell!\n")
-			return
-		}
-		if amount > int(planet.Info[p-1].Fuel) {
-			amount = int(planet.Info[p-1].Fuel)
-		}
-		planet.Info[p-1].Fuel -= uint16(amount)
-		item = model.CommodFuel
-	case 'x':
-		if planet.Info[p-1].Crystals == 0 {
-			sess.Send("You don't have any crystals here to sell!\n")
-			return
-		}
-		if amount > int(planet.Info[p-1].Crystals) {
-			amount = int(planet.Info[p-1].Crystals)
-		}
-		planet.Info[p-1].Crystals -= uint16(amount)
-		item = model.CommodCrystal
-	default:
-		sess.Send("Permitted commodities are r, d, f, and x.\n")
+	stock := planet.Info[p-1].CommodityStock(item)
+	if *stock == 0 {
+		_ = sess.Send(fmt.Sprintf("You don't have any %s here to sell!\n", model.CommodityName(item)))
 		return
 	}
+	saleAmount := *stock
+	if amount <= math.MaxUint16 && amount < int(saleAmount) {
+		saleAmount = uint16(amount)
+	}
 
-	commodno, err := s.allocCommodNum()
-	if err != nil {
-		sess.Send(fmt.Sprintf("Error allocating lot: %v\n", err))
+	// Legacy commands can leave unrelated actor changes pending. Read the
+	// persisted source and refuse if the escrow stock or AP has not settled.
+	beforePlanet, planetErr := s.store.GetPlanet(snum, pnum)
+	beforeStar, starErr := s.store.GetStar(snum)
+	if planetErr != nil || starErr != nil || beforePlanet == nil || beforeStar == nil {
+		_ = sess.Send("Could not verify market escrow.\n")
 		return
 	}
-
-	c := &model.Commodity{
-		Number:     commodno,
-		Owner:      uint8(p),
-		Governor:   uint8(g),
-		Type:       item,
-		Amount:     uint16(amount),
-		Deliver:    false,
-		Bid:        0,
-		Bidder:     0,
-		StarFrom:   uint8(snum),
-		PlanetFrom: uint8(pnum),
+	if beforeStar.AP[p-1] != star.AP[p-1] || *beforePlanet.Info[p-1].CommodityStock(item) != *stock {
+		_ = sess.Send("Market escrow has pending changes. Try again after the next persisted turn.\n")
+		return
 	}
-
-	sess.Send(fmt.Sprintf("Lot #%d - %d units of %s.\n", commodno, amount, commodityNames[item]))
-	announce := fmt.Sprintf("Lot #%d - %d units of %s for sale by %s [%d].\n",
-		commodno, amount, commodityNames[item], race.Name, p)
-	for i := 1; i <= model.MaxPlayers; i++ {
-		if s.raceByNum(i) != nil {
-			s.notifyRace(i, announce)
+	lot := model.Commodity{Owner: uint8(p), Governor: uint8(g), Type: item, Amount: saleAmount,
+		StarFrom: snum, PlanetFrom: pnum}
+	number, outcome, err := s.store.CommitMarketListing(lot, beforeStar, beforePlanet, apNeeded, race.Name, s.now())
+	if !s.marketCommandSucceeded("listing", outcome, err, sess) {
+		return
+	}
+	*stock -= lot.Amount
+	star.AP[p-1] -= apNeeded
+	_ = sess.Send(fmt.Sprintf("Lot #%d - %d units of %s.\n", number, saleAmount, model.CommodityName(item)))
+	lot.Number = number
+	announce := lot.ListingAnnouncement(race.Name)
+	for _, r := range s.races {
+		if r != nil {
+			s.notifyRace(r.PlayerNum, announce)
 		}
 	}
-
-	if err := s.store.PutCommod(c); err != nil {
-		sess.Send(fmt.Sprintf("Error storing lot: %v\n", err))
-		return
-	}
-	s.deductAPs(p, g, apNeeded, snum, false)
 }
 
 // cmdBid handles "bid [<lot> <amount>]": bids on a market lot.
 // Mirrors bid() in build.c.
 func (s *State) cmdBid(p, g int, args []string, sess net.Responder) {
 	if !s.cfg.Market {
-		sess.Send("The commodity market is not enabled.\n")
+		_ = sess.Send("The commodity market is not enabled.\n")
+		return
+	}
+
+	if p < 1 || p > model.MaxPlayers || g < 0 || g > model.MaxGovernors {
 		return
 	}
 
 	if len(args) == 0 {
 		// List all lots
-		sess.Send("+++ Galactic Bloodshed Commodities Market +++\n\n")
-		sess.Send("  Lot Stock      Type  Owner  Bidder  Amount Cost/Unit    Ship  Dest\n")
+		_ = sess.Send("+++ Galactic Bloodshed Commodities Market +++\n\n")
+		_ = sess.Send("  Lot Stock      Type  Owner  Bidder  Amount Cost/Unit    Ship  Dest\n")
 		s.listCommodities(p, g, -1, sess)
 		return
 	}
 	if len(args) == 1 {
 		// Filter by type
-		commod := args[0][0]
-		var item int
-		switch commod {
-		case 'r':
-			item = model.CommodResource
-		case 'd':
-			item = model.CommodDestruct
-		case 'f':
-			item = model.CommodFuel
-		case 'x':
-			item = model.CommodCrystal
-		default:
-			sess.Send("No such type of commodity.\n")
+		item, ok := commodityType(args[0][0])
+		if !ok {
+			_ = sess.Send("No such type of commodity.\n")
 			return
 		}
-		sess.Send("+++ Galactic Bloodshed Commodities Market +++\n\n")
-		sess.Send("  Lot Stock      Type  Owner  Bidder  Amount Cost/Unit    Ship  Dest\n")
-		s.listCommodities(p, g, item, sess)
+		_ = sess.Send("+++ Galactic Bloodshed Commodities Market +++\n\n")
+		_ = sess.Send("  Lot Stock      Type  Owner  Bidder  Amount Cost/Unit    Ship  Dest\n")
+		s.listCommodities(p, g, int(item), sess)
 		return
 	}
 
 	// Placing a bid
 	dir := s.dirs[p-1][g]
 	if int(dir.Level) != model.LevelPlan {
-		sess.Send("You have to be in a planet scope to buy.\n")
+		_ = sess.Send("You have to be in a planet scope to buy.\n")
 		return
 	}
-	snum := int(dir.StarNum)
-	pnum := int(dir.PlanetNum)
+	snum, pnum := dir.StarNum, dir.PlanetNum
+	if int(snum) >= len(s.stars) {
+		_ = sess.Send("No such planet.\n")
+		return
+	}
 	star := s.stars[snum]
-	if star != nil && g != 0 && int(star.Governor[p-1]) != g {
-		sess.Send("You are not authorized in this system.\n")
+	if star == nil || (g != 0 && int(star.Governor[p-1]) != g) {
+		_ = sess.Send("You are not authorized in this system.\n")
 		return
 	}
 
-	planet := s.planets[uint8(snum)][uint8(pnum)]
+	planet := s.marketPlanet(snum, pnum)
 	if planet == nil {
-		sess.Send("No such planet.\n")
+		_ = sess.Send("No such planet.\n")
 		return
 	}
 	if planet.SlavedTo != 0 && int(planet.SlavedTo) != p {
-		sess.Send(fmt.Sprintf("This planet is enslaved to player %d.\n", planet.SlavedTo))
+		_ = sess.Send(fmt.Sprintf("This planet is enslaved to player %d.\n", planet.SlavedTo))
 		return
 	}
 
-	// Check space port
-	ok := false
-	sh := planet.Ships
-	for sh != 0 {
-		existing := s.ships[sh]
-		if existing == nil {
-			break
-		}
-		if existing.Alive && int(existing.Owner) == p && existing.Damage == 0 &&
-			model.Shipdata[existing.Type][model.AbilPort] != 0 {
-			ok = true
-			break
-		}
-		sh = existing.NextShip
-	}
-	if !ok {
-		sess.Send("You don't have an undamaged space port or government center here.\n")
+	if !s.hasMarketPort(p, planet) {
+		_ = sess.Send("You don't have an undamaged space port or government center here.\n")
 		return
 	}
 
-	lot, _ := strconv.Atoi(args[0])
-	bid0, _ := strconv.Atoi(args[1])
-
+	lot, err := strconv.ParseUint(args[0], 10, 32)
+	if err != nil || lot == 0 {
+		_ = sess.Send("No such lot for sale.\n")
+		return
+	}
+	bid, err := strconv.ParseUint(args[1], 10, 64)
+	if err != nil {
+		_ = sess.Send("Invalid bid amount.\n")
+		return
+	}
 	c, err := s.store.GetCommod(uint32(lot))
-	if err != nil || c == nil || c.Owner == 0 {
-		sess.Send("No such lot for sale.\n")
+	if err != nil || c == nil || c.Owner == 0 || c.Type > model.CommodCrystal || c.Amount == 0 {
+		_ = sess.Send("No such lot for sale.\n")
 		return
+	}
+
+	if int(c.Owner) == p {
+		// C checks the listing governor's coordinates. The issuing
+		// governor still supplies the bid account and destination.
+		listingScope := s.dirs[p-1][c.Governor]
+		if c.StarFrom != listingScope.StarNum || c.PlanetFrom != listingScope.PlanetNum {
+			_ = sess.Send("You can only set a minimum price for your lot from the location it was sold.\n")
+			return
+		}
 	}
 
 	race := s.raceByNum(p)
@@ -1986,53 +1932,52 @@ func (s *State) cmdBid(p, g int, args []string, sess net.Responder) {
 		return
 	}
 	if race.Guest {
-		sess.Send("Guest races cannot bid.\n")
+		_ = sess.Send("Guest races cannot bid.\n")
 		return
 	}
 
-	minbid := int(float64(c.Bid) * (1.0 + s.cfg.UpBid))
-	if bid0 < minbid {
-		sess.Send(fmt.Sprintf("You have to bid more than %d.\n", minbid))
+	minimum := float64(c.Bid) * (1 + s.cfg.UpBid)
+	if minimum >= float64(math.MaxUint64) {
+		_ = sess.Send("The minimum bid exceeds the market limit.\n")
 		return
 	}
-	if uint64(bid0) > race.Governor[g].Money {
-		sess.Send("Sorry, no buying on credit allowed.\n")
+	if minbid := uint64(minimum); bid < minbid {
+		_ = sess.Send(fmt.Sprintf("You have to bid more than %d.\n", minbid))
 		return
 	}
-
-	// Notify previous bidder
+	if bid > race.Governor[g].Money {
+		_ = sess.Send("Sorry, no buying on credit allowed.\n")
+		return
+	}
+	shipping, err := s.shippingCost(int(snum), int(c.StarFrom), bid)
+	if err != nil {
+		_ = sess.Send("Could not verify market shipping costs.\n")
+		return
+	}
+	next := *c
+	next.Bid, next.Bidder, next.BidderGov = bid, uint8(p), uint8(g)
+	next.StarTo, next.PlanetTo = snum, pnum
+	outcome, err := s.store.CommitMarketBid(c, &next)
+	if !s.marketCommandSucceeded("bid", outcome, err, sess) {
+		return
+	}
 	if c.Bidder != 0 {
 		msg := fmt.Sprintf("The bid on lot #%d (%d %s) has been upped to %d by %s [%d].\n",
-			lot, c.Amount, commodityNames[c.Type], bid0, race.Name, p)
+			lot, c.Amount, model.CommodityName(c.Type), bid, race.Name, p)
 		s.notify(int(c.Bidder), int(c.BidderGov), msg)
 	}
-
-	c.Bid = uint64(bid0)
-	c.Bidder = uint8(p)
-	c.BidderGov = uint8(g)
-	c.StarTo = uint8(snum)
-	c.PlanetTo = uint8(pnum)
-
-	shipping := s.shippingCost(snum, int(c.StarFrom), bid0)
-	sess.Send(fmt.Sprintf("There will be an additional %d charged to you for shipping costs.\n", shipping))
-
-	if err := s.store.PutCommod(c); err != nil {
-		sess.Send(fmt.Sprintf("Error saving bid: %v\n", err))
-		return
-	}
-	sess.Send("Bid accepted.\n")
+	_ = sess.Send(fmt.Sprintf("There will be an additional %d charged to you for shipping costs.\n", shipping))
+	_ = sess.Send("Bid accepted.\n")
 }
 
 // listCommodities displays market lots, filtering by item type (-1 = all).
 func (s *State) listCommodities(playerNum, governor, filterItem int, sess net.Responder) {
-	for i := uint32(1); ; i++ {
-		c, err := s.store.GetCommod(i)
-		if err != nil {
-			break
-		}
-		if c == nil {
-			continue
-		}
+	market, err := s.store.ReadMarket()
+	if err != nil {
+		_ = sess.Send("Could not read the market.\n")
+		return
+	}
+	for _, c := range market.Lots {
 		if c.Owner == 0 || c.Amount == 0 {
 			continue
 		}
@@ -2045,46 +1990,95 @@ func (s *State) listCommodities(playerNum, governor, filterItem int, sess net.Re
 		}
 		dest := ""
 		if c.Bidder == uint8(playerNum) {
-			from := s.stars[c.StarTo]
-			if from != nil {
-				pl := s.planets[c.StarTo][c.PlanetTo]
-				pname := fmt.Sprintf("P%d", c.PlanetTo)
-				_ = pl // planet has no Name field; use default pname
-				dest = fmt.Sprintf("%4.4s/%-4.4s", from.Name, pname)
+			if s.marketPlanet(c.StarTo, c.PlanetTo) != nil {
+				to := s.stars[c.StarTo]
+				dest = fmt.Sprintf("%4.4s/%-4.4s", to.Name, to.PlanetNames[c.PlanetTo])
 			}
 		}
-		lot := int(c.Number)
+		lot := c.Number
 		delChar := ' '
 		if c.Deliver {
 			delChar = '*'
 		}
-		fromStar := s.stars[c.StarFrom]
-		shipping := 0
-		if fromStar != nil {
-			dir := s.dirs[playerNum-1][governor]
-			shipping = s.shippingCost(int(c.StarFrom), int(dir.StarNum), int(c.Bid))
+		dir := s.dirs[playerNum-1][governor]
+		shipping, err := s.shippingCost(int(c.StarFrom), int(dir.StarNum), c.Bid)
+		freight := strconv.FormatUint(shipping, 10)
+		if err != nil {
+			freight = "-"
 		}
-		sess.Send(fmt.Sprintf(" %4d%c%5d%10s%7d%8d%8d%10.2f%8d %10s\n",
-			lot, delChar, c.Amount,
-			commodityNames[c.Type], c.Owner, c.Bidder, int(c.Bid), rate,
-			shipping, dest))
+		_ = sess.Send(fmt.Sprintf(" %4d%c%5d%10s%7d%8d%8d%10.2f%8s %10s\n",
+			lot, delChar, c.Amount, model.CommodityName(c.Type), c.Owner, c.Bidder, c.Bid, rate,
+			freight, dest))
 	}
 }
 
-// shippingCost computes the shipping cost between two star systems.
-// Mirrors shipping_cost() in build.c.
-func (s *State) shippingCost(to, from, value int) int {
-	starTo := s.stars[to]
-	starFrom := s.stars[from]
-	if starTo == nil || starFrom == nil {
-		return 0
+func (s *State) hasMarketPort(player int, planet *model.Planet) bool {
+	seen := make(map[uint32]bool)
+	for n := planet.Ships; n != 0; {
+		ship := s.ships[n]
+		if ship == nil || seen[n] {
+			return false
+		}
+		seen[n] = true
+		if ship.Alive && int(ship.Owner) == player && ship.Damage == 0 &&
+			ship.Type < model.NumShipTypes && model.Shipdata[ship.Type][model.AbilPort] != 0 {
+			return true
+		}
+		n = ship.NextShip
 	}
-	dx := starTo.XPos - starFrom.XPos
-	dy := starTo.YPos - starFrom.YPos
+	return false
+}
+
+// shippingCost follows C's 10,000-distance brackets and truncates freight.
+// The uint64 arithmetic keeps the Go economy from narrowing to C int limits.
+func (s *State) shippingCost(to, from int, value uint64) (uint64, error) {
+	if to < 0 || to >= len(s.stars) || from < 0 || from >= len(s.stars) || s.stars[to] == nil || s.stars[from] == nil {
+		return 0, fmt.Errorf("missing shipping star")
+	}
+	starTo, starFrom := s.stars[to], s.stars[from]
+	dx, dy := starTo.XPos-starFrom.XPos, starTo.YPos-starFrom.YPos
 	dist := math.Sqrt(dx*dx + dy*dy)
-	chunk := int(dist/10000.0) * 10000
-	factor := 1.0 - math.Exp(-float64(chunk)/merchantLength)
-	return int(factor * float64(value))
+	if math.IsNaN(dist) || math.IsInf(dist, 0) {
+		return 0, fmt.Errorf("invalid shipping distance")
+	}
+	chunk := math.Floor(dist/10000.0) * 10000
+	factor := 1.0 - math.Exp(-chunk/merchantLength)
+	cost := factor * float64(value)
+	if cost >= float64(value) {
+		return value, nil
+	}
+	return uint64(cost), nil
+}
+
+func commodityType(name byte) (uint8, bool) {
+	switch name {
+	case 'r':
+		return model.CommodResource, true
+	case 'd':
+		return model.CommodDestruct, true
+	case 'f':
+		return model.CommodFuel, true
+	case 'x':
+		return model.CommodCrystal, true
+	default:
+		return 0, false
+	}
+}
+
+func (s *State) marketCommandSucceeded(command string, outcome db.CommandOutcome, err error, sess net.Responder) bool {
+	switch outcome {
+	case db.CommandCommitted:
+		if err != nil {
+			s.logger.Warn("confirmed market command reported an error", "command", command, "error", err)
+		}
+		return true
+	case db.CommandUncertain:
+		s.halt("market "+command+" outcome uncertain; no shutdown flush", "")
+		_ = sess.Send("The server halted because the market command outcome is uncertain.\n")
+	default:
+		_ = sess.Send(fmt.Sprintf("Market %s was not recorded: %v\n", command, err))
+	}
+	return false
 }
 
 // atoi is a simple strconv.Atoi without error checking for use in int conversions.

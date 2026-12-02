@@ -576,7 +576,7 @@ var commandNames = []string{
 	"walk", "order", "fire", "bombard", "defend", "detonate", "cew", "land",
 	"launch", "load", "unload", "jettison", "dump", "transfer", "mount",
 	"unmount", "route", "scrap", "declare", "tech", "power", "block", "telegram",
-	"send", "read", "name", "profile", "toggle", "capture", "cs", "dock", "orbit",
+	"send", "read", "name", "profile", "treasury", "toggle", "capture", "cs", "dock", "orbit",
 	"zoom", "analysis", "autoreport", "max", "relation", "enslave", "capital",
 	"mobilize", "dissolve", "fuel", "victory", "rst", "explore",
 }
@@ -709,6 +709,8 @@ func (s *State) dispatchCommand(cmd *command) {
 		s.cmdName(p, g, args, sess)
 	case matchCmd(verb, "profile"):
 		s.cmdProfile(p, g, args, sess)
+	case matchCmd(verb, "treasury"):
+		s.cmdTreasury(p, g, sess)
 	case matchCmd(verb, "toggle"):
 		s.cmdToggle(p, g, args, sess)
 	case matchCmd(verb, "capture"):

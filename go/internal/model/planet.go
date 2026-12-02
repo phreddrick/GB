@@ -1,5 +1,7 @@
 package model
 
+import "fmt"
+
 // MerchantRoute holds one planet merchant shipping order.
 // Corresponds to the anonymous struct inside plinfo.route[] in vars.h.
 type MerchantRoute struct {
@@ -128,4 +130,30 @@ type Commodity struct {
 	PlanetFrom uint8  `json:"planet_from"`
 	StarTo     uint8  `json:"star_to"`
 	PlanetTo   uint8  `json:"planet_to"`
+}
+
+// CommodityStock returns the stockpile field for a validated commodity type.
+func (info *PlInfo) CommodityStock(kind uint8) *uint16 {
+	switch kind {
+	case CommodResource:
+		return &info.Resource
+	case CommodDestruct:
+		return &info.Destruct
+	case CommodFuel:
+		return &info.Fuel
+	case CommodCrystal:
+		return &info.Crystals
+	}
+	panic("invalid commodity type")
+}
+
+// CommodityName is the market display name for a validated commodity type.
+func CommodityName(kind uint8) string {
+	return [...]string{"resources", "destruct", "fuel", "crystals"}[kind]
+}
+
+// ListingAnnouncement is shared by the durable news record and live notice.
+func (lot Commodity) ListingAnnouncement(seller string) string {
+	return fmt.Sprintf("Lot #%d - %d units of %s for sale by %s [%d].\n",
+		lot.Number, lot.Amount, CommodityName(lot.Type), seller, lot.Owner)
 }

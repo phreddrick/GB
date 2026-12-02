@@ -181,8 +181,11 @@ func TestCR10TurnPhasesChild(t *testing.T) {
 	switch mode {
 	case "kill-after":
 		s.testHooks = &testHooks{afterCommit: func(string) { kill() }}
-	case "abort", "kill-inside":
+	case "abort", "kill-before", "kill-inside":
 		store.SetCommitFault(func(stage string) error {
+			if mode == "kill-before" && stage == "before-write" {
+				kill()
+			}
 			if stage == "after-write" {
 				if mode == "kill-inside" {
 					kill()

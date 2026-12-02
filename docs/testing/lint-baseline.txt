@@ -57,24 +57,6 @@ go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not chec
 go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).buildFromShip	sess.Send(fmt.Sprintf("You need %dr to construct the ship.\n", newship.BuildCost))
 go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).buildFromShip	sess.Send(fmt.Sprintf("You need %dr to construct the ship.\n", newship.BuildCost))
 go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).buildFromShip	sess.Send(fmt.Sprintf("You need %dr to construct this ship.\n", newship.BuildCost))
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send(" Lot Stock Type Owner Bidder Amount Cost/Unit Ship Dest\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send(" Lot Stock Type Owner Bidder Amount Cost/Unit Ship Dest\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send("+++ Galactic Bloodshed Commodities Market +++\n\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send("+++ Galactic Bloodshed Commodities Market +++\n\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send("Bid accepted.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send("Guest races cannot bid.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send("No such lot for sale.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send("No such planet.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send("No such type of commodity.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send("Sorry, no buying on credit allowed.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send("The commodity market is not enabled.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send("You are not authorized in this system.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send("You don't have an undamaged space port or government center here.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send("You have to be in a planet scope to buy.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send(fmt.Sprintf("Error saving bid: %v\n", err))
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send(fmt.Sprintf("There will be an additional %d charged to you for shipping costs.\n", shipping))
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send(fmt.Sprintf("This planet is enslaved to player %d.\n", planet.SlavedTo))
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBid	sess.Send(fmt.Sprintf("You have to bid more than %d.\n", minbid))
 go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBuild	sess.Send(" - Default ship parameters -\n")
 go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBuild	sess.Send("No such ship type.\n")
 go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBuild	sess.Send("This ship type has not been programmed.\n")
@@ -142,23 +124,6 @@ go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not chec
 go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdMod	sess.Send(fmt.Sprintf("The current base mass of the ship is %.1f - size is %d.\n",
 go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdMod	sess.Send(fmt.Sprintf("The current cost of the ship is %d resources.\n", dirship.BuildCost))
 go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdMod	sess.Send(msg)
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send("Guest races can't sell anything.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send("No such planet.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send("Permitted commodities are r, d, f, and x.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send("Syntax: sell <commodity> <amount>\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send("The commodity market is not enabled.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send("Try using positive values.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send("You are not authorized in this system.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send("You don't have an undamaged space port or government center here.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send("You don't have any crystals here to sell!\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send("You don't have any destruct here to sell!\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send("You don't have any fuel here to sell!\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send("You don't have any resources here to sell!\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send("You have to be in a planet scope to sell.\n")
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send(fmt.Sprintf("Error allocating lot: %v\n", err))
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send(fmt.Sprintf("Error storing lot: %v\n", err))
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send(fmt.Sprintf("Lot #%d - %d units of %s.\n", commodno, amount, commodityNames[item]))
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdSell	sess.Send(fmt.Sprintf("This planet is enslaved to player %d.\n", planet.SlavedTo))
 go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdUpgrade	sess.Send("Illegal dir value.\n")
 go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdUpgrade	sess.Send("No caliber defined.\n")
 go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdUpgrade	sess.Send("No caliber defined.\n")
@@ -189,16 +154,10 @@ go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not chec
 go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdUpgrade	sess.Send(fmt.Sprintf("This upgrade requires an engineering technology of %.1f.\n", complex))
 go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdUpgrade	sess.Send(fmt.Sprintf("You need %d resources on board to make this modification.\n", netcost))
 go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdUpgrade	sess.Send(msg)
-go/internal/game/build.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).listCommodities	sess.Send(fmt.Sprintf(" %4d%c%5d%10s%7d%8d%8d%10.2f%8d %10s\n",
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> int16	func (*State).createShipByPlanet	planet.Conditions[model.AtmosToxic] -= int16(toxic)
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).cmdMake	dirship.Size = uint16(s.shipSize(dirship))
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).cmdMod	dirship.CEWRange = uint16(val)
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).cmdMod	dirship.Size = uint16(s.shipSize(dirship))
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).cmdSell	Amount: uint16(amount),
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).cmdSell	planet.Info[p-1].Crystals -= uint16(amount)
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).cmdSell	planet.Info[p-1].Destruct -= uint16(amount)
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).cmdSell	planet.Info[p-1].Fuel -= uint16(amount)
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).cmdSell	planet.Info[p-1].Resource -= uint16(amount)
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).cmdUpgrade	dirship.Size = uint16(s.shipSize(dirship))
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).cmdUpgrade	ship.CEWRange = uint16(val)
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).getfactshipDefaults	newship.Size = uint16(s.shipSize(newship))
@@ -206,26 +165,13 @@ go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint16	
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).initializeNewShip	newship.Popn = uint16(loadCrew)
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint16	func autoloadAtPlanet	sec.Popn -= uint16(*crew)
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint16	func autoloadAtShip	builder.Popn -= uint16(*crew)
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint32	func (*State).cmdBid	c, err := s.store.GetCommod(uint32(lot))
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint64	func (*State).cmdBid	c.Bid = uint64(bid0)
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint64	func (*State).cmdBid	if uint64(bid0) > race.Governor[g].Money {
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildFromPlanet	planet := s.planets[uint8(starNum)][uint8(planetNum)]
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildFromShip	pPtr = s.planets[uint8(snum)][uint8(pnum)]
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildFromShip	planet = s.planets[uint8(snum)][uint8(pnum)]
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildFromShip	planet = s.planets[uint8(snum)][uint8(pnum)]
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdBid	c.Bidder = uint8(p)
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdBid	c.BidderGov = uint8(g)
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdBid	c.PlanetTo = uint8(pnum)
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdBid	c.StarTo = uint8(snum)
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdBid	planet := s.planets[uint8(snum)][uint8(pnum)]
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdMod	dirship.CEW = uint8(val)
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdMod	dirship.Primary = uint8(atoi(args[2]))
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdMod	dirship.Secondary = uint8(atoi(args[2]))
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdSell	Governor: uint8(g),
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdSell	Owner: uint8(p),
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdSell	PlanetFrom: uint8(pnum),
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdSell	StarFrom: uint8(snum),
-go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdSell	planet := s.planets[uint8(snum)][uint8(pnum)]
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdUpgrade	ship.CEW = uint8(val)
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdUpgrade	ship.Primary = uint8(v)
 go/internal/game/build.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdUpgrade	ship.Secondary = uint8(v)
@@ -284,8 +230,6 @@ go/internal/game/build.go	gosec	G115: integer overflow conversion uint16 -> uint
 go/internal/game/build.go	gosec	G115: integer overflow conversion uint16 -> uint8	func (*State).cmdUpgrade	sd := model.Shipdata[model.ShipType(ship.BuildType)]
 go/internal/game/build.go	gosec	G115: integer overflow conversion uint16 -> uint8	func (*State).getfactshipDefaults	newship.Type = model.ShipType(factory.BuildType)
 go/internal/game/build.go	gosec	G115: integer overflow conversion uint16 -> uint8	func (*State).initializeNewShip	newship.Speed = uint8(newship.MaxSpeed)
-go/internal/game/build.go	gosec	G115: integer overflow conversion uint64 -> int	func (*State).listCommodities	commodityNames[c.Type], c.Owner, c.Bidder, int(c.Bid), rate,
-go/internal/game/build.go	gosec	G115: integer overflow conversion uint64 -> int	func (*State).listCommodities	shipping = s.shippingCost(int(c.StarFrom), int(dir.StarNum), int(c.Bid))
 go/internal/game/build.go	staticcheck	SA4006: this value of tech is never used	func (*State).buildFromShip	tech := s.cfg.ComplexityFactor
 go/internal/game/build.go	staticcheck	SA9003: empty branch	func (*State).buildAtShip	if landed(builder) {
 go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doDamage	ship.BuildCost = uint16(s.shipCostFull(ship))
@@ -868,7 +812,6 @@ go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint16
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).produce	sec.Popn = uint16(int(sec.Popn) + delta)
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).produce	sec.Resource -= uint16(prod)
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint64	func (*State).doPlanet	planet.MaxPopn += uint64(maxSupport(s.races[idx], p, compat[idx],
-go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint64	func (*State).produce	s.races[idx].Governor[govIdx].Maintain += uint64(s.cfg.UpdateTroopCost) * uint64(sec.Troops)
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildToxWC	DestPNum: uint8(planetNum),
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildToxWC	DestStar: uint8(starNum),
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildToxWC	Governor: uint8(governor),

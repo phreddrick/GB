@@ -466,11 +466,14 @@ func (s *Store) PutPowerBlocks(pb *model.PowerBlocks) error {
 func (s *Store) GetCommod(num uint32) (*model.Commodity, error) {
 	var c model.Commodity
 	err := s.db.View(func(tx *bolt.Tx) error {
-		v := tx.Bucket(BucketCommodities).Get(CommodKey(num))
+		key := CommodKey(num)
+		v := tx.Bucket(BucketCommodities).Get(key)
 		if v == nil {
 			return errNotFound
 		}
-		return json.Unmarshal(v, &c)
+		var err error
+		c, err = decodeCommodity(key, v)
+		return err
 	})
 	if errors.Is(err, errNotFound) {
 		return nil, nil

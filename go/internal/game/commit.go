@@ -70,7 +70,8 @@ type turnEffects struct {
 	active    bool // a turn body is running; effects are buffered
 	notices   []pendingNotice
 	news      []db.NewsEntry
-	telegrams []db.TelegramEntry // destined for the store (recipient offline)
+	telegrams []db.TelegramEntry
+	market    *db.MarketSettlement
 }
 
 // turnAllocator stages ship and commodity number allocation while a turn
@@ -294,6 +295,7 @@ func (s *State) persistTurn(kind string) persistResult {
 		Schedule:       s.scheduleRecord(s.sched, now),
 		News:           s.effects.news,
 		Telegrams:      s.effects.telegrams,
+		Market:         s.effects.market,
 		ShipFreePops:   s.turnAlloc.ship.pops,
 		CommodFreePops: s.turnAlloc.commod.pops,
 		Progress:       s.Progress,

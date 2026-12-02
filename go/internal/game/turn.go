@@ -142,6 +142,11 @@ func (s *State) doTurn(update bool) error {
 				if r.Governor[j].Active {
 					r.Governor[j].CostTech = 0
 					r.Governor[j].Income = 0
+					if s.cfg.Market {
+						r.Governor[j].Maintain = 0
+						r.Governor[j].CostMarket = 0
+						r.Governor[j].ProfitMarket = 0
+					}
 				}
 			}
 		}
@@ -149,6 +154,11 @@ func (s *State) doTurn(update bool) error {
 
 	// Report prior ground assaults after mines and orbital motion, before ships.
 	s.outputGroundAttacks()
+	if update && s.cfg.Market {
+		if err := s.settleMarket(); err != nil {
+			return err
+		}
+	}
 
 	// C interleaves domass and doown in ascending ship order before
 	// movement, for both updates and segments.
@@ -175,6 +185,12 @@ func (s *State) doTurn(update bool) error {
 			if ship.Type == model.StypeMissile && !s.shipAttacksPlanet(ship) {
 				s.doMissile(ship)
 			}
+		}
+	}
+
+	if update && s.cfg.Market {
+		if err := s.accrueShipMaintenance(); err != nil {
+			return err
 		}
 	}
 
@@ -400,6 +416,15 @@ func (s *State) doTurn(update bool) error {
 
 			// Block VPs = 10 * systems_owned.
 			s.blocks[i].VPs = uint64(s.blocks[i].SystemsOwned) * 10
+			if s.cfg.Market {
+				for gov := range r.Governor {
+					if r.Governor[gov].Active {
+						if err := chargeMaintenance(r, gov, r.Governor[gov].Maintain); err != nil {
+							return err
+						}
+					}
+				}
+			}
 		}
 
 		// --- Handle victory ---
@@ -411,10 +436,12 @@ func (s *State) doTurn(update bool) error {
 			if r == nil {
 				continue
 			}
-			s.power[i].Money = r.Governor[0].Money
-			for j := 1; j <= model.MaxGovernors; j++ {
-				if r.Governor[j].Active {
-					s.power[i].Money += r.Governor[j].Money
+			s.power[i].Money = 0
+			for _, governor := range r.Governor {
+				if governor.Active {
+					if err := addMarketAmount(&s.power[i].Money, governor.Money); err != nil {
+						return fmt.Errorf("power balance for race %d: %w", r.PlayerNum, err)
+					}
 				}
 			}
 		}
