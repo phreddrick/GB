@@ -178,12 +178,26 @@ func TestCR17ProbeLandingScheduled(t *testing.T) {
 	if msg := f.command(t, "land #78 #77"); !strings.Contains(msg, "landed on") {
 		t.Fatal(msg)
 	}
+	race, err := f.store.GetRace(1)
+	requirePhaseSave(t, err)
+	priorHolder, priorProbe, priorOther := want.ships[77], want.ships[78], landingShip(t, f, 76)
+	prior := f.state.Status()
+	holderMass, probeMass := priorHolder.Mass, priorProbe.Mass
 	check := func() {
 		assertActorStoreAgreement(t, f.actorEnrollmentFixture)
 		b, c := landingShip(t, f, 77), landingShip(t, f, 78)
-		if b.Hanger != want.ships[77].Hanger || b.Mass != want.ships[77].Mass || c.Mass != want.ships[78].Mass || c.Fuel != want.ships[78].Fuel || !c.Docked || c.DestShipNo != 77 {
-			t.Fatal("turn reverted landing accounting", b.Mass, c.Fuel)
+		now := f.state.Status()
+		if now.NumSegments != prior.NumSegments || now.NumUpdates != prior.NumUpdates {
+			probeMass = cr13ReferenceLocalMass(f.cfg, priorProbe, race.Mass)
+			holderMass = probeMass + cr13ReferenceLocalMass(f.cfg, priorOther, race.Mass) +
+				cr13ReferenceLocalMass(f.cfg, priorHolder, race.Mass)
 		}
+		if b.Hanger != want.ships[77].Hanger || math.Abs(b.Mass-holderMass) > 1e-9 || math.Abs(c.Mass-probeMass) > 1e-9 ||
+			c.Fuel != want.ships[78].Fuel || !c.Docked || c.DestShipNo != 77 {
+			t.Fatalf("wrong landing accounting: mass=%g/%g want=%g/%g, probe fuel=%g", b.Mass, c.Mass, holderMass, probeMass, c.Fuel)
+		}
+		priorHolder, priorProbe, priorOther = b, c, landingShip(t, f, 76)
+		prior = now
 		pl, err := f.store.GetPlanet(f.star, f.planet)
 		if err != nil {
 			t.Fatal(err)

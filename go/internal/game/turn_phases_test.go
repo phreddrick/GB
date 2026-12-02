@@ -543,6 +543,7 @@ func TestCR10PlanetConsumerSeesArrivalAndDeparture(t *testing.T) {
 			f := newTurnPhaseFixture("Sun")
 			f.planet.Type = model.PlanetGasGiant
 			arrival, departure := phaseCargo(1), phaseCargo(2)
+			arrival.Size, departure.Size = 2, 2
 			f.star.Ships, f.planet.Ships = arrival.Number, departure.Number
 			arrival.XPos, arrival.Speed, arrival.MaxSpeed = 1060, 1, 1
 			arrival.WhatOrbits, arrival.WhatDest = model.LevelStar, model.LevelPlan
@@ -559,8 +560,11 @@ func TestCR10PlanetConsumerSeesArrivalAndDeparture(t *testing.T) {
 			out, err := store.GetShip(2)
 			requirePhaseSave(t, err)
 			cfg := testConfig(t, path)
-			inFuel, outFuel := arrival.Fuel-0.5*arrival.Mass*cfg.FuelUse/float64(cfg.MovesPerUpdate),
-				departure.Fuel-departure.Mass*cfg.FuelUse/float64(cfg.MovesPerUpdate)
+			// The C prepass counts structural size and loaded fuel before
+			// movement. The fixture race has zero crew mass.
+			mass := 1 + 2*cfg.MassSize + arrival.Fuel*cfg.MassFuel
+			inFuel, outFuel := arrival.Fuel-0.5*mass*cfg.FuelUse/float64(cfg.MovesPerUpdate),
+				departure.Fuel-mass*cfg.FuelUse/float64(cfg.MovesPerUpdate)
 			if mode == "update" {
 				inFuel += cfg.FuelGasAdd
 			}
