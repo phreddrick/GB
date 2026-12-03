@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/phreddrick/GB/go/internal/model"
@@ -59,6 +60,17 @@ func (s *State) doSegment() {
 // turn's inputs could not be read. It performs no store write: the whole
 // world is committed by runTurn in one transaction after it returns, and the
 // store's write fence refuses anything else while it runs (CR-18).
+func (s *State) orderedShipIDs() []uint32 {
+	ids := make([]uint32, 0, len(s.ships))
+	for id, ship := range s.ships {
+		if ship != nil {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
 func (s *State) doTurn(update bool) error {
 	// Reload ships from DB to pick up any changes made by player commands
 	// since the last turn. Stars and races are kept in memory.
@@ -67,6 +79,15 @@ func (s *State) doTurn(update bool) error {
 	if err != nil {
 		return fmt.Errorf("reload ships: %w", err)
 	}
+
+	if s.testHooks != nil && s.testHooks.afterTurnShipLoad != nil {
+		s.testHooks.afterTurnShipLoad()
+	}
+
+	// The early fleet passes see the same IDs in the same order. Each pass
+	// checks current liveness/speed after earlier actions. New ships from
+	// planet work are created after these passes, as in C.
+	shipIDs := s.orderedShipIDs()
 
 	if update {
 		// Reset per-turn accumulators.
@@ -77,7 +98,8 @@ func (s *State) doTurn(update bool) error {
 
 	// --- Mine pre-pass: trigger auto-detonation for armed mines ---
 	// Corresponds to `for(i=1;i<=Num_ships;i++) domine(i,0)` in doturn.c.
-	for shipNo, ship := range s.ships {
+	for _, shipNo := range shipIDs {
+		ship := s.ships[shipNo]
 		if ship != nil && ship.Alive && ship.Type == model.StypeMine {
 			s.doMine(shipNo, false)
 		}
@@ -162,7 +184,7 @@ func (s *State) doTurn(update bool) error {
 
 	// C interleaves domass and doown in ascending ship order before
 	// movement, for both updates and segments.
-	if err := s.prepareShipMassAndOwnership(); err != nil {
+	if err := s.prepareShipMassAndOwnership(shipIDs); err != nil {
 		return err
 	}
 
@@ -173,7 +195,8 @@ func (s *State) doTurn(update bool) error {
 
 	// --- Per-ship processing: slower ships first (speed 0..9) ---
 	for speed := 0; speed <= 9; speed++ {
-		for _, ship := range s.ships {
+		for _, id := range shipIDs {
+			ship := s.ships[id]
 			if ship == nil || !ship.Alive {
 				continue
 			}
@@ -189,7 +212,7 @@ func (s *State) doTurn(update bool) error {
 	}
 
 	if update && s.cfg.Market {
-		if err := s.accrueShipMaintenance(); err != nil {
+		if err := s.accrueShipMaintenance(shipIDs); err != nil {
 			return err
 		}
 	}
@@ -197,17 +220,19 @@ func (s *State) doTurn(update bool) error {
 	// --- Rebuild orbit chains ---
 	// Clear all nextship/ships pointers, then re-insert every alive ship.
 	// Mirrors the orbit rebuild block in do_turn() in doturn.c.
-	s.rebuildOrbitChains()
+	s.rebuildOrbitChains(shipIDs)
 
 	// --- ABM pass: ABMs defend their planet ---
-	for _, ship := range s.ships {
+	for _, id := range shipIDs {
+		ship := s.ships[id]
 		if ship != nil && ship.Alive && ship.Type == model.OtypeABM {
 			s.doABM(ship)
 		}
 	}
 
 	// --- Missile attack-planet pass ---
-	for _, ship := range s.ships {
+	for _, id := range shipIDs {
+		ship := s.ships[id]
 		if ship != nil && ship.Alive && ship.Type == model.StypeMissile && s.shipAttacksPlanet(ship) {
 			s.doMissile(ship)
 		}
@@ -244,7 +269,7 @@ func (s *State) doTurn(update bool) error {
 					race.ControlledPlanets++
 				}
 				// Draw separately for every occupying race, even without a capital.
-				if points := planetPoints(planet.Type); points > 0 {
+				if points := s.planetPoints(planet.Type); points > 0 {
 					race.PlanetPoints += uint64(points)
 				}
 			}
@@ -465,16 +490,16 @@ func (s *State) doTurn(update bool) error {
 }
 
 // planetPoints returns the original C weights from tweakables.h.
-func planetPoints(kind uint8) int {
+func (s *State) planetPoints(kind uint8) int {
 	switch kind {
 	case model.PlanetAsteroid:
 		return 1
 	case model.PlanetEarth:
-		return intRand(5, 8)
+		return s.intRand(5, 8)
 	case model.PlanetGasGiant:
-		return intRand(8, 20)
+		return s.intRand(8, 20)
 	case model.PlanetMars, model.PlanetIceball, model.PlanetWater, model.PlanetForest, model.PlanetDesert:
-		return intRand(2, 3)
+		return s.intRand(2, 3)
 	default:
 		return 0
 	}
@@ -518,7 +543,7 @@ func (s *State) finishStarAccounting(star *model.Star, presence turnStarPresence
 // rebuildOrbitChains clears all nextship/ships linked-list pointers and
 // re-inserts every alive ship into the appropriate orbit list.
 // Mirrors the orbit rebuild block in do_turn() in doturn.c.
-func (s *State) rebuildOrbitChains() {
+func (s *State) rebuildOrbitChains(shipIDs []uint32) {
 	// Track Carrier occupancy from the same live members as the rebuilt lists.
 	carrierSpace := make(map[*model.Ship]uint64)
 	// Clear all pointers.
@@ -548,22 +573,8 @@ func (s *State) rebuildOrbitChains() {
 		}
 	}
 
-	// Re-insert each alive ship (reverse order to match C prepend behaviour).
-	// Build a sorted list first so we iterate in decreasing ship number order.
-	nums := make([]uint32, 0, len(s.ships))
-	for n := range s.ships {
-		nums = append(nums, n)
-	}
-	// Sort descending.
-	for i := 0; i < len(nums); i++ {
-		for j := i + 1; j < len(nums); j++ {
-			if nums[j] > nums[i] {
-				nums[i], nums[j] = nums[j], nums[i]
-			}
-		}
-	}
-
-	for _, n := range nums {
+	// Reverse a canonical ascending list to match C prepend behaviour.
+	for _, n := range slices.Backward(shipIDs) {
 		ship := s.ships[n]
 		if ship == nil || !ship.Alive {
 			continue
@@ -613,7 +624,7 @@ func (s *State) rebuildOrbitChains() {
 // Corresponds to compute_power_blocks() in GB_server.c.
 func (s *State) computePowerBlocks() {
 	pb := &s.powerBlocks
-	pb.Time = time.Now().Format(time.RFC1123)
+	pb.Time = s.reportTime().Format(time.RFC1123)
 
 	n := len(s.races)
 	for i := 0; i < n && i < model.MaxPlayers; i++ {
@@ -664,7 +675,7 @@ func (s *State) fixStability(star *model.Star) {
 			star.NovaStage++
 		}
 	} else if star.Stability > 20 {
-		a := intRand(-1, 3)
+		a := s.intRand(-1, 3)
 		if int(star.Stability)+a > 100 {
 			star.Stability = 100
 			star.NovaStage = 1
@@ -682,7 +693,7 @@ func (s *State) fixStability(star *model.Star) {
 			star.Stability = uint8(newStab)
 		}
 	} else {
-		a := intRand(-1, 1)
+		a := s.intRand(-1, 1)
 		newStab := int(star.Stability) + a
 		if newStab < 0 {
 			newStab = 0
@@ -695,11 +706,11 @@ func (s *State) fixStability(star *model.Star) {
 // Corresponds to APadd() in doturn.c.
 // sh = number of ships, popn = population, r = race.
 func (s *State) apAdd(sh, popn int, r *model.Race) int {
-	aps := roundRand(float64(sh)/10.0 + 5.0*math.Log10(1.0+float64(popn)))
+	aps := s.roundRand(float64(sh)/10.0 + 5.0*math.Log10(1.0+float64(popn)))
 	if s.governed(r) {
 		return aps
 	}
-	return roundRand(float64(aps) / 20.0)
+	return s.roundRand(float64(aps) / 20.0)
 }
 
 // governed returns true if the race has an active government ship docked on

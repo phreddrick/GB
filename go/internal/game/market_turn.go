@@ -110,7 +110,7 @@ func (s *State) deliverMarketLot(lot model.Commodity) (bool, error) {
 func (s *State) marketTelegram(player, governor int, msg string) {
 	// The receipt is durable even for a connected governor. Live notices
 	// are best effort and go out through the existing postcommit queue.
-	s.effects.telegrams = append(s.effects.telegrams, db.TelegramEntry{Player: player, Governor: governor, Text: timestampedMsg(msg)})
+	s.effects.telegrams = append(s.effects.telegrams, db.TelegramEntry{Player: player, Governor: governor, Text: s.timestampedMsg(msg)})
 	if s.governorOnline(player, governor) {
 		s.notify(player, governor, msg)
 	} else if governor != 0 && s.governorOnline(player, 0) {
@@ -152,8 +152,9 @@ func chargeMaintenance(race *model.Race, governor int, amount uint64) error {
 
 // Alive, maintenance-eligible ships are sampled after ship movement and
 // before the late weapons passes. Troops count even on an uncrewed ship.
-func (s *State) accrueShipMaintenance() error {
-	for _, ship := range s.ships {
+func (s *State) accrueShipMaintenance(shipIDs []uint32) error {
+	for _, id := range shipIDs {
+		ship := s.ships[id]
 		if ship == nil || !ship.Alive || model.Shipdata[ship.Type][model.AbilMaintain] == 0 {
 			continue
 		}

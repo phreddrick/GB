@@ -232,26 +232,26 @@ go/internal/game/build.go	gosec	G115: integer overflow conversion uint16 -> uint
 go/internal/game/build.go	gosec	G115: integer overflow conversion uint16 -> uint8	func (*State).initializeNewShip	newship.Speed = uint8(newship.MaxSpeed)
 go/internal/game/build.go	staticcheck	SA4006: this value of tech is never used	func (*State).buildFromShip	tech := s.cfg.ComplexityFactor
 go/internal/game/build.go	staticcheck	SA9003: empty branch	func (*State).buildAtShip	if landed(builder) {
+go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doCollateral	ship.Popn -= uint16(*casualties)
+go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doCollateral	ship.Troops -= uint16(*casualties1)
+go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doCriticalHits	ship.MaxSpeed = uint16(s.intRand(0, int(ship.MaxSpeed)-1))
 go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doDamage	ship.BuildCost = uint16(s.shipCostFull(ship))
 go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).shootShipToPlanet	sec.Popn -= uint16(kills)
 go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).shootShipToPlanet	sec.Resource = uint16(int(sec.Resource) / (int(fac) + 1))
 go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).shootShipToPlanet	sec.Resource = uint16(max1(0, int(sec.Resource)-int(fac)))
 go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).shootShipToPlanet	sec.Troops -= uint16(kills)
-go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).shootShipToPlanet	sec.Troops = uint16(intRand(0, int(sec.Troops)))
-go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint16	func doCollateral	ship.Popn -= uint16(*casualties)
-go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint16	func doCollateral	ship.Troops -= uint16(*casualties1)
-go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint16	func doCriticalHits	ship.MaxSpeed = uint16(intRand(0, int(ship.MaxSpeed)-1))
+go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).shootShipToPlanet	sec.Troops = uint16(s.intRand(0, int(sec.Troops)))
 go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint64	func (*State).shootShipToPlanet	pl.Info[i].Guns = planetGuns(uint64(sumMob[i]))
 go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint64	func (*State).shootShipToPlanet	pl.Info[i].MobPoints = uint64(sumMob[i])
+go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doCollateral	ship.Primary -= uint8(*primgundamage)
+go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doCollateral	ship.Secondary -= uint8(*secgundamage)
+go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doCriticalHits	ship.Armor = uint8(s.intRand(0, int(ship.Armor)-1))
 go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doDamage	ship.FireLaser = uint8(safe)
 go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).shootShipToPlanet	pl.Info[i].ComRead = uint8(sumMob[i] / numSectors)
-go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).shootShipToPlanet	sec.Crystals = uint8(intRand(0, int(sec.Crystals)))
+go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).shootShipToPlanet	sec.Crystals = uint8(s.intRand(0, int(sec.Crystals)))
 go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).shootShipToPlanet	sec.Eff = uint8(max1(0, int(sec.Eff)-int(fac)))
 go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).shootShipToPlanet	sec.Fert = uint8(max1(0, int(sec.Fert)-int(fac)))
 go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).shootShipToPlanet	sec.Mobilization = uint8(max1(0, int(sec.Mobilization)-int(fac)))
-go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint8	func doCollateral	ship.Primary -= uint8(*primgundamage)
-go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint8	func doCollateral	ship.Secondary -= uint8(*secgundamage)
-go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint8	func doCriticalHits	ship.Armor = uint8(intRand(0, int(ship.Armor)-1))
 go/internal/game/commands.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdAnnounce	sess.Send("Usage: announce <message>\n")
 go/internal/game/commands.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBroadcast	sess.Send("Usage: broadcast <message>\n")
 go/internal/game/commands.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBroadcast	sess.Send(msg)
@@ -479,6 +479,8 @@ go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int ->
 go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int -> int8	func (*State).movePopn	alien.Translate[p-1] = int8(intMin(int(alien.Translate[p-1])+5, 100))
 go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).cmdWalk	sect.Popn = uint16(civ)
 go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).cmdWalk	sect.Troops = uint16(mil)
+go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).groundAttack	*civ -= uint16(*casualties2)
+go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).groundAttack	*mil -= uint16(*casualties3)
 go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).movePopn	sect.Popn += uint16(people)
 go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).movePopn	sect.Popn -= uint16(people)
 go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).movePopn	sect.Popn -= uint16(people)
@@ -490,8 +492,6 @@ go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int ->
 go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).movePopn	sect2.Popn = uint16(people + absorbed)
 go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).movePopn	sect2.Troops += uint16(people)
 go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).movePopn	sect2.Troops = uint16(people)
-go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int -> uint16	func groundAttack	*civ -= uint16(*casualties2)
-go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int -> uint16	func groundAttack	*mil -= uint16(*casualties3)
 go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int -> uint32	func (*State).cmdWalk	s.ships[uint32(sh)] = ship2
 go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int -> uint32	func (*State).cmdWalk	s.ships[uint32(shipno)] = ship
 go/internal/game/commands_move.go	gosec	G115: integer overflow conversion int -> uint32	func (*State).cmdWalk	ship := s.ships[uint32(shipno)]
@@ -800,13 +800,12 @@ go/internal/game/helpers.go	gosec	G115: integer overflow conversion int -> uint3
 go/internal/game/helpers.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).getplace	if sh.Owner != uint8(playerNum) && !ignoreExpl && !god {
 go/internal/game/helpers.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).planet	if m, ok := s.planets[uint8(starNum)]; ok {
 go/internal/game/helpers.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).planet	return m[uint8(planetNum)]
-go/internal/game/helpers.go	gosec	G404: Use of weak random number generator (math/rand or math/rand/v2 instead of crypto/rand)	func crashCheck	r := rand.Intn(100) + 1
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> int16	func (*State).buildToxWC	planet.Conditions[model.AtmosToxic] -= int16(t)
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> int16	func (*State).doPlanet	if planet.Conditions[model.AtmosToxic] > int16(s.cfg.EnvirDamageTox) {
-go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> int16	func (*State).doPlanet	s.stinfo[starNum][planetNum].TempAdd + int16(intRand(-5, 5))
+go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> int16	func (*State).doPlanet	s.stinfo[starNum][planetNum].TempAdd + int16(s.intRand(-5, 5))
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).buildToxWC	if planet.Info[idx].Resource < uint16(cost) {
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).buildToxWC	planet.Info[idx].Resource -= uint16(cost)
-go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doPlanet	p.Popn = uint16(roundRand(float64(p.Popn) * 0.50))
+go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doPlanet	p.Popn = uint16(s.roundRand(float64(p.Popn) * 0.50))
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).migrate2	pd.Popn += uint16(move)
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).migrate2	ps.Popn -= uint16(move)
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).produce	sec.Popn = uint16(int(sec.Popn) + delta)
@@ -815,8 +814,8 @@ go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint64
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildToxWC	DestPNum: uint8(planetNum),
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildToxWC	DestStar: uint8(starNum),
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildToxWC	Governor: uint8(governor),
-go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildToxWC	LandX: uint8(intRand(0, int(planet.MaxX)-1)),
-go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildToxWC	LandY: uint8(intRand(0, int(planet.MaxY)-1)),
+go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildToxWC	LandX: uint8(s.intRand(0, int(planet.MaxX)-1)),
+go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildToxWC	LandY: uint8(s.intRand(0, int(planet.MaxY)-1)),
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildToxWC	Owner: uint8(playerNum),
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildToxWC	PNumOrbits: uint8(planetNum),
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).buildToxWC	StOrbits: uint8(starNum),
@@ -834,7 +833,7 @@ go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).exploreSector	} else if sec.Owner == uint8(playerNum) {
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).moveShipOnPlanet	ship.LandX = uint8(x)
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).plow	sec.Fert = uint8(min2i(100, int(sec.Fert)+adjust))
-go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).produce	sec.Eff += uint8(roundRand(race.Metabolism))
+go/internal/game/planet.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).produce	sec.Eff += uint8(s.roundRand(race.Metabolism))
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int64 -> uint16	func (*State).buildToxWC	MaxCrew: uint16(model.Shipdata[model.OtypeToxWC][model.AbilMaxCrew]),
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int64 -> uint16	func (*State).buildToxWC	MaxDestruct: uint16(model.Shipdata[model.OtypeToxWC][model.AbilDestCap]),
 go/internal/game/planet.go	gosec	G115: integer overflow conversion int64 -> uint16	func (*State).buildToxWC	MaxFuel: uint16(model.Shipdata[model.OtypeToxWC][model.AbilFuelCap]),
@@ -862,10 +861,6 @@ go/internal/game/planet.go	gosec	G115: integer overflow conversion uint64 -> int
 go/internal/game/planet.go	gosec	G115: integer overflow conversion uint64 -> int	func (*State).doPlanet	revolts := int(planet.Popn/1000) + 1
 go/internal/game/planet.go	gosec	G115: integer overflow conversion uint64 -> int16	func (*State).doPlanet	planet.Conditions[model.AtmosToxic] += int16(planet.Popn / planet.MaxPopn)
 go/internal/game/planet.go	staticcheck	QF1003: could use tagged switch on y	func (*State).exploreSector	if y == 0 {
-go/internal/game/rand.go	gosec	G404: Use of weak random number generator (math/rand or math/rand/v2 instead of crypto/rand)	func doubleRand	return rand.Float64()
-go/internal/game/rand.go	gosec	G404: Use of weak random number generator (math/rand or math/rand/v2 instead of crypto/rand)	func intRand	return low + rand.Intn(hi-low+1)
-go/internal/game/rand.go	gosec	G404: Use of weak random number generator (math/rand or math/rand/v2 instead of crypto/rand)	func randFloat	return low + rand.Float64()*(high-low)
-go/internal/game/rand.go	gosec	G404: Use of weak random number generator (math/rand or math/rand/v2 instead of crypto/rand)	func rposneg	if rand.Intn(2) == 0 {
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> int16	func (*State).doAP	planet.Conditions[j] += int16(d)
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> int16	func (*State).doMirror	s.stinfo[ship.StOrbits][aim.PlanetNum].TempAdd += int16(i)
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> int16	func (*State).killShip	ship.WhoKilled = int16(playerNum)
@@ -879,24 +874,24 @@ go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint16	f
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doMerchant	planet.Info[i].Resource -= uint16(amount)
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doMerchant	ship.Crystals += uint16(amount)
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doMerchant	ship.Crystals -= uint16(amount)
-go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doShip	ship.Popn = uint16(roundRand(float64(ship.Popn) * 0.80))
+go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doShip	ship.Popn = uint16(s.roundRand(float64(ship.Popn) * 0.80))
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doShip	ship.Size = uint16(s.shipSize(ship))
-go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doShip	ship.Troops = uint16(roundRand(float64(ship.Troops) * 0.80))
+go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doShip	ship.Troops = uint16(s.roundRand(float64(ship.Troops) * 0.80))
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).rcvDestruct	ship.Destruct += uint16(amt)
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).rcvPopn	ship.Popn += uint16(amt)
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).rcvResource	ship.Resource += uint16(amt)
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).useDestruct	ship.Destruct -= uint16(amt)
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).useResource	ship.Resource -= uint16(amt)
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doMetaInfect	sec.Owner = uint8(who)
-go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doMirror	star.Stability += uint8(intRand(0, 1))
+go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doMirror	star.Stability += uint8(s.intRand(0, 1))
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doMirror	target.Damage += uint8(dmg)
-go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doPod	ship.Special.Pod.Decay += uint8(roundRand(1.0 / float64(segments)))
-go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doPod	ship.Special.Pod.Temperature += uint8(roundRand(
+go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doPod	ship.Special.Pod.Decay += uint8(s.roundRand(1.0 / float64(segments)))
+go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doPod	ship.Special.Pod.Temperature += uint8(s.roundRand(
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doRepair	ship.Damage -= uint8(drep)
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doRepair	ship.Damage -= uint8(drep)
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doShip	ship.Damage += uint8(dmg)
-go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doShip	ship.Rad -= uint8(intRand(0, int(ship.Rad)))
-go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doShip	ship.Rad -= uint8(intRand(0, repairRate))
+go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doShip	ship.Rad -= uint8(s.intRand(0, int(ship.Rad)))
+go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doShip	ship.Rad -= uint8(s.intRand(0, repairRate))
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).infectPlanet	planet := s.planets[uint8(starNum)][uint8(planetNum)]
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).moveShip	dpl := s.planets[uint8(destStar)][uint8(destPNum)]
 go/internal/game/ship.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).moveShip	dpl := s.planets[uint8(destStar)][uint8(destPNum)]
@@ -917,14 +912,14 @@ go/internal/game/turn.go	gosec	G115: integer overflow conversion uint64 -> uint1
 go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doVN	planet.Info[victim-1].Resource -= uint16(prod)
 go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).planetDoVN	sec.Resource = uint16(newRes)
 go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).spawnVN	child.BuildCost = uint16(s.shipcostForType(buildType, nil))
-go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).orderBerserker	ship.DestPNum = uint8(intRand(0, int(targetStar.NumPlanets)-1))
+go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).orderBerserker	ship.DestPNum = uint8(s.intRand(0, int(targetStar.NumPlanets)-1))
 go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).orderBerserker	ship.Special.Mind.Target = uint8(target)
-go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).orderVN	ship.DestPNum = uint8(intRand(0, int(star.NumPlanets)-1))
+go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).orderVN	ship.DestPNum = uint8(s.intRand(0, int(star.NumPlanets)-1))
 go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).planetDoVN	ship.LandX = uint8(c.x)
 go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).planetDoVN	ship.LandX = uint8(nx)
 go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).planetDoVN	ship.LandY = uint8(c.y)
 go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).planetDoVN	ship.LandY = uint8(int(ship.LandY) + dy)
-go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).spawnVN	name[i] = byte('0' + intRand(0, 1))
+go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).spawnVN	name[i] = byte('0' + s.intRand(0, 1))
 go/internal/game/vn.go	gosec	G115: integer overflow conversion int64 -> uint16	func (*State).spawnVN	MaxCrew: uint16(sd[model.AbilMaxCrew]),
 go/internal/game/vn.go	gosec	G115: integer overflow conversion int64 -> uint16	func (*State).spawnVN	MaxDestruct: uint16(sd[model.AbilDestCap]),
 go/internal/game/vn.go	gosec	G115: integer overflow conversion int64 -> uint16	func (*State).spawnVN	MaxFuel: uint16(sd[model.AbilFuelCap]),

@@ -185,7 +185,7 @@ func (s *Store) PutUniverse(sd *model.StarData, stars []*model.Star, planets []*
 		}
 		// The initialisation is the first commit (CR-18): sequence 1,
 		// counters 0/0, written atomically with the universe.
-		return putInitCommitRecord(meta, rec.InitializedAt)
+		return putInitCommitRecord(meta, rec.InitializedAt, rec.Seed)
 	})
 }
 

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -203,7 +202,7 @@ func TestCR10MirrorTurnRestart(t *testing.T) {
 	t.Parallel()
 	// Compare the uninterrupted PRNG stream against an engine reopen in
 	// the same test process. This exercises world restoration without
-	// pretending that a process-global stream lives in the database.
+	// claiming that the legacy test stream lives in the database.
 	continuous := seedMirrorTurn(t, true)
 	reopened := seedMirrorTurn(t, true)
 	runMirrorTurnChild(t, continuous, "pair", false)
@@ -213,7 +212,7 @@ func TestCR10MirrorTurnRestart(t *testing.T) {
 		t.Fatal("same seed yielded different worlds after engine reopen")
 	}
 
-	// A fresh process requires an explicit new seed. Test the same cold
+	// The legacy test stream in a fresh process starts with an explicit seed. Test the same cold
 	// checkpoint with the same explicit seed in a process that stayed live
 	// and in a separate replacement process.
 	reseeded := seedMirrorTurn(t, true)
@@ -282,7 +281,6 @@ func TestCR10MirrorTurnChild(t *testing.T) {
 	if path == "" {
 		return
 	}
-	t.Setenv("GODEBUG", "randseednop=0") // isolated process; production RNG is unmodified
 	open := func() (*State, *db.Store) {
 		store, err := db.Open(path)
 		if err != nil {
@@ -306,8 +304,9 @@ func TestCR10MirrorTurnChild(t *testing.T) {
 		}
 	}
 	s, store := open()
-	seed := func() { onActor(t, s, func() { rand.Seed(mirrorTurnSeed) }) } //nolint:staticcheck // test-only global stream, in its own process
-	seed()
+	stream := legacyFixtureRNG(mirrorTurnSeed)
+	installStream := func() { onActor(t, s, func() { s.testRandom = stream }) }
+	installStream()
 	boundary := func() { fmt.Println("GB_CR10_MIRROR_BOUNDARY"); <-make(chan struct{}) }
 	switch mode {
 	case "kill-after":
@@ -358,9 +357,11 @@ func TestCR10MirrorTurnChild(t *testing.T) {
 		if mode == "pair-reopen" {
 			closeWithoutFlush(s, store)
 			s, store = open()
+			installStream()
 		}
 		if mode == "pair-reseed" {
-			seed()
+			stream = legacyFixtureRNG(mirrorTurnSeed)
+			installStream()
 		}
 		if err := s.TriggerUpdate(ctxT(t, 10*time.Second)); err != nil {
 			t.Fatal(err)

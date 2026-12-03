@@ -477,6 +477,7 @@ type testHooks struct {
 	enrollmentOrder         func(int) ([]int, error)
 	beforeEnrollmentInstall func()
 	beforeTurn              func(kind turnKind)
+	afterTurnShipLoad       func()            // vary map insertion order in actor replay tests
 	midTurn                 func(update bool) // inside doTurn, after planets and ships were processed
 	afterCommit             func(kind string) // inside persistTurn, right after the transaction committed
 	// afterCommandAdmit runs on the actor after a player command has been

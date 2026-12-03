@@ -54,7 +54,8 @@ func TestCR12PointWeightOracle(t *testing.T) {
 // executed original C endpoint checks, with Go's own seeded stream.
 func checkCR12PointWeightOracle(t *testing.T, seed int64) {
 	t.Helper()
-	rand.Seed(seed)                       //nolint:staticcheck // isolated test process
+	stream := legacyFixtureRNG(seed)
+	s := &State{testRandom: stream}
 	ref := rand.New(rand.NewSource(seed)) //nolint:gosec // fixture RNG reference
 	for _, w := range []struct {
 		kind      uint8
@@ -70,7 +71,7 @@ func checkCR12PointWeightOracle(t *testing.T, seed int64) {
 			if w.low != w.high {
 				want += ref.Intn(w.high - w.low + 1)
 			}
-			got := planetPoints(w.kind)
+			got := s.planetPoints(w.kind)
 			if got != want {
 				t.Fatalf("planet kind %d: weight %d, want %d", w.kind, got, want)
 			}
@@ -80,7 +81,7 @@ func checkCR12PointWeightOracle(t *testing.T, seed int64) {
 			t.Fatalf("planet kind %d: saw endpoints [%d,%d], want [%d,%d]", w.kind, gotMin, gotMax, w.low, w.high)
 		}
 	}
-	gotNext := rand.Int63() //nolint:gosec // compare the intentionally seeded game stream
+	gotNext := stream.Int63() //nolint:gosec // compare the intentionally seeded game stream
 	if gotNext != ref.Int63() {
 		t.Fatal("unexpected RNG draw after planet weights")
 	}

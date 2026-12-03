@@ -403,6 +403,7 @@ func TestOverdueScheduleIsNotCaughtUp(t *testing.T) {
 	if _, err := universe.Init(store, universe.Params{Stars: 2, MinPlanets: 1, MaxPlanets: 1}, 5, "test", time.Now()); err != nil {
 		t.Fatal(err)
 	}
+	useCR15LegacyRecord(t, store) // The schedule below predates persisted RNG.
 	past := time.Now().Add(-3 * time.Hour).Truncate(time.Second)
 	if err := store.PutSchedule(&db.ScheduleRecord{NextUpdate: past, NextSegment: past, NumUpdates: 7, NumSegments: 2, UpdateMinutes: cfg.DefaultUpdateMinutes, MovesPerUpdate: cfg.MovesPerUpdate, SavedAt: past}); err != nil {
 		t.Fatal(err)

@@ -146,12 +146,15 @@ func runTurnPhases(t *testing.T, path, mode string, seed int64) *db.Store {
 	return store
 }
 
+func legacyFixtureRNG(seed int64) *rand.Rand {
+	return rand.New(rand.NewSource(seed)) //nolint:gosec // deterministic historical fixture
+}
+
 func TestCR10TurnPhasesChild(t *testing.T) {
 	path, mode := os.Getenv("GB_CR10_PHASES_PATH"), os.Getenv("GB_CR10_PHASES_MODE")
 	if path == "" {
 		return
 	}
-	t.Setenv("GODEBUG", "randseednop=0")
 	var seed int64
 	_, err := fmt.Sscan(os.Getenv("GB_CR10_PHASES_SEED"), &seed)
 	requirePhaseSave(t, err)
@@ -165,7 +168,7 @@ func TestCR10TurnPhasesChild(t *testing.T) {
 	s, err := New(testConfig(t, path), store, Options{Now: func() time.Time { return mirrorTurnClock }})
 	requirePhaseSave(t, err)
 	onActor(t, s, func() {
-		rand.Seed(seed) //nolint:staticcheck // test-only global stream in its own process
+		s.testRandom = legacyFixtureRNG(seed)
 		if strings.HasPrefix(mode, "mine-") {
 			s.groundAssaults[1][0][0] = 1
 			s.groundAssaults[0][1][1] = 1
@@ -199,8 +202,8 @@ func TestCR10TurnPhasesChild(t *testing.T) {
 		requirePhaseSave(t, s.TriggerSegment(ctxT(t, 10*time.Second)))
 		if mode == "rng-neutral-segment" {
 			onActor(t, s, func() {
-				reference := rand.New(rand.NewSource(seed))                    //nolint:gosec // deterministic fixture
-				if got, want := rand.Int63(), reference.Int63(); got != want { //nolint:gosec // test-only RNG observation
+				reference := rand.New(rand.NewSource(seed)) //nolint:gosec // deterministic fixture
+				if got, want := s.testRandom.(*rand.Rand).Int63(), reference.Int63(); got != want {
 					t.Errorf("quiet segment consumed a random draw: next=%d want=%d", got, want)
 				}
 			})

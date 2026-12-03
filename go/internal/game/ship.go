@@ -157,7 +157,7 @@ func (s *State) killShip(playerNum int, ship *model.Ship) {
 		if s.sdata != nil {
 			s.sdata.VNHitList[playerNum-1]++
 			// Update VN location indices (random slot replacement)
-			if intRand(0, 1) == 0 {
+			if s.intRand(0, 1) == 0 {
 				s.sdata.VNIndex1[playerNum-1] = ship.StOrbits
 			} else {
 				s.sdata.VNIndex2[playerNum-1] = ship.StOrbits
@@ -240,17 +240,17 @@ func (s *State) doShip(ship *model.Ship, update bool, presence []turnStarPresenc
 	if ship.Rad > 0 {
 		ship.Active = true
 		// Irradiated ships may be immobilised this tick.
-		if success(int(ship.Rad)) {
+		if s.success(int(ship.Rad)) {
 			ship.Active = false
 		}
 		if update {
-			ship.Popn = uint16(roundRand(float64(ship.Popn) * 0.80))
-			ship.Troops = uint16(roundRand(float64(ship.Troops) * 0.80))
+			ship.Popn = uint16(s.roundRand(float64(ship.Popn) * 0.80))
+			ship.Troops = uint16(s.roundRand(float64(ship.Troops) * 0.80))
 			repairRate := int(s.cfg.RepairRate)
 			if int(ship.Rad) >= repairRate {
-				ship.Rad -= uint8(intRand(0, repairRate))
+				ship.Rad -= uint8(s.intRand(0, repairRate))
 			} else {
-				ship.Rad -= uint8(intRand(0, int(ship.Rad)))
+				ship.Rad -= uint8(s.intRand(0, int(ship.Rad)))
 			}
 		}
 	} else {
@@ -429,8 +429,8 @@ func (s *State) doMissile(ship *model.Ship) {
 			// Determine impact coordinates.
 			var bombX, bombY int
 			if ship.Special.Impact != nil && ship.Special.Impact.Scatter != 0 {
-				bombX = intRand(1, int(planet.MaxX)) - 1
-				bombY = intRand(1, int(planet.MaxY)) - 1
+				bombX = s.intRand(1, int(planet.MaxX)) - 1
+				bombY = s.intRand(1, int(planet.MaxY)) - 1
 			} else if ship.Special.Impact != nil {
 				bombX = int(ship.Special.Impact.X) % int(planet.MaxX)
 				bombY = int(ship.Special.Impact.Y) % int(planet.MaxY)
@@ -578,8 +578,8 @@ func (s *State) doMine(shipNo uint32, detonate bool) {
 			if landed(ship) {
 				x, y = int(ship.LandX), int(ship.LandY)
 			} else {
-				x = intRand(0, int(planet.MaxX)-1)
-				y = intRand(0, int(planet.MaxY)-1)
+				x = s.intRand(0, int(planet.MaxX)-1)
+				y = s.intRand(0, int(planet.MaxY)-1)
 			}
 			var longBuf, shortBuf string
 			numdest := s.shootShipToPlanet(ship, planet,
@@ -756,7 +756,7 @@ func (s *State) doHabitat(ship *model.Ship) {
 	}
 
 	// Population growth.
-	addPopn := roundRand(float64(ship.Popn) * race.BirthRate)
+	addPopn := s.roundRand(float64(ship.Popn) * race.BirthRate)
 	maxCrew2 := shipMaxCrew(ship) // may have changed with troops
 	if int(ship.Popn)+addPopn > maxCrew2 {
 		addPopn = maxCrew2 - int(ship.Popn)
@@ -781,7 +781,7 @@ func (s *State) doPod(ship *model.Ship) {
 		}
 		if int(ship.Special.Pod.Temperature) >= s.cfg.PodThreshold {
 			// Pod explodes — try to infect a random planet.
-			i := intRand(0, int(star.NumPlanets)-1)
+			i := s.intRand(0, int(star.NumPlanets)-1)
 			msg := fmt.Sprintf("%s has warmed and exploded at %s\n",
 				shipDisplayName(ship), s.shipLocation(ship))
 			if s.infectPlanet(int(ship.Owner), int(ship.StOrbits), i) {
@@ -792,7 +792,7 @@ func (s *State) doPod(ship *model.Ship) {
 			s.pushTelegram(int(ship.Owner), int(ship.Governor), msg)
 			s.killShip(int(ship.Owner), ship)
 		} else {
-			ship.Special.Pod.Temperature += uint8(roundRand(
+			ship.Special.Pod.Temperature += uint8(s.roundRand(
 				float64(star.Temperature) / float64(segments)))
 		}
 	} else if ship.WhatOrbits == model.LevelPlan {
@@ -802,7 +802,7 @@ func (s *State) doPod(ship *model.Ship) {
 					shipDisplayName(ship), s.shipLocation(ship)))
 			s.killShip(int(ship.Owner), ship)
 		} else {
-			ship.Special.Pod.Decay += uint8(roundRand(1.0 / float64(segments)))
+			ship.Special.Pod.Decay += uint8(s.roundRand(1.0 / float64(segments)))
 		}
 	}
 }
@@ -810,7 +810,7 @@ func (s *State) doPod(ship *model.Ship) {
 // infectPlanet attempts to establish a meta-colony on a random planet sector.
 // Mirrors infect_planet() in doship.c.
 func (s *State) infectPlanet(who, starNum, planetNum int) bool {
-	if success(s.cfg.SporeSuccessRate) {
+	if s.success(s.cfg.SporeSuccessRate) {
 		planet := s.planets[uint8(starNum)][uint8(planetNum)]
 		if planet != nil {
 			s.doMetaInfect(who, planet)
@@ -823,8 +823,8 @@ func (s *State) infectPlanet(who, starNum, planetNum int) bool {
 // doMetaInfect plants a pod colony in a random sector.
 // Mirrors do_meta_infect() in doship.c.
 func (s *State) doMetaInfect(who int, planet *model.Planet) {
-	x := intRand(0, int(planet.MaxX)-1)
-	y := intRand(0, int(planet.MaxY)-1)
+	x := s.intRand(0, int(planet.MaxX)-1)
+	y := s.intRand(0, int(planet.MaxY)-1)
 	sec := planet.SectorAt(x, y)
 	if sec == nil {
 		return
@@ -834,7 +834,7 @@ func (s *State) doMetaInfect(who int, planet *model.Planet) {
 	ownerRace := s.raceByNum(owner)
 	contested := owner != 0 && who != owner &&
 		ownerRace != nil &&
-		float64(intRand(1, 100)) >
+		float64(s.intRand(1, 100)) >
 			100.0*(1.0-math.Exp(-float64(sec.Troops)*float64(ownerRace.Fighters)/50.0))
 
 	if !contested {
@@ -947,7 +947,7 @@ func (s *State) doMirror(ship *model.Ship) {
 			return
 		}
 		rng := math.Hypot(ship.XPos-target.XPos, ship.YPos-target.YPos)
-		dmg := intRand(0, roundRand(
+		dmg := s.intRand(0, s.roundRand(
 			(2.0/float64(shipBody(target)))*float64(aim.Intensity)/
 				(rng/s.cfg.PLOrbitSize+1.0)))
 		msg := fmt.Sprintf("%s aimed at %s\n", shipDisplayName(ship), shipDisplayName(target))
@@ -977,7 +977,7 @@ func (s *State) doMirror(ship *model.Ship) {
 		} else {
 			intensity = int(aim.Intensity)
 		}
-		i := roundRand(0.01 * (100.0 - float64(ship.Damage)) * float64(intensity))
+		i := s.roundRand(0.01 * (100.0 - float64(ship.Damage)) * float64(intensity))
 		s.stinfo[ship.StOrbits][aim.PlanetNum].TempAdd += int16(i)
 
 	case model.LevelStar:
@@ -986,7 +986,7 @@ func (s *State) doMirror(ship *model.Ship) {
 			aim.StarNum == ship.StOrbits {
 			star := s.stars[aim.StarNum]
 			if star != nil {
-				star.Stability += uint8(intRand(0, 1))
+				star.Stability += uint8(s.intRand(0, 1))
 			}
 		}
 	}
@@ -1023,7 +1023,7 @@ func (s *State) doAP(ship *model.Ship) {
 		apf := apPlanetFactor(planet)
 		cf := crewFactor(ship)
 		for j := model.AtmosRTemp + 1; j <= model.AtmosOther; j++ {
-			d := roundRand(apf * cf * float64(race.Conditions[j]-planet.Conditions[j]))
+			d := s.roundRand(apf * cf * float64(race.Conditions[j]-planet.Conditions[j]))
 			if d != 0 {
 				planet.Conditions[j] += int16(d)
 			}
@@ -1062,7 +1062,7 @@ func (s *State) doWeaponPlant(ship *model.Ship) int {
 	if maxCrew <= 0 {
 		return 0
 	}
-	rate := roundRand(rateF *
+	rate := s.roundRand(rateF *
 		(1.0 - 0.01*float64(ship.Damage)) *
 		float64(ship.Popn) / float64(maxCrew))
 	if rate > maxrate {

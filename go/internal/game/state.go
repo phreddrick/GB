@@ -60,6 +60,10 @@ type State struct {
 	metrics *Metrics
 	now     func() time.Time
 
+	turnRandom    simulationRandom
+	commandRandom gameplayRandom
+	testRandom    gameplayRandom // historical seeded fixtures; never used by the server
+
 	// Broadcaster: set by the server after construction.
 	registry Registry
 

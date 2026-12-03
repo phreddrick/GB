@@ -323,6 +323,10 @@ func (s *State) InitUniverse(ctx context.Context, params universe.Params, seed i
 			s.halt("reload after universe init: "+err.Error(), "")
 			return nil, fmt.Errorf("universe written but reload failed: %w", err)
 		}
+		if corrupt, err := s.validateStoreCommit(); err != nil || corrupt != "" {
+			s.halt(fmt.Sprintf("commit metadata after universe init: %s %v", corrupt, err), "")
+			return nil, fmt.Errorf("%w: universe written but commit metadata could not be validated", ErrHalted)
+		}
 		if err := s.restoreSchedule(s.now()); err != nil {
 			s.halt("schedule after universe init: "+err.Error(), "")
 			return nil, fmt.Errorf("%w: universe written but schedule could not be persisted: %w", ErrHalted, err)

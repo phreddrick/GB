@@ -32,8 +32,13 @@ func fixtureStore(t *testing.T) (*Store, string, *WorldCommit) {
 	if err := s.PutRace(race); err != nil {
 		t.Fatal(err)
 	}
+	checkpoint, err := EncodeTurnRNG(NewTurnRNG(rec.Seed))
+	if err != nil {
+		t.Fatal(err)
+	}
 	c := &WorldCommit{
-		Kind: "update", EngineVersion: "test", WallTime: time.Now(),
+		TurnRNG: checkpoint,
+		Kind:    "update", EngineVersion: "test", WallTime: time.Now(),
 		Ships:     map[uint32]*model.Ship{1: {Number: 1, Alive: true, Owner: 1}},
 		Stars:     []*model.Star{star},
 		Planets:   map[uint8]map[uint8]*model.Planet{0: {0: planets[0], 1: planets[1]}},
@@ -273,7 +278,7 @@ func TestCommitRecordValidate(t *testing.T) {
 	}
 	cases := map[string]func(r *CommitRecord){
 		"schema 0":         func(r *CommitRecord) { r.SchemaVersion = 0 },
-		"schema 2":         func(r *CommitRecord) { r.SchemaVersion = 2 },
+		"schema 3":         func(r *CommitRecord) { r.SchemaVersion = 3 },
 		"unknown kind":     func(r *CommitRecord) { r.Kind = "restore" },
 		"empty kind":       func(r *CommitRecord) { r.Kind = "" },
 		"seq 0":            func(r *CommitRecord) { r.CommitSeq = 0 },
@@ -303,6 +308,9 @@ func TestCommitRecordValidate(t *testing.T) {
 // TestGetCommitRecordDistinguishesAbsentFromMalformed (CR18-R01).
 func TestGetCommitRecordDistinguishesAbsentFromMalformed(t *testing.T) {
 	s, _, _ := fixtureStore(t)
+	if err := s.DeleteMeta(KeyTurnRNGRequired); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.DeleteMeta(KeyCommit); err != nil {
 		t.Fatal(err)
 	}
@@ -433,6 +441,9 @@ func TestStrictDecodeOfMetaRecords(t *testing.T) {
 			t.Errorf("commit %s: rec=%+v err=%v", name, rec, err)
 		}
 	}
+	if err := s.DeleteMeta(KeyTurnRNGRequired); err != nil {
+		t.Fatal(err)
+	}
 	// Whitespace around a valid document is fine; engine_version is optional.
 	if err := s.PutMeta(KeyCommit, []byte("  "+validCommit+"\n")); err != nil {
 		t.Fatal(err)
@@ -447,6 +458,9 @@ func TestStrictDecodeOfMetaRecords(t *testing.T) {
 // explicitly present null is rejected like any other null field.
 func TestOptionalEngineVersionAbsentOrValueNeverNull(t *testing.T) {
 	s, _, _ := fixtureStore(t)
+	if err := s.DeleteMeta(KeyTurnRNGRequired); err != nil {
+		t.Fatal(err)
+	}
 	base := `"schema_version":1,"commit_seq":1,"turn":0,"segment":0,"kind":"init","wall_time":"2026-01-01T00:00:00Z"`
 	cases := []struct {
 		name string

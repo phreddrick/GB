@@ -585,6 +585,7 @@ func TestCorruptStoreRefusedAtStartup(t *testing.T) {
 	if err := store.PutSchedule(&db.ScheduleRecord{NextUpdate: time.Now().Add(time.Hour), NextSegment: time.Now().Add(time.Hour), UpdateMinutes: 60, MovesPerUpdate: 3, SavedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
+	requirePhaseSave(t, store.DeleteMeta(db.KeyTurnRNGRequired))
 	if err := store.PutMeta(db.KeyCommit, []byte(`{"schema_version":1,"commit_seq":9,"turn":3,"segment":0,"kind":"update","wall_time":"2026-01-01T00:00:00Z"}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -630,6 +631,7 @@ func TestStoresWithoutOrBehindCommitRecordAreAccepted(t *testing.T) {
 		if _, err := universe.Init(store, universe.Params{Stars: 2, MinPlanets: 1, MaxPlanets: 1}, 5, "test", time.Now()); err != nil {
 			t.Fatal(err)
 		}
+		requirePhaseSave(t, store.DeleteMeta(db.KeyTurnRNGRequired))
 		if err := store.DeleteMeta(db.KeyCommit); err != nil {
 			t.Fatal(err)
 		}
@@ -659,6 +661,7 @@ func TestStoresWithoutOrBehindCommitRecordAreAccepted(t *testing.T) {
 		if _, err := universe.Init(store, universe.Params{Stars: 2, MinPlanets: 1, MaxPlanets: 1}, 5, "test", time.Now()); err != nil {
 			t.Fatal(err)
 		}
+		useCR15LegacyRecord(t, store)
 		if err := store.PutSchedule(&db.ScheduleRecord{NextUpdate: time.Now().Add(time.Hour), NextSegment: time.Now().Add(time.Hour), NumUpdates: 4, NumSegments: 1, UpdateMinutes: 60, MovesPerUpdate: 3, SavedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}

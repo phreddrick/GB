@@ -43,8 +43,14 @@ import (
 // KeyCommit is the meta key of the commit record.
 var KeyCommit = []byte("commit")
 
+// KeyTurnRNGRequired records that the store has adopted v2. Losing the
+// commit record then fails closed instead of being mistaken for a legacy world.
+var KeyTurnRNGRequired = []byte("turn_rng_required")
+
+const turnRNGRequired = "chacha8:1"
+
 // CommitSchemaVersion identifies the layout of the commit record.
-const CommitSchemaVersion = 1
+const CommitSchemaVersion = 2
 
 // Commit kinds. Every record carries one of these.
 const (
@@ -68,6 +74,7 @@ type CommitRecord struct {
 	Kind          string    `json:"kind"`       // one of the CommitKind* constants
 	WallTime      time.Time `json:"wall_time"`
 	EngineVersion string    `json:"engine_version,omitempty"`
+	TurnRNG       string    `json:"turn_rng,omitempty"`
 }
 
 // ErrCorruptCommitRecord wraps every defect found in an existing commit
@@ -80,8 +87,17 @@ var ErrCorruptCommitRecord = errors.New("corrupt commit record")
 func (r *CommitRecord) Validate() error {
 	var problems []string
 	add := func(f string, a ...any) { problems = append(problems, fmt.Sprintf(f, a...)) }
-	if r.SchemaVersion != CommitSchemaVersion {
-		add("schema_version %d (supported: %d)", r.SchemaVersion, CommitSchemaVersion)
+	switch r.SchemaVersion {
+	case 1:
+		if r.TurnRNG != "" {
+			add("legacy commit record contains a turn RNG checkpoint")
+		}
+	case CommitSchemaVersion:
+		if _, err := DecodeTurnRNG(r.TurnRNG); err != nil {
+			add("%v", err)
+		}
+	default:
+		add("schema_version %d (supported: 1 and %d)", r.SchemaVersion, CommitSchemaVersion)
 	}
 	if !knownCommitKinds[r.Kind] {
 		add("unknown kind %q", r.Kind)
@@ -135,6 +151,7 @@ type WorldCommit struct {
 	Kind          string
 	EngineVersion string
 	WallTime      time.Time
+	TurnRNG       string
 
 	Ships       map[uint32]*model.Ship
 	Stars       []*model.Star
@@ -226,18 +243,41 @@ func (s *Store) fault(stage string) error {
 // reported as ErrCorruptCommitRecord: an absent record and a malformed one
 // are different conditions.
 func (s *Store) GetCommitRecord() (*CommitRecord, error) {
-	raw, err := s.GetMeta(KeyCommit)
-	if err != nil || raw == nil {
-		return nil, err
-	}
-	return decodeCommitRecord(raw)
+	var rec *CommitRecord
+	err := s.db.View(func(tx *bolt.Tx) error {
+		var err error
+		rec, err = readCommitRecord(tx.Bucket(BucketMeta))
+		return err
+	})
+	return rec, err
 }
 
-// commitRecordFields are the JSON keys a commit record must carry
-// (engine_version is optional).
+func readCommitRecord(meta *bolt.Bucket) (*CommitRecord, error) {
+	required := meta.Get(KeyTurnRNGRequired)
+	raw := meta.Get(KeyCommit)
+	if raw == nil {
+		if required != nil {
+			return nil, fmt.Errorf("%w: commit record with required turn RNG checkpoint disappeared", ErrCorruptCommitRecord)
+		}
+		return nil, nil
+	}
+	rec, err := decodeCommitRecord(raw)
+	if err != nil {
+		return nil, err
+	}
+	if rec.SchemaVersion == CommitSchemaVersion {
+		if string(required) != turnRNGRequired {
+			return nil, fmt.Errorf("%w: missing or invalid turn RNG format marker", ErrCorruptCommitRecord)
+		}
+	} else if required != nil {
+		return nil, fmt.Errorf("%w: legacy commit record cannot replace a required turn RNG checkpoint", ErrCorruptCommitRecord)
+	}
+	return rec, nil
+}
+
 var commitRecordFields = requiredFields{
 	required: []string{"schema_version", "commit_seq", "turn", "segment", "kind", "wall_time"},
-	optional: []string{"engine_version"},
+	optional: []string{"engine_version", "turn_rng"},
 }
 
 func decodeCommitRecord(raw []byte) (*CommitRecord, error) {
@@ -247,6 +287,12 @@ func decodeCommitRecord(raw []byte) (*CommitRecord, error) {
 	}
 	if err := rec.Validate(); err != nil {
 		return nil, err
+	}
+	if rec.SchemaVersion == 1 {
+		legacyFields := requiredFields{required: commitRecordFields.required, optional: []string{"engine_version"}}
+		if err := strictDecode(raw, legacyFields, &rec); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrCorruptCommitRecord, err)
+		}
 	}
 	return &rec, nil
 }
@@ -260,7 +306,7 @@ type requiredFields struct {
 // strictDecode decodes one JSON object into v and rejects everything that
 // a lenient json.Unmarshal would accept silently: JSON null, a non-object,
 // a missing required key (a zero value is not a substitute for presence),
-// an unknown key, any key (required or optional) whose value is JSON null,
+// an unknown or duplicate key, a key (required or optional) with JSON null,
 // and any non-whitespace data after the document (a second value, a stray
 // bracket, garbage). An optional key may be absent.
 func strictDecode(raw []byte, fields requiredFields, v any) error {
@@ -272,12 +318,34 @@ func strictDecode(raw []byte, fields requiredFields, v any) error {
 		return errors.New("record is JSON null")
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
-	var keys map[string]json.RawMessage
-	if err := dec.Decode(&keys); err != nil {
+	open, err := dec.Token()
+	if err != nil {
 		return err
 	}
-	if keys == nil {
+	if open != json.Delim('{') {
 		return errors.New("record is not a JSON object")
+	}
+	keys := make(map[string]json.RawMessage, len(fields.required)+len(fields.optional))
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		k, ok := tok.(string)
+		if !ok {
+			return errors.New("record key is not a string")
+		}
+		if _, exists := keys[k]; exists {
+			return fmt.Errorf("duplicate field %q", k)
+		}
+		var val json.RawMessage
+		if err := dec.Decode(&val); err != nil {
+			return err
+		}
+		keys[k] = val
+	}
+	if _, err := dec.Token(); err != nil {
+		return err
 	}
 	if tok, err := dec.Token(); !errors.Is(err, io.EOF) {
 		if err != nil {
@@ -316,6 +384,9 @@ func strictDecode(raw []byte, fields requiredFields, v any) error {
 }
 
 func (c *WorldCommit) validate() error {
+	if _, err := DecodeTurnRNG(c.TurnRNG); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidCommit, err)
+	}
 	switch {
 	case !knownCommitKinds[c.Kind] || c.Kind == CommitKindInit:
 		return fmt.Errorf("%w: kind %q", ErrInvalidCommit, c.Kind)
@@ -356,12 +427,12 @@ func (s *Store) CommitWorld(c *WorldCommit) (*CommitRecord, error) {
 			return err
 		}
 		meta := tx.Bucket(BucketMeta)
+		prev, err := readCommitRecord(meta)
+		if err != nil {
+			return fmt.Errorf("previous commit record: %w", err)
+		}
 		var prevSeq uint64
-		if raw := meta.Get(KeyCommit); raw != nil {
-			prev, err := decodeCommitRecord(raw)
-			if err != nil {
-				return fmt.Errorf("previous commit record: %w", err)
-			}
+		if prev != nil {
 			prevSeq = prev.CommitSeq
 		}
 		if prevSeq == math.MaxUint64 {
@@ -467,9 +538,15 @@ func (s *Store) CommitWorld(c *WorldCommit) (*CommitRecord, error) {
 			Kind:          c.Kind,
 			WallTime:      c.WallTime.UTC(),
 			EngineVersion: c.EngineVersion,
+			TurnRNG:       c.TurnRNG,
 		}
 		if err := rec.Validate(); err != nil {
 			return err
+		}
+		if meta.Get(KeyTurnRNGRequired) == nil {
+			if err := meta.Put(KeyTurnRNGRequired, []byte(turnRNGRequired)); err != nil {
+				return fmt.Errorf("turn RNG marker: %w", err)
+			}
 		}
 		if err := put(meta, KeyCommit, &rec); err != nil {
 			return fmt.Errorf("commit record: %w", err)
@@ -549,13 +626,20 @@ func (s *Store) maxKey(bucket []byte) (uint32, error) {
 // putInitCommitRecord writes the first commit record (kind "init") inside the
 // universe-initialisation transaction, so a freshly initialised store starts
 // at commit sequence 1 with counters 0/0.
-func putInitCommitRecord(meta *bolt.Bucket, now time.Time) error {
+func putInitCommitRecord(meta *bolt.Bucket, now time.Time, seed int64) error {
 	if now.IsZero() {
 		now = time.Now()
 	}
-	rec := CommitRecord{SchemaVersion: CommitSchemaVersion, CommitSeq: 1, Kind: CommitKindInit, WallTime: now.UTC()}
+	checkpoint, err := EncodeTurnRNG(NewTurnRNG(seed))
+	if err != nil {
+		return err
+	}
+	rec := CommitRecord{SchemaVersion: CommitSchemaVersion, CommitSeq: 1, Kind: CommitKindInit, WallTime: now.UTC(), TurnRNG: checkpoint}
 	data, err := json.Marshal(&rec)
 	if err != nil {
+		return err
+	}
+	if err := meta.Put(KeyTurnRNGRequired, []byte(turnRNGRequired)); err != nil {
 		return err
 	}
 	return meta.Put(KeyCommit, data)
@@ -572,8 +656,8 @@ var digestBuckets = [][]byte{
 
 // WorldDigest returns a hex SHA-256 over every record of the world buckets
 // in key order, the universe record, the schedule record without its
-// SavedAt bookkeeping, and the commit record's sequence, counters and kind
-// (never its wall time). Undecodable meta records are hashed raw. Two
+// SavedAt bookkeeping, and the commit record's sequence, counters, kind
+// and RNG checkpoint (never its wall time). Undecodable meta records are hashed raw. Two
 // stores with the same digest hold the same game; the physical files are
 // never compared because bbolt's page layout is not deterministic. Tests
 // use it to assert "nothing changed" and "exactly the committed state".
@@ -603,6 +687,9 @@ func (s *Store) WorldDigest() (string, error) {
 		}
 		meta := tx.Bucket(BucketMeta)
 		write(KeyUniverse, meta.Get(KeyUniverse))
+		if required := meta.Get(KeyTurnRNGRequired); required != nil {
+			write(KeyTurnRNGRequired, required)
+		}
 		if raw := meta.Get(KeySchedule); raw != nil {
 			// SavedAt is bookkeeping (rewritten at every restart), not game
 			// state: hash the schedule without it.
@@ -621,6 +708,9 @@ func (s *Store) WorldDigest() (string, error) {
 		if raw := meta.Get(KeyCommit); raw != nil {
 			if rec, err := decodeCommitRecord(raw); err == nil {
 				write(KeyCommit, []byte(fmt.Sprintf("%d/%d/%d/%s", rec.CommitSeq, rec.Turn, rec.Segment, rec.Kind)))
+				if rec.TurnRNG != "" {
+					write([]byte("turn_rng"), []byte(rec.TurnRNG))
+				}
 			} else {
 				write(KeyCommit, raw)
 			}

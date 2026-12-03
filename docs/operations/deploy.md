@@ -10,6 +10,13 @@
 > escrow first. Older listings could have survived without the matching
 > stock debit. Obtain explicit approval before any market activation.
 
+> **CR-15 changes store compatibility on the first world commit.** A clean
+> shutdown of the new engine while `QUIESCED` can write commit schema v2
+> before any full update or movement segment. Keep a verified pre-upgrade
+> recovery point compatible with the old image. Reverting the image digest
+> alone against a v2 store leaves the old engine `HALTED` with
+> `CORRUPT_STORE`. See [Rollback and deletion safeguards](#7-rollback-and-deletion-safeguards).
+
 ## 1. Preconditions (all verifiable read-only)
 
 - `bootstrap.md` sections 2 to 7 complete: image published by the manual `publish-images.yml` run and its digest merged into `deploy/kustomize/apps/dev/server/kustomization.yaml` through the digest-update pull request (no sentinel: `deploy/kustomize/tests/run.sh --require-published-image` passes; the publish record artifact of that run names the digest and the source commit), AppProject `gb-dev` (not the reserved production name `gb`; `bootstrap.md` section 4) and both Applications exist with project `gb-dev`, controller RBAC in `gb-dev` verified as `bootstrap.md` section 4 requires (identity-verified `kubectl auth can-i --as` against the **direct RKE2 API**, never through the Rancher proxy context `local`, which discards impersonation and answers for the admin; a check that could not be run that way stays **UNVERIFIED** and this precondition is not met), namespace `gb-dev` labelled, Secret `gb-server-secrets` present with both keys, DNS record resolving.
@@ -57,7 +64,7 @@ Precondition: `gbctl quiesce` first (section 5.1), or, for a plain restart only,
 Requires an image whose engine includes ADR-0010 (status shows `maintenance` after a quiesce and `/readyz` answers 200 in `QUIESCED`). Each numbered step is a separately approved operator action; evidence per step as in section 9.3 of `phase2-validation.md`.
 
 1. **Quiesce** right after a turn completes: one `gbctl quiesce` through the loopback port-forward; `gbctl status` must show `QUIESCED`, `turn_running false`, `maintenance.durable true`, and the counters to be preserved; `/readyz` through the Ingress answers 200 with `game_ready false`, `maintenance true`; the Pod stays `Ready` (no `Unhealthy` readiness events).
-2. **Recovery point**: Longhorn snapshot and full backup of the quiesced volume, named with the UTC time, counters in the labels, the 13-item verification (`pre-upgrade-recovery-point-2026-11-08` is the template).
+2. **Recovery point**: Longhorn snapshot and full backup of the quiesced volume, named with the UTC time, counters in the labels, the 13-item verification (`pre-upgrade-recovery-point-2026-11-08` is the template). Before introducing CR-15, verify that this pre-upgrade recovery point is compatible with the previous image. Keep it through acceptance.
 3. **Pre-sync check** (read-only): the Application has no operation in progress, the pending diff is the StatefulSet image only, the recovery point is intact, both replicas healthy.
 4. **One sync** of `gb-dev-server` pinned to the commit, `prune false`, the four sync options (the Gate C/Stage 3 operation-patch procedure; capture the request's exit status directly).
 5. **Watch the controller do the rest**: because the quiesced Pod is `Ready`, the StatefulSet controller deletes it for the update itself (`SuccessfulDelete` event on the StatefulSet from `statefulset-controller`: `Delete Pod gb-engine-0 in StatefulSet gb-engine successful`), the old engine logs `shutdown: actor draining` with `mode QUIESCED`, `shutdown: committed` and `shutdown complete exit_code 0`, the Pod object disappears, the replacement is created at the update revision, binds the same PVC and logs `store holds a maintenance record: starting QUIESCED`. **No manual Pod deletion**, no scaling, no `rollout restart`.
@@ -103,7 +110,13 @@ the target binary's maintenance/login behavior. Never restart to resolve an
 uncertain enrollment; follow the CR-07E diagnosis runbook and obtain a separately
 reviewed reconciliation decision. No automated repair is available.
 
-- Bad image or config: `git revert` the digest or ConfigMap commit, sync. The PVC is untouched. While quiesced the revert's rollout completes on its own (section 5.1); the store written by an ADR-0010 engine is readable by the previous image (`meta/maintenance` is an extra meta key that older binaries ignore; they would, however, start `SERVING`).
+**CR-15 rollback boundary:** A disposable test booted a v1 world in the
+new engine while already `QUIESCED`, then stopped it cleanly
+without a turn. The shutdown wrote schema v2 with unchanged turn and segment
+counters. The previous engine rejected that store on startup. This can happen
+before the first resume. See the [CR-15 test record](../testing/cr15-deterministic-turns.md#storage-and-upgrade-behavior).
+
+- Bad image or config: verify compatibility of the store and the intended rollback image before reversing the change. To return to a pre-CR-15 image after v2 has been written, use a verified compatible pre-upgrade recovery point and a separately approved restore and image rollback. Keep the current store for reconciliation and account for progress since the recovery point. If compatibility or the recovery point is unverified, stop for owner review. A compatible image or ConfigMap revert can use the existing PVC under separate approval. For an image predating ADR-0010, account for the loss of maintenance on startup even when the store format is compatible.
 - A Pod that must be replaced but cannot be (not Ready on a pre-ADR-0010 image, or stuck): section 5.2, owner authorisation each time; never `--force`, never while the node is unreachable.
 - Bad platform object: revert and sync `gb-dev-platform`; if the NetworkPolicy fence is in doubt, scale the server to 0 first.
 - Removing the deployment: **non-cascading** Application delete per `k8s-helpers` §6.2 (`argocd app delete <app> --cascade=false`; the Applications have no finalizer, so a plain delete also leaves the objects), then explicit `kubectl delete` of the workload objects if wanted. `persistentVolumeClaimRetentionPolicy: Retain` keeps `world-gb-engine-0` through StatefulSet deletion; only `kubectl delete pvc` destroys it, and only the owner authorises that (`dev-volume-recovery.md`).

@@ -38,8 +38,8 @@ func (s *State) doVN(ship *model.Ship) {
 				star := s.stars[ship.StOrbits]
 				planet := s.planets[ship.StOrbits][ship.PNumOrbits]
 				if star != nil && planet != nil {
-					ship.XPos = star.XPos + planet.XPos + float64(intRand(-10, 10))
-					ship.YPos = star.YPos + planet.YPos + float64(intRand(-10, 10))
+					ship.XPos = star.XPos + planet.XPos + float64(s.intRand(-10, 10))
+					ship.YPos = star.YPos + planet.YPos + float64(s.intRand(-10, 10))
 				}
 				ship.Docked = false
 				ship.WhatDest = model.LevelUniv
@@ -58,7 +58,7 @@ func (s *State) doVN(ship *model.Ship) {
 				nums[i] = i + 1
 			}
 			for i := 0; i < n; i++ {
-				j := intRand(0, n-1)
+				j := s.intRand(0, n-1)
 				nums[i], nums[j] = nums[j], nums[i]
 			}
 
@@ -140,7 +140,7 @@ func (s *State) orderVN(ship *model.Ship) {
 		if s.stars[min2] != nil && !s.stars[min2].IsInhabited(1) {
 			dest = min2
 		} else {
-			dest = intRand(0, numStars-1)
+			dest = s.intRand(0, numStars-1)
 		}
 	}
 
@@ -151,7 +151,7 @@ func (s *State) orderVN(ship *model.Ship) {
 	}
 
 	ship.DestStar = uint8(dest)
-	ship.DestPNum = uint8(intRand(0, int(star.NumPlanets)-1))
+	ship.DestPNum = uint8(s.intRand(0, int(star.NumPlanets)-1))
 	ship.WhatDest = model.LevelPlan
 	ship.Special.Mind.Busy = true
 	ship.Speed = uint8(model.Shipdata[model.OtypeVN][model.AbilSpeed])
@@ -175,7 +175,7 @@ func (s *State) orderBerserker(ship *model.Ship) {
 	// Aim at a remembered VN-kill location for the target player.
 	var destStar uint8
 	if s.sdata != nil {
-		if intRand(0, 1) == 0 {
+		if s.intRand(0, 1) == 0 {
 			destStar = s.sdata.VNIndex1[target-1]
 		} else {
 			destStar = s.sdata.VNIndex2[target-1]
@@ -185,7 +185,7 @@ func (s *State) orderBerserker(ship *model.Ship) {
 
 	targetStar := s.stars[destStar]
 	if targetStar != nil && targetStar.NumPlanets > 0 {
-		ship.DestPNum = uint8(intRand(0, int(targetStar.NumPlanets)-1))
+		ship.DestPNum = uint8(s.intRand(0, int(targetStar.NumPlanets)-1))
 	}
 
 	if ship.HyperDrive.Has && ship.Mounted {
@@ -218,7 +218,7 @@ func (s *State) planetDoVN(ship *model.Ship, planet *model.Planet) {
 			}
 
 			// Find a sector with resources to land on.
-			coords := permuteSects(planet)
+			coords := s.permuteSects(planet)
 			for _, c := range coords {
 				sec := planet.SectorAt(c.x, c.y)
 				if sec == nil || sec.Resource == 0 {
@@ -256,7 +256,7 @@ func (s *State) planetDoVN(ship *model.Ship, planet *model.Planet) {
 
 	if sec.Resource == 0 {
 		// Move to a random adjacent sector.
-		dx := intRand(-1, 1)
+		dx := s.intRand(-1, 1)
 		nx := (int(ship.LandX) + dx + int(planet.MaxX)) % int(planet.MaxX)
 		dy := 0
 		if ship.LandY == 0 {
@@ -264,7 +264,7 @@ func (s *State) planetDoVN(ship *model.Ship, planet *model.Planet) {
 		} else if int(ship.LandY) == int(planet.MaxY)-1 {
 			dy = -1
 		} else {
-			dy = intRand(-1, 1)
+			dy = s.intRand(-1, 1)
 		}
 		ship.LandX = uint8(nx)
 		ship.LandY = uint8(int(ship.LandY) + dy)
@@ -285,7 +285,7 @@ func (s *State) planetDoVN(ship *model.Ship, planet *model.Planet) {
 	// Decide build type: prefer berserker if VN brain is very angry.
 	buildType := model.ShipType(model.OtypeVN)
 	buildCost := vnCost
-	if int(s.vnTotalMad) > 100 && intRand(0, 1) == 0 {
+	if int(s.vnTotalMad) > 100 && s.intRand(0, 1) == 0 {
 		buildType = model.OtypeBers
 		buildCost = bersCost
 	}
@@ -377,10 +377,10 @@ func (s *State) spawnVN(parent *model.Ship, planet *model.Planet, buildType mode
 	} else {
 		child.Tech = parent.Tech + 20.0
 		// Random binary name.
-		n := intRand(3, min2(10, 12))
+		n := s.intRand(3, min2(10, 12))
 		name := make([]byte, n)
 		for i := range name {
-			name[i] = byte('0' + intRand(0, 1))
+			name[i] = byte('0' + s.intRand(0, 1))
 		}
 		child.Name = string(name)
 		child.Speed = uint8(model.Shipdata[model.OtypeVN][model.AbilSpeed])
@@ -396,7 +396,7 @@ func (s *State) spawnVN(parent *model.Ship, planet *model.Planet, buildType mode
 	s.insertShipPlan(planet, child)
 
 	// Mark the parent as (optionally) done for this update.
-	parent.Special.Mind.Busy = intRand(0, 1) == 0
+	parent.Special.Mind.Busy = s.intRand(0, 1) == 0
 }
 
 // starName and planetName helpers are in planet.go.

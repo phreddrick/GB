@@ -2,7 +2,6 @@ package game
 
 import (
 	"fmt"
-	"math/rand"
 	"reflect"
 	"strconv"
 	"strings"
@@ -135,9 +134,9 @@ func (s *State) runSurfaceLand(p, g int, id uint32, x, y int, sess net.Responder
 		return
 	}
 	// Legacy crashCheck rolls once even at zero damage. The admitted case
-	// cannot crash. Consume the same draw on the actor without touching the
-	// legacy diagnostic scratch variable or drawing again in the store.
-	_ = rand.Intn(100) //nolint:gosec // Same non-cryptographic game RNG as crashCheck.
+	// cannot crash. Consume the same draw on the actor without drawing again
+	// in the store.
+	_ = s.random().Intn(100)
 	outcome, err = s.store.CommitSurfaceLand(in, s.cfg)
 	if outcome != db.CommandCommitted || !w.installSurfaceLand(in, change, raceIDs) || err != nil {
 		fail()

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -245,7 +244,6 @@ func TestCR10LateWeaponsChild(t *testing.T) {
 	if path == "" {
 		return
 	}
-	t.Setenv("GODEBUG", "randseednop=0")
 	mode := os.Getenv("GB_CR10_LATE_WEAPONS_MODE")
 	store, err := db.Open(path)
 	if err != nil {
@@ -258,7 +256,7 @@ func TestCR10LateWeaponsChild(t *testing.T) {
 		t.Fatalf("fixture engine not SERVING: %v", err)
 	}
 	onActor(t, s, func() {
-		rand.Seed(lateWeaponsSeed) //nolint:staticcheck // isolated test process
+		s.testRandom = legacyFixtureRNG(lateWeaponsSeed)
 		missile, abm := s.ships[incomingMissile], s.ships[landedABM]
 		planet := s.planets[0][0]
 		if missile == nil || abm == nil || planet == nil || !missile.Alive || missile.WhatOrbits != model.LevelStar ||

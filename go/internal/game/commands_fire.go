@@ -367,8 +367,8 @@ func (s *State) cmdBombard(p, g int, args []string, sess net.Responder) {
 		// Sector target: random if not specified.
 		x, y := targetX, targetY
 		if x < 0 {
-			x = intRand(0, int(planet.MaxX)-1)
-			y = intRand(0, int(planet.MaxY)-1)
+			x = s.intRand(0, int(planet.MaxX)-1)
+			y = s.intRand(0, int(planet.MaxY)-1)
 		} else if x > int(planet.MaxX)-1 || y < 0 || y > int(planet.MaxY)-1 {
 			sess.Send("Illegal sector.\n")
 			continue

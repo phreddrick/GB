@@ -296,7 +296,7 @@ func (s *State) doLandOnPlanet(p, g int, sh *model.Ship, target string, sess net
 	}
 
 	numdest := 0
-	if crashCheck(sh, fuel) {
+	if crashed, crashRoll := s.crashCheck(sh, fuel); crashed {
 		// Ship crashes
 		var longMsg, shortMsg string
 		n := s.shootShipToPlanet(sh, planet,
@@ -493,8 +493,8 @@ func (s *State) doLaunchOne(p, g int, sh *model.Ship, sess net.Responder) {
 
 	// Position ship near planet with random offset
 	offset := s.cfg.DistToLand / 4.0
-	sh.XPos = star.XPos + planet.XPos + randFloat(-offset, offset)
-	sh.YPos = star.YPos + planet.YPos + randFloat(-offset, offset)
+	sh.XPos = star.XPos + planet.XPos + s.randFloat(-offset, offset)
+	sh.YPos = star.YPos + planet.YPos + s.randFloat(-offset, offset)
 
 	// Special-case reset for dust/greenhouse objects
 	switch sh.Type {
