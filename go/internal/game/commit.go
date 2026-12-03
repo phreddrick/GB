@@ -279,11 +279,16 @@ func (s *State) persistTurn(kind string) persistResult {
 	if prev != nil {
 		prevSeq = prev.CommitSeq
 	}
+	checkpoint, err := db.EncodeTurnRNG(s.turnRandom.source)
+	if err != nil {
+		return persistResult{outcome: persistNothingWritten, reason: fmt.Sprintf("checkpoint turn RNG: %v", err)}
+	}
 	now := s.now()
 	c := &db.WorldCommit{
 		Kind:           kind,
 		EngineVersion:  engineVersion(),
 		WallTime:       now,
+		TurnRNG:        checkpoint,
 		Ships:          s.ships,
 		Stars:          s.stars,
 		Planets:        s.planets,
@@ -340,7 +345,7 @@ func (s *State) persistTurn(kind string) persistResult {
 		return persistResult{outcome: persistUncertain, rec: back, reason: fmt.Sprintf("commit %s failed (%s) and %s: outcome uncertain", kind, failure, fmt.Sprintf(format, a...))}
 	}
 	expected := &db.CommitRecord{SchemaVersion: db.CommitSchemaVersion, CommitSeq: prevSeq + 1, Turn: c.Schedule.NumUpdates, Segment: c.Schedule.NumSegments,
-		Kind: kind, WallTime: now.UTC(), EngineVersion: c.EngineVersion}
+		Kind: kind, WallTime: now.UTC(), EngineVersion: c.EngineVersion, TurnRNG: checkpoint}
 	switch {
 	case rerr != nil:
 		return uncertain("the commit record could not be read back (%v)", rerr)
@@ -368,7 +373,7 @@ func sameCommitRecord(a, b *db.CommitRecord) bool {
 		return a == b
 	}
 	return a.SchemaVersion == b.SchemaVersion && a.CommitSeq == b.CommitSeq && a.Turn == b.Turn && a.Segment == b.Segment &&
-		a.Kind == b.Kind && a.WallTime.Equal(b.WallTime) && a.EngineVersion == b.EngineVersion
+		a.Kind == b.Kind && a.WallTime.Equal(b.WallTime) && a.EngineVersion == b.EngineVersion && a.TurnRNG == b.TurnRNG
 }
 
 // setCommitSeq records the last committed sequence for status and metrics.
@@ -403,6 +408,9 @@ func (s *State) reloadFromStore(reason string) error {
 		// A reload that cannot establish which commit it loaded is not a
 		// successful reload: the caller reports memory as untrusted.
 		return fmt.Errorf("reload commit record: %w", err)
+	}
+	if err := s.restoreTurnRandom(cr); err != nil {
+		return fmt.Errorf("reload turn RNG: %w", err)
 	}
 	if cr != nil {
 		s.setCommitSeq(cr.CommitSeq)
@@ -464,8 +472,9 @@ func (s *State) haltWithDetail(reason, detail string) {
 //     from a writer that bypassed the commit path: corrupt;
 //   - a schedule ahead of the commit record means turns were persisted by a
 //     pre-commit binary: accepted with a warning, resynchronised at the
-//     next commit; a segment-counter difference at the same turn is logged
-//     (the overdue policy legitimately resets the segment counter).
+//     next commit, accepted only for legacy stores;
+//   - the overdue policy can reset a segment counter, never advance it
+//     beyond a recorded RNG checkpoint.
 func (s *State) validateStoreCommit() (corrupt string, err error) {
 	rec, err := s.store.GetCommitRecord()
 	if err != nil {
@@ -483,12 +492,12 @@ func (s *State) validateStoreCommit() (corrupt string, err error) {
 	}
 	if rec == nil {
 		s.logger.Info("store has no commit record yet (written before atomic commits); the next commit creates it", slog.String("op", "startup"))
-		return "", nil
+		return "", s.restoreTurnRandom(rec)
 	}
 	s.setCommitSeq(rec.CommitSeq)
 	if sched == nil {
 		if rec.Kind == db.CommitKindInit {
-			return "", nil
+			return "", s.restoreTurnRandom(rec)
 		}
 		return fmt.Sprintf("CORRUPT_STORE: commit record kind %q (seq %d, turn %d) is present but the schedule record is missing; commits write both together", rec.Kind, rec.CommitSeq, rec.Turn), nil
 	}
@@ -496,14 +505,18 @@ func (s *State) validateStoreCommit() (corrupt string, err error) {
 	case rec.Turn > sched.NumUpdates:
 		return fmt.Sprintf("CORRUPT_STORE: commit record is at turn %d (seq %d, kind %s) but the schedule record is at turn %d; the store was written outside the commit path",
 			rec.Turn, rec.CommitSeq, rec.Kind, sched.NumUpdates), nil
+	case rec.Turn < sched.NumUpdates && rec.SchemaVersion == db.CommitSchemaVersion:
+		return fmt.Sprintf("CORRUPT_STORE: schedule turn %d is ahead of turn RNG checkpoint at turn %d", sched.NumUpdates, rec.Turn), nil
 	case rec.Turn < sched.NumUpdates:
 		s.logger.Warn("schedule record is ahead of the commit record: turns were persisted by a pre-atomic-commit binary; counters resynchronise at the next commit",
 			slog.String("op", "startup"), slog.Int("commit_turn", rec.Turn), slog.Int("schedule_turn", sched.NumUpdates), slog.Uint64("commit_seq", rec.CommitSeq))
+	case rec.SchemaVersion == db.CommitSchemaVersion && rec.Segment < sched.NumSegments:
+		return fmt.Sprintf("CORRUPT_STORE: schedule segment %d is ahead of turn RNG checkpoint at segment %d", sched.NumSegments, rec.Segment), nil
 	case rec.Segment != sched.NumSegments:
 		s.logger.Info("segment counter differs between the commit record and the schedule record (the overdue policy resets it); resynchronises at the next commit",
 			slog.String("op", "startup"), slog.Int("commit_segment", rec.Segment), slog.Int("schedule_segment", sched.NumSegments))
 	}
-	return "", nil
+	return "", s.restoreTurnRandom(rec)
 }
 
 var (

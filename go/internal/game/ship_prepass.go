@@ -3,22 +3,13 @@ package game
 import (
 	"fmt"
 	"math"
-	"slices"
 
 	"github.com/phreddrick/GB/go/internal/model"
 )
 
 // prepareShipMassAndOwnership mirrors the ascending-ID domass/doown loop in
 // doturn.c. The calculations use the turn's ship array and perform no writes.
-func (s *State) prepareShipMassAndOwnership() error {
-	numbers := make([]uint32, 0, len(s.ships))
-	for n, ship := range s.ships {
-		if ship != nil {
-			numbers = append(numbers, n)
-		}
-	}
-	slices.Sort(numbers)
-
+func (s *State) prepareShipMassAndOwnership(numbers []uint32) error {
 	holds := make(map[uint32][]*model.Ship)
 	linked := make(map[uint32]bool)
 	for _, n := range numbers {

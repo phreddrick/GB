@@ -8,7 +8,6 @@ package game
 import (
 	"fmt"
 	"math"
-	"math/rand"
 	"strconv"
 	"strings"
 
@@ -94,23 +93,16 @@ func (s *State) removeShipPlan(planet *model.Planet, ship *model.Ship) bool {
 
 // ---- Crash check ---------------------------------------------------------
 
-// crashRoll is set by crashCheck so callers can report the dice result.
-var crashRoll int
-
-// crashCheck returns true if the ship will crash when attempting to land
-// with the given fuel requirement. Mirrors crash() in land.c.
-func crashCheck(ship *model.Ship, fuel float64) bool {
-	crashRoll = 0
+// crashCheck returns the crash decision and the damage roll when relevant.
+func (s *State) crashCheck(ship *model.Ship, fuel float64) (bool, int) {
 	if ship.Fuel < fuel {
-		return true
+		return true, 0
 	}
-	r := rand.Intn(100) + 1
-	crashRoll = r
-	if r <= int(ship.Damage) {
-		return true
+	roll := s.intRand(1, 100)
+	if roll <= int(ship.Damage) {
+		return true, roll
 	}
-	crashRoll = 0
-	return false
+	return false, 0
 }
 
 // ---- Ship-list iteration -------------------------------------------------

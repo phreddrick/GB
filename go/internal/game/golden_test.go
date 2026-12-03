@@ -104,9 +104,10 @@ func goldenCEWHitOdds(t *testing.T) {
 }
 
 func goldenCEWHit(t *testing.T) {
+	s := goldenState()
 	c := cmp{t, "golden/cew_hit", []string{"dist", "cew_range"}}
 	for _, r := range testutil.LoadGolden(t, "cew_hit") {
-		c.ints(r, "hits", cewHit(r.Float(t, "dist"), r.Int(t, "cew_range")), r.Int(t, "hits"))
+		c.ints(r, "hits", s.cewHit(r.Float(t, "dist"), r.Int(t, "cew_range")), r.Int(t, "hits"))
 	}
 }
 
@@ -174,6 +175,7 @@ func goldenShipDesign(t *testing.T) {
 }
 
 func goldenGroundAttack(t *testing.T) {
+	s := goldenState()
 	in := []string{"people", "what", "civ", "mil", "def1", "def2", "alikes", "dlikes", "afighters", "amorale", "dfighters", "dmorale"}
 	as := cmp{t, "golden/ground_attack/astrength", in}
 	ds := cmp{t, "golden/ground_attack/dstrength", in}
@@ -184,7 +186,7 @@ func goldenGroundAttack(t *testing.T) {
 		civ, mil := r.U16(t, "civ"), r.U16(t, "mil")
 		var astr, dstr float64
 		var c1, c2, c3 int
-		groundAttack(race, alien, &people, r.Int(t, "what"), &civ, &mil,
+		s.groundAttack(race, alien, &people, r.Int(t, "what"), &civ, &mil,
 			r.Int(t, "def1"), r.Int(t, "def2"), r.Float(t, "alikes"), r.Float(t, "dlikes"),
 			&astr, &dstr, &c1, &c2, &c3)
 		as.floats(r, "astrength", astr, r.Float(t, "astrength"))

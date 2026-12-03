@@ -1,6 +1,7 @@
 package game
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -77,8 +78,8 @@ func TestStartupRejectsMalformedCommitMetadata(t *testing.T) {
 		{"not json", func(t *testing.T, s *db.Store) { validSchedule(t, s); _ = s.PutMeta(db.KeyCommit, []byte("{garbage")) }, "corrupt commit record"},
 		{"unsupported schema", func(t *testing.T, s *db.Store) {
 			validSchedule(t, s)
-			_ = s.PutMeta(db.KeyCommit, []byte(`{"schema_version":2,"commit_seq":3,"turn":0,"segment":0,"kind":"update","wall_time":"2026-01-01T00:00:00Z"}`))
-		}, "schema_version 2"},
+			_ = s.PutMeta(db.KeyCommit, []byte(`{"schema_version":3,"commit_seq":3,"turn":0,"segment":0,"kind":"update","wall_time":"2026-01-01T00:00:00Z"}`))
+		}, "schema_version 3"},
 		{"unknown kind", func(t *testing.T, s *db.Store) {
 			validSchedule(t, s)
 			_ = s.PutMeta(db.KeyCommit, []byte(`{"schema_version":1,"commit_seq":3,"turn":0,"segment":0,"kind":"restore","wall_time":"2026-01-01T00:00:00Z"}`))
@@ -112,11 +113,13 @@ func TestStartupRejectsMalformedCommitMetadata(t *testing.T) {
 			_ = s.PutMeta(db.KeyCommit, []byte(`{"schema_version":1,"commit_seq":3,"turn":0,"segment":0,"kind":"update"}`))
 		}, `missing field "wall_time"`},
 		{"update record without schedule", func(t *testing.T, s *db.Store) {
+			_ = s.DeleteMeta(db.KeyTurnRNGRequired)
 			_ = s.PutMeta(db.KeyCommit, commit(""))
 			_ = s.DeleteMeta(db.KeySchedule)
 		}, "schedule record is missing"},
 		{"commit ahead of schedule", func(t *testing.T, s *db.Store) {
 			validSchedule(t, s)
+			_ = s.DeleteMeta(db.KeyTurnRNGRequired)
 			_ = s.PutMeta(db.KeyCommit, []byte(`{"schema_version":1,"commit_seq":9,"turn":3,"segment":0,"kind":"update","wall_time":"2026-01-01T00:00:00Z"}`))
 		}, "written outside the commit path"},
 		{"corrupt schedule json", func(t *testing.T, s *db.Store) { _ = s.PutMeta(db.KeySchedule, []byte("{nope")) }, "corrupt schedule record"},
@@ -171,9 +174,13 @@ func TestStartupAcceptsSupportedMetadata(t *testing.T) {
 		name  string
 		setup func(t *testing.T, store *db.Store)
 	}{
-		{"no commit record", func(t *testing.T, s *db.Store) { _ = s.DeleteMeta(db.KeyCommit) }},
+		{"no commit record", func(t *testing.T, s *db.Store) {
+			requirePhaseSave(t, s.DeleteMeta(db.KeyTurnRNGRequired))
+			requirePhaseSave(t, s.DeleteMeta(db.KeyCommit))
+		}},
 		{"init record, no schedule", func(t *testing.T, s *db.Store) { _ = s.DeleteMeta(db.KeySchedule) }},
 		{"schedule ahead of commit", func(t *testing.T, s *db.Store) {
+			useCR15LegacyRecord(t, s)
 			_ = s.PutSchedule(&db.ScheduleRecord{NextUpdate: time.Now().Add(time.Hour), NextSegment: time.Now().Add(time.Hour), NumUpdates: 4, NumSegments: 1, UpdateMinutes: 60, MovesPerUpdate: 3, SavedAt: time.Now()})
 		}},
 	}
@@ -794,7 +801,11 @@ func TestCommitRecordAlteredWithSameSequenceIsNotUnchanged(t *testing.T) {
 	s, store, _ := newTestEngine(t, true)
 	s.testHooks = &testHooks{afterCommit: func(string) {
 		// Same sequence as before the turn (1) but a different identity.
-		_ = store.PutMeta(db.KeyCommit, []byte(`{"schema_version":1,"commit_seq":1,"turn":0,"segment":0,"kind":"shutdown","wall_time":"2026-02-02T00:00:00Z"}`))
+		rec := commitRecord(t, store)
+		rec.Kind = db.CommitKindShutdown
+		raw, err := json.Marshal(rec)
+		requirePhaseSave(t, err)
+		requirePhaseSave(t, store.PutMeta(db.KeyCommit, raw))
 		panic("injected panic after the record was altered")
 	}}
 	if err := s.TriggerUpdate(ctxT(t, 60*time.Second)); !errors.Is(err, ErrHalted) {

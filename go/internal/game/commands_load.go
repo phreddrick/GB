@@ -929,7 +929,7 @@ func (s *State) unloadOntoAlienSector(
 	var astrength, dstrength float64
 	var casualties, casualties2, casualties3 int
 
-	groundAttack(race, alien, &people, what,
+	s.groundAttack(race, alien, &people, what,
 		&sect.Popn, &sect.Troops,
 		int(ship.Armor), defense,
 		1.0-float64(ship.Damage)/100.0, float64(alien.Likes[sect.Condition]),
@@ -951,7 +951,7 @@ func (s *State) unloadOntoAlienSector(
 	if sect.Popn+sect.Troops == 0 { // victory
 		absorbed := 0
 		if race.Absorb {
-			absorbed = intRand(0, old2popn+old3popn)
+			absorbed = s.intRand(0, old2popn+old3popn)
 			sendf(sess, "%d alien bodies absorbed.\n", absorbed)
 			s.warn(oldOwner, oldGov, fmt.Sprintf("Metamorphs have absorbed %d bodies!!!\n", absorbed))
 		}
@@ -980,7 +980,7 @@ func (s *State) unloadOntoAlienSector(
 	} else { // retreat
 		absorbed := 0
 		if alien.Absorb {
-			absorbed = intRand(0, oldpopn-people)
+			absorbed = s.intRand(0, oldpopn-people)
 			sendf(sess, "%d alien bodies absorbed.\n", absorbed)
 			s.warn(p, g, fmt.Sprintf("Metamorphs have absorbed %d bodies!!!\n", absorbed))
 			sect.Popn += uint16(absorbed)

@@ -90,7 +90,7 @@ func getMoveDir(direction byte, x, y int, planet *model.Planet) (x2, y2 int, ok 
 // def1/def2 — defenseData[sector.Condition] for attacker's / defender's sector
 // alikes/dlikes — race.Likes[cond] for attacker / defender
 // Outputs: astrength / dstrength (for display), and three casualty counts.
-func groundAttack(
+func (s *State) groundAttack(
 	race, alien *model.Race,
 	people *int, what int,
 	civ, mil *uint16,
@@ -116,21 +116,21 @@ func groundAttack(
 		(int(*civ)+int(*mil)*10)*int(alien.Fighters))
 
 	// Attacker casualties.
-	*casualties = intRand(0, roundRand(float64(casualtyScale/int(attackMult))**dstrength / *astrength))
+	*casualties = s.intRand(0, s.roundRand(float64(casualtyScale/int(attackMult))**dstrength / *astrength))
 	if *casualties > *people {
 		*casualties = *people
 	}
 	*people -= *casualties
 
 	// Defender civilian casualties.
-	*casualties2 = intRand(0, roundRand(float64(casualtyScale)**astrength / *dstrength))
+	*casualties2 = s.intRand(0, s.roundRand(float64(casualtyScale)**astrength / *dstrength))
 	if *casualties2 > int(*civ) {
 		*casualties2 = int(*civ)
 	}
 	*civ -= uint16(*casualties2)
 
 	// Defender troop casualties.
-	*casualties3 = intRand(0, roundRand(float64(casualtyScale/10)**astrength / *dstrength))
+	*casualties3 = s.intRand(0, s.roundRand(float64(casualtyScale/10)**astrength / *dstrength))
 	if *casualties3 > int(*mil) {
 		*casualties3 = int(*mil)
 	}
@@ -244,11 +244,11 @@ func (s *State) mechAttackPeople(
 	}
 	s.useDestruct(ship, ammo)
 
-	casCiv := intRand(0, roundRand(float64(oldCiv)*astrength/dstrength))
+	casCiv := s.intRand(0, s.roundRand(float64(oldCiv)*astrength/dstrength))
 	if casCiv > oldCiv {
 		casCiv = oldCiv
 	}
-	casMil := intRand(0, roundRand(float64(oldMil)*astrength/dstrength))
+	casMil := s.intRand(0, s.roundRand(float64(oldMil)*astrength/dstrength))
 	if casMil > oldMil {
 		casMil = oldMil
 	}
@@ -305,7 +305,7 @@ func (s *State) peopleAttackMech(
 	}
 	s.useDestruct(ship, ammo)
 
-	damage := intRand(0, roundRand(100.0*astrength/dstrength))
+	damage := s.intRand(0, s.roundRand(100.0*astrength/dstrength))
 	if damage > 100 {
 		damage = 100
 	}
@@ -316,7 +316,7 @@ func (s *State) peopleAttackMech(
 	}
 
 	var casCiv, casMil, pdam, sdam int
-	doCollateral(ship, damage, &casCiv, &casMil, &pdam, &sdam)
+	s.doCollateral(ship, damage, &casCiv, &casMil, &pdam, &sdam)
 
 	status := "attacked"
 	if !ship.Alive {
@@ -534,7 +534,7 @@ func (s *State) movePopn(p, g int, args []string, sess net.Responder, what int) 
 
 			var astr, dstr float64
 			var cas, cas2, cas3 int
-			groundAttack(Race, alien, &people, what,
+			s.groundAttack(Race, alien, &people, what,
 				&sect2.Popn, &sect2.Troops,
 				defenseData[sect.Condition], defenseData[sect2.Condition],
 				float64(Race.Likes[sect.Condition]),
@@ -560,7 +560,7 @@ func (s *State) movePopn(p, g int, args []string, sess net.Responder, what int) 
 
 				absorbed := 0
 				if Race.Absorb {
-					absorbed = intRand(0, old2Popn+old3Popn)
+					absorbed = s.intRand(0, old2Popn+old3Popn)
 					sendf(sess, "%d alien bodies absorbed.\n", absorbed)
 					s.warn(old2Owner, old2Gov,
 						fmt.Sprintf("Metamorphs have absorbed %d bodies!!!\n", absorbed))
@@ -588,7 +588,7 @@ func (s *State) movePopn(p, g int, args []string, sess net.Responder, what int) 
 
 				absorbed := 0
 				if alien.Absorb {
-					absorbed = intRand(0, oldPeople-people)
+					absorbed = s.intRand(0, oldPeople-people)
 					s.warn(old2Owner, old2Gov,
 						fmt.Sprintf("%d alien bodies absorbed.\n", absorbed))
 					sendf(sess, "Metamorphs have absorbed %d bodies!!!\n", absorbed)

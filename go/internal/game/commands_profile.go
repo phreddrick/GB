@@ -646,8 +646,8 @@ func (s *State) doDockOne(p, g int, sh, target *model.Ship, sess net.Responder) 
 
 	// Move into position.
 	sh.Fuel -= fuel
-	sh.XPos = target.XPos + float64(intRand(-1, 1))
-	sh.YPos = target.YPos + float64(intRand(-1, 1))
+	sh.XPos = target.XPos + float64(s.intRand(-1, 1))
+	sh.YPos = target.YPos + float64(s.intRand(-1, 1))
 	if sh.HyperDrive.On {
 		sh.HyperDrive.On = false
 		sess.Send("Hyper-drive deactivated.\n")
@@ -676,13 +676,13 @@ func (s *State) doDockOne(p, g int, sh, target *model.Ship, sess net.Responder) 
 	casualties, casualties2, casualties3 := 0, 0, 0
 
 	if b2strength > 0 {
-		casualties = intRand(0, roundRand(float64(casualtyScale)*(b2strength+1.0)/(bstrength+1.0)))
+		casualties = s.intRand(0, s.roundRand(float64(casualtyScale)*(b2strength+1.0)/(bstrength+1.0)))
 		if casualties > boarders {
 			casualties = boarders
 		}
 		boarders -= casualties
 
-		dam = intRand(0, roundRand(25.0*(b2strength+1.0)/(bstrength+1.0)))
+		dam = s.intRand(0, s.roundRand(25.0*(b2strength+1.0)/(bstrength+1.0)))
 		if dam > 100 {
 			dam = 100
 		}
@@ -691,11 +691,11 @@ func (s *State) doDockOne(p, g int, sh, target *model.Ship, sess net.Responder) 
 			s.killShip(p, sh)
 		}
 
-		casualties2 = intRand(0, roundRand(float64(casualtyScale)*(bstrength+1.0)/(b2strength+1.0)))
+		casualties2 = s.intRand(0, s.roundRand(float64(casualtyScale)*(bstrength+1.0)/(b2strength+1.0)))
 		if int(casualties2) > int(target.Popn) {
 			casualties2 = int(target.Popn)
 		}
-		casualties3 = intRand(0, roundRand(float64(casualtyScale)*(bstrength+1.0)/(b2strength+1.0)))
+		casualties3 = s.intRand(0, s.roundRand(float64(casualtyScale)*(bstrength+1.0)/(b2strength+1.0)))
 		if casualties3 > int(target.Troops) {
 			casualties3 = int(target.Troops)
 		}
@@ -704,7 +704,7 @@ func (s *State) doDockOne(p, g int, sh, target *model.Ship, sess net.Responder) 
 		target.Troops -= uint16(casualties3)
 		target.Mass -= float64(casualties3) * alien.Mass
 
-		dam2 = intRand(0, roundRand(25.0*(bstrength+1.0)/(b2strength+1.0)))
+		dam2 = s.intRand(0, s.roundRand(25.0*(bstrength+1.0)/(b2strength+1.0)))
 		if dam2 > 100 {
 			dam2 = 100
 		}
@@ -717,7 +717,7 @@ func (s *State) doDockOne(p, g int, sh, target *model.Ship, sess net.Responder) 
 		target.Popn = 0
 		target.Troops = 0
 		if target.MaxCrew == 0 && target.Destruct > 0 {
-			booby = intRand(0, 10*int(target.Destruct))
+			booby = s.intRand(0, 10*int(target.Destruct))
 			if booby > 100 {
 				booby = 100
 			}

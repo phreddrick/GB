@@ -206,6 +206,9 @@ func TestQuiescedRestartRunsNoOverdueTurn(t *testing.T) {
 	if err := store.PutSchedule(&db.ScheduleRecord{NextUpdate: past, NextSegment: past, NumUpdates: 17, NumSegments: 2, UpdateMinutes: f.cfg.DefaultUpdateMinutes, MovesPerUpdate: f.cfg.MovesPerUpdate, SavedAt: past}); err != nil {
 		t.Fatal(err)
 	}
+	rec := commitRecord(t, store)
+	rec.Kind, rec.Turn, rec.Segment = db.CommitKindSegment, 17, 2
+	writeCR15CommitRecord(t, store, rec)
 	setAt := past.Add(time.Minute)
 	if err := store.PutMaintenance(&db.MaintenanceRecord{SchemaVersion: 1, Quiesced: true, SetAt: setAt, Reason: "operator quiesce (admin API)", EngineVersion: "old"}); err != nil {
 		t.Fatal(err)
@@ -819,6 +822,7 @@ func TestStoreWithoutMaintenanceRecordKeepsStartupBehaviour(t *testing.T) {
 		if err := store.PutSchedule(&db.ScheduleRecord{NextUpdate: past, NextSegment: past, NumUpdates: 5, NumSegments: 1, UpdateMinutes: f.cfg.DefaultUpdateMinutes, MovesPerUpdate: f.cfg.MovesPerUpdate, SavedAt: past}); err != nil {
 			t.Fatal(err)
 		}
+		useCR15LegacyRecord(t, store)
 		if !withCommitRecord {
 			if err := store.DeleteMeta(db.KeyCommit); err != nil {
 				t.Fatal(err)

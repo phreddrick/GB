@@ -68,7 +68,7 @@ func (s *State) runSurfaceLaunch(p, g int, id uint32, sess net.Responder) {
 	}
 	if change.Ship != nil {
 		limit := s.cfg.DistToLand / 4.0
-		in.OffsetX, in.OffsetY = randFloat(-limit, limit), randFloat(-limit, limit)
+		in.OffsetX, in.OffsetY = s.randFloat(-limit, limit), s.randFloat(-limit, limit)
 		change, err = commandrules.PlanSurfaceLaunch(in, s.cfg)
 		if err != nil {
 			fail()

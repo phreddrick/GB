@@ -91,19 +91,19 @@ func hitOdds(rng float64, factor *int, tech float64, fdam, fevade, tevade,
 
 // numHits rolls hit dice and returns how many shots connect.
 // Mirrors Num_hits() in shootblast.c.
-func numHits(dist float64, focus, guns int, tech float64, fdam,
+func (s *State) numHits(dist float64, focus, guns int, tech float64, fdam,
 	fevade, tevade, fspeed, tspeed, body, caliber, defense int) (hits, hitProb int) {
 	var factor int
 	prob := hitOdds(dist, &factor, tech, fdam, fevade, tevade, fspeed, tspeed,
 		body, caliber, defense)
 	if focus != 0 {
-		if success(prob * prob / 100) {
+		if s.success(prob * prob / 100) {
 			hits = guns
 		}
 		hitProb = prob * prob / 100
 	} else {
 		for i := 0; i < guns; i++ {
-			if success(prob) {
+			if s.success(prob) {
 				hits++
 			}
 		}
@@ -121,8 +121,8 @@ func cewHitOdds(dist float64, cewRange int) int {
 
 // cewHit returns 1 if the CEW scores a hit.
 // Mirrors CEW_hit() in shootblast.c.
-func cewHit(dist float64, cewRange int) int {
-	if success(cewHitOdds(dist, cewRange)) {
+func (s *State) cewHit(dist float64, cewRange int) int {
+	if s.success(cewHitOdds(dist, cewRange)) {
 		return 1
 	}
 	return 0
@@ -257,7 +257,7 @@ func (s *State) checkOverload(ship *model.Ship, cew int, strength *int) {
 		return
 	}
 	techSafe := (1.0 - 0.01*float64(ship.Damage)) * ship.Tech / 2.0
-	if intRand(0, *strength) > int(techSafe) {
+	if s.intRand(0, *strength) > int(techSafe) {
 		// Ship destroyed by matter-antimatter explosion.
 		msg := fmt.Sprintf("%s: Matter-antimatter EXPLOSION from overloaded crystal on %s\n",
 			s.shipLocation(ship), shipDisplayName(ship))
@@ -266,7 +266,7 @@ func (s *State) checkOverload(ship *model.Ship, cew int, strength *int) {
 		s.pushTelegram(int(ship.Owner), int(ship.Governor), msg)
 		s.postCombat(msg)
 		s.notifyStar(int(ship.Owner), int(ship.Governor), 0, int(ship.StOrbits), msg)
-	} else if intRand(0, *strength) > int((1.0-0.01*float64(ship.Damage))*ship.Tech/4.0) {
+	} else if s.intRand(0, *strength) > int((1.0-0.01*float64(ship.Damage))*ship.Tech/4.0) {
 		// Crystal damaged.
 		msg := fmt.Sprintf("%s: Crystal damaged from overloading on %s.\n",
 			s.shipLocation(ship), shipDisplayName(ship))
@@ -305,7 +305,7 @@ func abs(x int) int {
 
 // doRadiation applies radiation damage to a ship.
 // Mirrors do_radiation() in shootblast.c.
-func doRadiation(ship *model.Ship, tech float64, strength, hits int, weapon string, msg *string) int {
+func (s *State) doRadiation(ship *model.Ship, tech float64, strength, hits int, weapon string, msg *string) int {
 	fac := (2.0 / math.Pi) * math.Atan(5.0*(tech+1.0)/(ship.Tech+1.0))
 	arm := int(ship.EffArmor(model.Shipdata)) - hits/5
 	if arm < 0 {
@@ -319,19 +319,19 @@ func doRadiation(ship *model.Ship, tech float64, strength, hits int, weapon stri
 	}
 	penetrate := 0
 	for i := 0; i < hits; i++ {
-		if doubleRand() <= r {
+		if s.doubleRand() <= r {
 			penetrate++
 		}
 	}
 
-	dosage := roundRand(40.0 * float64(penetrate) / float64(max1(body, 1)))
+	dosage := s.roundRand(40.0 * float64(penetrate) / float64(max1(body, 1)))
 	if dosage > 100 {
 		dosage = 100
 	}
 	if dosage > int(ship.Rad) {
 		ship.Rad = uint8(dosage)
 	}
-	if success(int(ship.Rad)) {
+	if s.success(int(ship.Rad)) {
 		ship.Active = false
 	}
 
@@ -357,15 +357,15 @@ func (s *State) doDamage(who int, ship *model.Ship, tech float64, strength, hits
 	}
 	penetrate := 0
 	for i := 0; i < hits; i++ {
-		if doubleRand() <= r {
+		if s.doubleRand() <= r {
 			penetrate++
 		}
 	}
 
-	damage := roundRand(s.cfg.ShipDamage * float64(caliber) * float64(penetrate) / body)
+	damage := s.roundRand(s.cfg.ShipDamage * float64(caliber) * float64(penetrate) / body)
 	var crithits, critdam int
 	var critmsg string
-	doCriticalHits(penetrate, ship, &crithits, &critdam, caliber, &critmsg)
+	s.doCriticalHits(penetrate, ship, &crithits, &critdam, caliber, &critmsg)
 	if crithits > 0 {
 		damage += critdam
 	}
@@ -378,7 +378,7 @@ func (s *State) doDamage(who int, ship *model.Ship, tech float64, strength, hits
 	}
 
 	var casualties, casualties1, primgdmg, secgdmg int
-	doCollateral(ship, damage, &casualties, &casualties1, &primgdmg, &secgdmg)
+	s.doCollateral(ship, damage, &casualties, &casualties1, &primgdmg, &secgdmg)
 
 	// Clamp laser strength to safe level after damage.
 	if ship.FireLaser > 0 {
@@ -419,15 +419,15 @@ func (s *State) doDamage(who int, ship *model.Ship, tech float64, strength, hits
 
 // doCriticalHits randomly applies critical damage to ship systems.
 // Mirrors do_critical_hits() in shootblast.c.
-func doCriticalHits(penetrate int, ship *model.Ship, crithits, critdam *int,
+func (s *State) doCriticalHits(penetrate int, ship *model.Ship, crithits, critdam *int,
 	caliber int, critmsg *string) {
 	*critdam = 0
 	*crithits = 0
 	effSize := max1(shipBody(ship)/caliber, 1)
 	for i := 0; i < penetrate; i++ {
-		if intRand(0, effSize-1) == 0 {
+		if s.intRand(0, effSize-1) == 0 {
 			*crithits++
-			*critdam += intRand(0, 100)
+			*critdam += s.intRand(0, 100)
 		}
 	}
 	if *critdam > 100 {
@@ -435,29 +435,29 @@ func doCriticalHits(penetrate int, ship *model.Ship, crithits, critdam *int,
 	}
 
 	*critmsg = "\t\tSpecial systems damage: "
-	if ship.CEW > 0 && success(*critdam) {
+	if ship.CEW > 0 && s.success(*critdam) {
 		*critmsg += "CEW "
 		ship.CEW = 0
 	}
-	if ship.Laser > 0 && success(*critdam) {
+	if ship.Laser > 0 && s.success(*critdam) {
 		*critmsg += "Laser "
 		ship.Laser = 0
 	}
-	if ship.Cloak > 0 && success(*critdam) {
+	if ship.Cloak > 0 && s.success(*critdam) {
 		*critmsg += "Cloak "
 		ship.Cloak = 0
 	}
-	if ship.HyperDrive.Has && success(*critdam) {
+	if ship.HyperDrive.Has && s.success(*critdam) {
 		*critmsg += "Hyper-drive "
 		ship.HyperDrive.Has = false
 	}
-	if ship.MaxSpeed > 0 && success(*critdam) {
+	if ship.MaxSpeed > 0 && s.success(*critdam) {
 		ship.Speed = 0
-		ship.MaxSpeed = uint16(intRand(0, int(ship.MaxSpeed)-1))
+		ship.MaxSpeed = uint16(s.intRand(0, int(ship.MaxSpeed)-1))
 		*critmsg += fmt.Sprintf("Speed=%d ", ship.MaxSpeed)
 	}
-	if ship.Armor > 0 && success(*critdam) {
-		ship.Armor = uint8(intRand(0, int(ship.Armor)-1))
+	if ship.Armor > 0 && s.success(*critdam) {
+		ship.Armor = uint8(s.intRand(0, int(ship.Armor)-1))
 		*critmsg += fmt.Sprintf("Armor=%d ", ship.Armor)
 	}
 	*critmsg += "\n"
@@ -465,7 +465,7 @@ func doCriticalHits(penetrate int, ship *model.Ship, crithits, critdam *int,
 
 // doCollateral applies collateral crew/gun losses from a hit.
 // Mirrors do_collateral() in shootblast.c.
-func doCollateral(ship *model.Ship, damage int,
+func (s *State) doCollateral(ship *model.Ship, damage int,
 	casualties, casualties1, primgundamage, secgundamage *int) {
 	*casualties = 0
 	*casualties1 = 0
@@ -473,28 +473,28 @@ func doCollateral(ship *model.Ship, damage int,
 	*secgundamage = 0
 
 	for i := 0; i < int(ship.Popn); i++ {
-		if success(damage) {
+		if s.success(damage) {
 			*casualties++
 		}
 	}
 	ship.Popn -= uint16(*casualties)
 
 	for i := 0; i < int(ship.Troops); i++ {
-		if success(damage) {
+		if s.success(damage) {
 			*casualties1++
 		}
 	}
 	ship.Troops -= uint16(*casualties1)
 
 	for i := 0; i < int(ship.Primary); i++ {
-		if success(damage) {
+		if s.success(damage) {
 			*primgundamage++
 		}
 	}
 	ship.Primary -= uint8(*primgundamage)
 
 	for i := 0; i < int(ship.Secondary); i++ {
-		if success(damage) {
+		if s.success(damage) {
 			*secgundamage++
 		}
 	}
@@ -510,10 +510,10 @@ func doCollateral(ship *model.Ship, damage int,
 
 // mutateSector randomly changes a bombed sector's condition back to its type.
 // Mirrors mutate_sector() in shootblast.c.
-func mutateSector(sec *model.Sector) {
+func (s *State) mutateSector(sec *model.Sector) {
 	cond := int(sec.Condition)
 	if cond >= 0 && cond < len(defenseData) &&
-		intRand(0, 6) >= defenseData[cond] {
+		s.intRand(0, 6) >= defenseData[cond] {
 		sec.Condition = sec.Type
 	}
 }
@@ -572,9 +572,9 @@ func (s *State) shootShipToShip(from, to *model.Ship, strength, cew, ignore int,
 
 	var hits int
 	if cew > 0 {
-		hits = cewHit(dist, int(from.CEWRange))
+		hits = s.cewHit(dist, int(from.CEWRange))
 	} else {
-		hits, _ = numHits(dist, focus, strength, from.Tech,
+		hits, _ = s.numHits(dist, focus, strength, from.Tech,
 			int(from.Damage), fevade, tevade, fspeed, tspeed, tbody, caliber, defense)
 	}
 
@@ -582,7 +582,7 @@ func (s *State) shootShipToShip(from, to *model.Ship, strength, cew, ignore int,
 	var damage int
 	if from.Mode {
 		// Radiation weapon
-		damage = doRadiation(to, from.Tech, strength, hits, "radiation", &dmgMsg)
+		damage = s.doRadiation(to, from.Tech, strength, hits, "radiation", &dmgMsg)
 	} else {
 		var weapon string
 		if cew > 0 {
@@ -702,7 +702,7 @@ func (s *State) shootShipToPlanet(ship *model.Ship, pl *model.Planet,
 
 				if sec.Owner > 0 {
 					if sec.Popn > 0 {
-						kills := intRand(0, int(fac/10.0)*int(sec.Popn)) / (1 + plated)
+						kills := s.intRand(0, int(fac/10.0)*int(sec.Popn)) / (1 + plated)
 						if kills > int(sec.Popn) {
 							sec.Popn = 0
 						} else {
@@ -710,7 +710,7 @@ func (s *State) shootShipToPlanet(ship *model.Ship, pl *model.Planet,
 						}
 					}
 					if sec.Troops > 0 && fac > 5.0*float64(defenseData[cond]) {
-						kills := intRand(0, int(fac/20.0)*int(sec.Troops)) / (1 + plated)
+						kills := s.intRand(0, int(fac/20.0)*int(sec.Troops)) / (1 + plated)
 						if kills > int(sec.Troops) {
 							sec.Troops = 0
 						} else {
@@ -722,20 +722,20 @@ func (s *State) shootShipToPlanet(ship *model.Ship, pl *model.Planet,
 					}
 				}
 
-				if fac >= 5.0 && intRand(0, 10) == 0 {
-					mutateSector(sec)
+				if fac >= 5.0 && s.intRand(0, 10) == 0 {
+					s.mutateSector(sec)
 				}
 
 				defRoll := 0
 				if cond < len(defenseData) {
-					defRoll = defenseData[cond] * intRand(0, 10)
+					defRoll = defenseData[cond] * s.intRand(0, 10)
 				}
-				if roundRand(fac) > defRoll {
+				if s.roundRand(fac) > defRoll {
 					if sec.Owner > 0 {
 						nuked[sec.Owner-1] = true
 					}
 					sec.Popn = 0
-					sec.Troops = uint16(intRand(0, int(sec.Troops)))
+					sec.Troops = uint16(s.intRand(0, int(sec.Troops)))
 					if sec.Troops == 0 {
 						sec.Owner = 0
 					}
@@ -743,7 +743,7 @@ func (s *State) shootShipToPlanet(ship *model.Ship, pl *model.Planet,
 					sec.Resource = uint16(int(sec.Resource) / (int(fac) + 1))
 					sec.Mobilization = 0
 					sec.Fert = 0
-					sec.Crystals = uint8(intRand(0, int(sec.Crystals)))
+					sec.Crystals = uint8(s.intRand(0, int(sec.Crystals)))
 					sec.Condition = model.SectorWasted
 					numdest++
 				} else {
@@ -806,7 +806,7 @@ func (s *State) shootPlanetToShip(race *model.Race, planet *model.Planet,
 	}
 
 	evade, speed, body := shipDisposition(ship)
-	hits, _ := numHits(0.0, 0, strength, race.Tech, 0,
+	hits, _ := s.numHits(0.0, 0, strength, race.Tech, 0,
 		evade, 0, speed, 0, body, caliberMedium, 1)
 
 	var dmgMsg string

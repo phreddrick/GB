@@ -13,7 +13,6 @@ package game
 import (
 	"fmt"
 	"math"
-	"time"
 
 	"github.com/phreddrick/GB/go/internal/db"
 	"github.com/phreddrick/GB/go/internal/model"
@@ -113,7 +112,7 @@ func (s *State) doPlanet(star *model.Star, planet *model.Planet, starNum, planet
 	}
 
 	// C chooses the sector order before planet-local ship actions and weather.
-	coords := permuteSects(planet)
+	coords := s.permuteSects(planet)
 	if s.testHooks != nil && s.testHooks.orderPlanetSectors != nil {
 		s.testHooks.orderPlanetSectors(planet, coords)
 	}
@@ -160,7 +159,7 @@ func (s *State) doPlanet(star *model.Star, planet *model.Planet, starNum, planet
 
 	// ---- Adjust temperature from space mirrors ---------------------------
 	planet.Conditions[model.AtmosTemp] = planet.Conditions[model.AtmosRTemp] +
-		s.stinfo[starNum][planetNum].TempAdd + int16(intRand(-5, 5))
+		s.stinfo[starNum][planetNum].TempAdd + int16(s.intRand(-5, 5))
 
 	// ---- Sector loop (randomised order) ----------------------------------
 	var totCapt int64
@@ -185,7 +184,7 @@ func (s *State) doPlanet(star *model.Star, planet *model.Planet, starNum, planet
 					p.Owner = 0
 					p.Troops = 0
 				} else {
-					p.Popn = uint16(roundRand(float64(p.Popn) * 0.50))
+					p.Popn = uint16(s.roundRand(float64(p.Popn) * 0.50))
 				}
 			}
 			sectInfo[c.x][c.y].done = true
@@ -227,7 +226,7 @@ func (s *State) doPlanet(star *model.Star, planet *model.Planet, starNum, planet
 						allSectExplored = false
 					}
 					if sectInfo[c.x][c.y].explored == uint8(i+1) &&
-						(intRand(0, 3) == 0) &&
+						(s.intRand(0, 3) == 0) &&
 						p.Owner == 0 &&
 						p.Condition != model.SectorWasted &&
 						s.races[i] != nil &&
@@ -257,8 +256,8 @@ func (s *State) doPlanet(star *model.Star, planet *model.Planet, starNum, planet
 	var nukeX, nukeY int
 	nuked := false
 	if planet.Conditions[model.AtmosToxic] > int16(s.cfg.EnvirDamageTox) {
-		nukeX = intRand(0, int(planet.MaxX)-1)
-		nukeY = intRand(0, int(planet.MaxY)-1)
+		nukeX = s.intRand(0, int(planet.MaxX)-1)
+		nukeY = s.intRand(0, int(planet.MaxY)-1)
 		p := planet.SectorAt(nukeX, nukeY)
 		p.Condition = model.SectorWasted
 		p.Popn = 0
@@ -396,8 +395,8 @@ func (s *State) doPlanet(star *model.Star, planet *model.Planet, starNum, planet
 			revolts := int(planet.Popn/1000) + 1
 			for revolts > 0 {
 				revolts--
-				rx := intRand(0, int(planet.MaxX)-1)
-				ry := intRand(0, int(planet.MaxY)-1)
+				rx := s.intRand(0, int(planet.MaxX)-1)
+				ry := s.intRand(0, int(planet.MaxY)-1)
 				p := planet.SectorAt(rx, ry)
 				if p.Popn+p.Troops > 0 {
 					p.Owner = 0
@@ -410,7 +409,7 @@ func (s *State) doPlanet(star *model.Star, planet *model.Planet, starNum, planet
 			// and wastes only former-master sectors on a set draw.
 			if s.stinfo[starNum][planetNum].Intimidated {
 				for _, c := range coords {
-					if intRand(0, 1) == 0 {
+					if s.intRand(0, 1) == 0 {
 						continue
 					}
 					p := planet.SectorAt(c.x, c.y)
@@ -673,8 +672,8 @@ func (s *State) produce(star *model.Star, planet *model.Planet,
 	a := &accum[idx]
 
 	// Resource extraction: chance proportional to efficiency
-	if sec.Resource > 0 && success(int(sec.Eff)) {
-		prod := roundRand(race.Metabolism) * intRand(1, int(sec.Eff))
+	if sec.Resource > 0 && s.success(int(sec.Eff)) {
+		prod := s.roundRand(race.Metabolism) * s.intRand(1, int(sec.Eff))
 		if prod > int(sec.Resource) {
 			prod = int(sec.Resource)
 		}
@@ -684,7 +683,7 @@ func (s *State) produce(star *model.Star, planet *model.Planet,
 			fuel *= 2
 		}
 		var dest, res int
-		if success(int(sec.Mobilization)) {
+		if s.success(int(sec.Mobilization)) {
 			dest = prod
 		} else {
 			res = prod
@@ -695,7 +694,7 @@ func (s *State) produce(star *model.Star, planet *model.Planet,
 	}
 
 	// Crystal mining: chance proportional to efficiency, requires crystal tech
-	if sec.Crystals > 0 && race.HasDiscovery(model.DiscCrystal) && success(int(sec.Eff)) {
+	if sec.Crystals > 0 && race.HasDiscovery(model.DiscCrystal) && s.success(int(sec.Eff)) {
 		a.crystals++
 		sec.Crystals--
 	}
@@ -706,7 +705,7 @@ func (s *State) produce(star *model.Star, planet *model.Planet,
 	if sec.Mobilization < pinf.MobSet {
 		if pinf.Resource+uint16(a.res) > 0 {
 			sec.Mobilization++
-			a.res -= int64(roundRand(float64(s.cfg.MobCost)))
+			a.res -= int64(s.roundRand(float64(s.cfg.MobCost)))
 		}
 	} else if sec.Mobilization > pinf.MobSet {
 		sec.Mobilization--
@@ -716,9 +715,9 @@ func (s *State) produce(star *model.Star, planet *model.Planet,
 	// Efficiency growth
 	if sec.Eff < 100 {
 		taxFactor := 100.0 - float64(planet.Info[idx].Tax)
-		chance := roundRand(taxFactor * race.Likes[sec.Condition])
-		if success(chance) {
-			sec.Eff += uint8(roundRand(race.Metabolism))
+		chance := s.roundRand(taxFactor * race.Likes[sec.Condition])
+		if s.success(chance) {
+			sec.Eff += uint8(s.roundRand(race.Metabolism))
 			if sec.Eff >= 100 {
 				plate(sec)
 			}
@@ -729,7 +728,7 @@ func (s *State) produce(star *model.Star, planet *model.Planet,
 
 	// Fertility growth
 	if sec.Condition != model.SectorWasted && race.Fertilize > 0 && sec.Fert < 100 {
-		if intRand(0, 100) < int(race.Fertilize) {
+		if s.intRand(0, 100) < int(race.Fertilize) {
 			sec.Fert++
 		}
 	}
@@ -738,7 +737,7 @@ func (s *State) produce(star *model.Star, planet *model.Planet,
 	}
 
 	// Natural repair of wasted sectors
-	if sec.Condition == model.SectorWasted && success(s.cfg.NaturalRepair) {
+	if sec.Condition == model.SectorWasted && s.success(s.cfg.NaturalRepair) {
 		sec.Condition = sec.Type
 	}
 
@@ -748,10 +747,10 @@ func (s *State) produce(star *model.Star, planet *model.Planet,
 	var delta int
 	if diff < 0 {
 		if int(sec.Popn) >= int(race.NumberSexes) {
-			delta = roundRand(float64(-diff) * race.BirthRate)
+			delta = s.roundRand(float64(-diff) * race.BirthRate)
 		}
 	} else {
-		delta = -intRand(0, min2i(2*diff, int(sec.Popn)))
+		delta = -s.intRand(0, min2i(2*diff, int(sec.Popn)))
 	}
 	sec.Popn = uint16(int(sec.Popn) + delta)
 
@@ -784,12 +783,12 @@ func (s *State) sectorSpread(planet *model.Planet, sec *model.Sector,
 	race := s.races[idx]
 
 	// Number of people willing to move
-	people := roundRand(race.Adventurism*float64(sec.Popn)*
+	people := s.roundRand(race.Adventurism*float64(sec.Popn)*
 		(100.0-float64(sec.Fert))/100.0) - int(race.NumberSexes)
 
-	checks := roundRand(6.0 * race.Adventurism)
+	checks := s.roundRand(6.0 * race.Adventurism)
 	for people > 0 && checks > 0 {
-		j := intRand(0, 7)
+		j := s.intRand(0, 7)
 		dx := xAdj[j]
 		dy := yAdj[j]
 		s.migrate2(planet, x+dx, y+dy, sec, &people, compat, totCapt, claims)
@@ -884,7 +883,7 @@ func (s *State) terraform(ship *model.Ship, planet *model.Planet) {
 
 	if sec.Condition != uint8(race.LikesBest) &&
 		sec.Condition != model.SectorGas &&
-		success(int(100-ship.Damage)*int(ship.Popn)/int(ship.MaxCrew)) {
+		s.success(int(100-ship.Damage)*int(ship.Popn)/int(ship.MaxCrew)) {
 		sec.Condition = uint8(race.LikesBest)
 		sec.Eff = 0
 		sec.Mobilization = 0
@@ -892,7 +891,7 @@ func (s *State) terraform(ship *model.Ship, planet *model.Planet) {
 		sec.Troops = 0
 		sec.Owner = 0
 		ship.Fuel -= float64(s.cfg.FuelCostTerra)
-		if intRand(0, 1) == 0 && planet.Conditions[model.AtmosToxic] < 100 {
+		if s.intRand(0, 1) == 0 && planet.Conditions[model.AtmosToxic] < 100 {
 			planet.Conditions[model.AtmosToxic]++
 		}
 		if ship.Fuel < float64(s.cfg.FuelCostTerra) && !ship.Notified {
@@ -928,7 +927,7 @@ func (s *State) plow(ship *model.Ship, planet *model.Planet) {
 			}
 			return
 		}
-		adjust := roundRand(10 * (0.01 * (100.0 - float64(ship.Damage)) *
+		adjust := s.roundRand(10 * (0.01 * (100.0 - float64(ship.Damage)) *
 			float64(ship.Popn) / float64(ship.MaxCrew)))
 		sec.Fert = uint8(min2i(100, int(sec.Fert)+adjust))
 		if sec.Fert >= 100 {
@@ -936,7 +935,7 @@ func (s *State) plow(ship *model.Ship, planet *model.Planet) {
 				fmt.Sprintf(" K%d is full of zealots!!!", ship.Number))
 		}
 		ship.Fuel -= float64(s.cfg.FuelCostPlow)
-		if intRand(0, 1) == 0 && planet.Conditions[model.AtmosToxic] < 100 {
+		if s.intRand(0, 1) == 0 && planet.Conditions[model.AtmosToxic] < 100 {
 			planet.Conditions[model.AtmosToxic]++
 		}
 	}
@@ -951,7 +950,7 @@ func (s *State) doDome(ship *model.Ship, planet *model.Planet) {
 			fmt.Sprintf(" Y%d is full of zealots!!!", ship.Number))
 		return
 	}
-	adjust := roundRand(0.05 * (100.0 - float64(ship.Damage)) *
+	adjust := s.roundRand(0.05 * (100.0 - float64(ship.Damage)) *
 		float64(ship.Popn) / float64(ship.MaxCrew))
 	sec.Eff += uint8(adjust)
 	if sec.Eff > 100 {
@@ -977,11 +976,11 @@ func (s *State) doQuarry(ship *model.Ship, planet *model.Planet, accum []prodAcc
 	if s.races[ship.Owner-1] == nil {
 		return
 	}
-	prod := roundRand(s.races[ship.Owner-1].Metabolism *
+	prod := s.roundRand(s.races[ship.Owner-1].Metabolism *
 		float64(ship.Popn) / float64(ship.MaxCrew))
 	ship.Fuel -= float64(s.cfg.FuelCostQuarry)
 	accum[ship.Owner-1].res += int64(prod)
-	tox := intRand(0, intRand(0, prod))
+	tox := s.intRand(0, s.intRand(0, prod))
 	newTox := int(planet.Conditions[model.AtmosToxic]) + tox
 	if newTox > 100 {
 		newTox = 100
@@ -1010,8 +1009,8 @@ func (s *State) doBerserker(ship *model.Ship, planet *model.Planet) {
 	var longBuf, shortBuf string
 	s.shootShipToPlanet(ship, planet,
 		int(ship.Destruct),
-		intRand(0, int(planet.MaxX)-1),
-		intRand(0, int(planet.MaxY)-1),
+		s.intRand(0, int(planet.MaxX)-1),
+		s.intRand(0, int(planet.MaxY)-1),
 		1, 0, 1,
 		&longBuf, &shortBuf)
 	if longBuf != "" {
@@ -1069,19 +1068,19 @@ func (s *State) doRecover(planet *model.Planet, star *model.Star, starNum, plane
 		if ownerBits&(1<<uint(i)) == 0 {
 			continue
 		}
-		res := roundRand(float64(stolenRes) / float64(shares))
+		res := s.roundRand(float64(stolenRes) / float64(shares))
 		if res+givenRes > stolenRes {
 			res = stolenRes - givenRes
 		}
-		des := roundRand(float64(stolenDes) / float64(shares))
+		des := s.roundRand(float64(stolenDes) / float64(shares))
 		if des+givenDes > stolenDes {
 			des = stolenDes - givenDes
 		}
-		fuel := roundRand(float64(stolenFuel) / float64(shares))
+		fuel := s.roundRand(float64(stolenFuel) / float64(shares))
 		if fuel+givenFuel > stolenFuel {
 			fuel = stolenFuel - givenFuel
 		}
-		xtal := roundRand(float64(stolenXtal) / float64(shares))
+		xtal := s.roundRand(float64(stolenXtal) / float64(shares))
 		if xtal+givenXtal > stolenXtal {
 			xtal = stolenXtal - givenXtal
 		}
@@ -1176,8 +1175,8 @@ func (s *State) buildToxWC(planet *model.Planet, star *model.Star,
 		DestPNum:    uint8(planetNum),
 		XPos:        star.XPos + planet.XPos,
 		YPos:        star.YPos + planet.YPos,
-		LandX:       uint8(intRand(0, int(planet.MaxX)-1)),
-		LandY:       uint8(intRand(0, int(planet.MaxY)-1)),
+		LandX:       uint8(s.intRand(0, int(planet.MaxX)-1)),
+		LandY:       uint8(s.intRand(0, int(planet.MaxY)-1)),
 		Armor:       uint8(model.Shipdata[model.OtypeToxWC][model.AbilArmor]),
 		MaxCrew:     uint16(model.Shipdata[model.OtypeToxWC][model.AbilMaxCrew]),
 		MaxResource: uint16(model.Shipdata[model.OtypeToxWC][model.AbilCargo]),
@@ -1273,7 +1272,7 @@ func (s *State) shipCostByType(stype model.ShipType, race *model.Race) int {
 
 // permuteSects returns a Fisher-Yates-shuffled list of all sector coordinates
 // on the planet. Mirrors PermuteSects() + Getxysect() from perm.c.
-func permuteSects(planet *model.Planet) []sectorCoord {
+func (s *State) permuteSects(planet *model.Planet) []sectorCoord {
 	total := int(planet.MaxX) * int(planet.MaxY)
 	coords := make([]sectorCoord, total)
 	for i, x, y := 0, 0, 0; i < total; i++ {
@@ -1285,7 +1284,7 @@ func permuteSects(planet *model.Planet) []sectorCoord {
 		}
 	}
 	for i := total - 1; i > 0; i-- {
-		j := intRand(0, i)
+		j := s.intRand(0, i)
 		coords[i], coords[j] = coords[j], coords[i]
 	}
 	return coords
@@ -1424,7 +1423,7 @@ func (s *State) pushTelegram(playerNum, governor int, text string) {
 		case governor != 0 && s.governorOnline(playerNum, 0):
 			s.notify(playerNum, 0, text)
 		default:
-			s.effects.telegrams = append(s.effects.telegrams, db.TelegramEntry{Player: playerNum, Governor: governor, Text: timestampedMsg(text)})
+			s.effects.telegrams = append(s.effects.telegrams, db.TelegramEntry{Player: playerNum, Governor: governor, Text: s.timestampedMsg(text)})
 		}
 		return
 	}
@@ -1437,7 +1436,7 @@ func (s *State) pushTelegram(playerNum, governor int, text string) {
 		}
 	}
 	if !delivered {
-		_ = s.store.PushTelegram(playerNum, governor, timestampedMsg(text))
+		_ = s.store.PushTelegram(playerNum, governor, s.timestampedMsg(text))
 	}
 }
 
@@ -1472,16 +1471,16 @@ func (s *State) post(newsType uint8, msg string) {
 		}
 	}
 	if s.effects.active {
-		s.effects.news = append(s.effects.news, db.NewsEntry{Type: newsType, Text: timestampedMsg(string(out))})
+		s.effects.news = append(s.effects.news, db.NewsEntry{Type: newsType, Text: s.timestampedMsg(string(out))})
 		return
 	}
-	_, _ = s.store.AppendNews(newsType, timestampedMsg(string(out)))
+	_, _ = s.store.AppendNews(newsType, s.timestampedMsg(string(out)))
 }
 
 // timestampedMsg prepends a "MM/DD HH:MM:SS " timestamp to a message,
 // mirroring the sprintf in push_telegram / post in tele.c.
-func timestampedMsg(text string) string {
-	now := time.Now()
+func (s *State) timestampedMsg(text string) string {
+	now := s.reportTime()
 	return fmt.Sprintf("%2d/%2d %02d:%02d:%02d %s",
 		now.Month(), now.Day(),
 		now.Hour(), now.Minute(), now.Second(),
