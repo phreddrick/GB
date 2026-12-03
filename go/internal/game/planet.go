@@ -1423,7 +1423,7 @@ func (s *State) pushTelegram(playerNum, governor int, text string) {
 		case governor != 0 && s.governorOnline(playerNum, 0):
 			s.notify(playerNum, 0, text)
 		default:
-			s.effects.telegrams = append(s.effects.telegrams, db.TelegramEntry{Player: playerNum, Governor: governor, Text: s.timestampedMsg(text)})
+			_ = s.deliverTurnTelegram(playerNum, governor, text)
 		}
 		return
 	}
@@ -1436,8 +1436,47 @@ func (s *State) pushTelegram(playerNum, governor int, text string) {
 		}
 	}
 	if !delivered {
-		_ = s.store.PushTelegram(playerNum, governor, s.timestampedMsg(text))
+		_ = s.deliverTurnTelegram(playerNum, governor, text)
 	}
+}
+
+// notifyRaceWithInbox buffers a race broadcast and durable copies for
+// offline active governors. A governor with an inbox copy is excluded from
+// the broadcast even if they connect before release. Other race sessions
+// retain the existing best-effort live delivery.
+func (s *State) notifyRaceWithInbox(player int, text string) {
+	race := s.raceByNum(player)
+	if race == nil {
+		return
+	}
+	var online, excluded uint64
+	if s.registry != nil {
+		for _, session := range s.registry.ConnectedPlayers() {
+			if session.PlayerNum == player && session.Governor >= 0 && session.Governor <= model.MaxGovernors {
+				online |= uint64(1) << uint(session.Governor)
+			}
+		}
+	}
+	for governor, gov := range race.Governor {
+		mask := uint64(1) << uint(governor)
+		if gov.Active && online&mask == 0 {
+			excluded |= mask
+			_ = s.deliverTurnTelegram(player, governor, text)
+		}
+	}
+	if s.effects.active {
+		s.effects.notices = append(s.effects.notices, pendingNotice{kind: noticeRace, player: player, text: text, excluded: excluded})
+	} else if s.registry != nil {
+		s.registry.NotifyRaceExcept(player, excluded, text)
+	}
+}
+
+func (s *State) deliverTurnTelegram(player, governor int, text string) error {
+	if s.effects.active {
+		s.effects.telegrams = append(s.effects.telegrams, db.TelegramEntry{Player: player, Governor: governor, Text: s.timestampedMsg(text)})
+		return nil
+	}
+	return s.store.PushTelegram(player, governor, s.timestampedMsg(text))
 }
 
 // pushTelegramRace delivers a telegram to every active governor of a race.

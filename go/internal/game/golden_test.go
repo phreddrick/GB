@@ -196,7 +196,7 @@ func goldenGroundAttack(t *testing.T) {
 
 func goldenAPAdd(t *testing.T) {
 	st := goldenState()
-	st.ships[1] = &model.Ship{Alive: true, Docked: true, WhatDest: model.LevelPlan}
+	st.ships[1] = &model.Ship{Alive: true, Docked: true, WhatOrbits: model.LevelPlan, WhatDest: model.LevelPlan}
 	c := cmp{t, "golden/ap_add", []string{"sh", "popn", "governed"}}
 	for _, r := range testutil.LoadGolden(t, "ap_add") {
 		race := &model.Race{}

@@ -40,6 +40,7 @@ import (
 // Registry is the session registry interface the game uses to push output.
 type Registry interface {
 	NotifyRace(playerNum int, text string)
+	NotifyRaceExcept(playerNum int, excluded uint64, text string)
 	Notify(playerNum, governor int, text string) bool
 	Broadcast(senderPlayerNum int, text string)
 	Shout(text string)

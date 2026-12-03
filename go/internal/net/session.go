@@ -290,11 +290,19 @@ func (r *SessionRegistry) CloseAll() {
 // NotifyRace sends a text message to all governors of a given race.
 // Corresponds to notify_race() in GB_server.c.
 func (r *SessionRegistry) NotifyRace(playerNum int, text string) {
+	r.NotifyRaceExcept(playerNum, 0, text)
+}
+
+// NotifyRaceExcept broadcasts to all race sessions except governors whose
+// copies of this notice were committed to their inboxes.
+func (r *SessionRegistry) NotifyRaceExcept(playerNum int, excluded uint64, text string) {
 	r.mu.RLock()
 	sessions := append([]*Session(nil), r.sessions[playerNum]...)
 	r.mu.RUnlock()
 	for _, s := range sessions {
-		_ = s.Send(text)
+		if excluded == 0 || excluded&(uint64(1)<<uint(s.Governor)) == 0 {
+			_ = s.Send(text)
+		}
 	}
 }
 
