@@ -33,6 +33,13 @@ func (f *fakeRegistry) record(s string) {
 	f.delivered = append(f.delivered, s)
 }
 func (f *fakeRegistry) NotifyRace(p int, text string) { f.record(fmt.Sprintf("race:%d:%s", p, text)) }
+func (f *fakeRegistry) NotifyRaceExcept(p int, excluded uint64, text string) {
+	for _, si := range f.online {
+		if si.PlayerNum == p && excluded&(uint64(1)<<uint(si.Governor)) == 0 {
+			f.Notify(si.PlayerNum, si.Governor, text)
+		}
+	}
+}
 func (f *fakeRegistry) Notify(p, g int, text string) bool {
 	f.record(fmt.Sprintf("gov:%d/%d:%s", p, g, text))
 	return true

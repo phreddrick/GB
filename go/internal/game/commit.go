@@ -62,6 +62,7 @@ type pendingNotice struct {
 	player   int
 	governor int
 	text     string
+	excluded uint64 // governors with a durable copy of a race notice
 }
 
 // turnEffects holds everything a running turn produced that must not be
@@ -192,7 +193,11 @@ func (s *State) releaseTurnEffects() (err error) {
 		case noticeGovernor:
 			s.registry.Notify(n.player, n.governor, n.text)
 		case noticeRace:
-			s.registry.NotifyRace(n.player, n.text)
+			if n.excluded != 0 {
+				s.registry.NotifyRaceExcept(n.player, n.excluded, n.text)
+			} else {
+				s.registry.NotifyRace(n.player, n.text)
+			}
 		case noticeShout:
 			s.registry.Shout(n.text)
 		}

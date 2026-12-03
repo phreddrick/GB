@@ -92,6 +92,10 @@ func (s *State) doTurn(update bool) error {
 	if update {
 		// Reset per-turn accumulators.
 		s.power = [model.MaxPlayers]model.Power{}
+		// Recount exclusive control from the current update's census.
+		for i := range s.blocks {
+			s.blocks[i].SystemsOwned = 0
+		}
 		// Reset per-turn stinfo scratch data.
 		s.stinfo = [model.NumStars][model.MaxPlanets]StarPlanetInfo{}
 	}
@@ -668,7 +672,7 @@ func (s *State) fixStability(star *model.Star) {
 			msg := fmt.Sprintf("Notice\n\n  Scientists report that star %s\nis no longer undergoing nova.\n", star.Name)
 			for i := range s.races {
 				if s.races[i] != nil {
-					s.notifyRace(s.races[i].PlayerNum, msg)
+					s.notifyRaceWithInbox(s.races[i].PlayerNum, msg)
 				}
 			}
 		} else {
@@ -682,7 +686,7 @@ func (s *State) fixStability(star *model.Star) {
 			msg := fmt.Sprintf("***** BULLETIN! ******\n\n  Scientists report that star %s\nis undergoing nova.\n", star.Name)
 			for i := range s.races {
 				if s.races[i] != nil {
-					s.notifyRace(s.races[i].PlayerNum, msg)
+					s.notifyRaceWithInbox(s.races[i].PlayerNum, msg)
 				}
 			}
 		} else {
@@ -713,8 +717,9 @@ func (s *State) apAdd(sh, popn int, r *model.Race) int {
 	return s.roundRand(float64(aps) / 20.0)
 }
 
-// governed returns true if the race has an active government ship docked on
-// a planet or star.  Corresponds to governed() in doturn.c.
+// governed implements the planet and Habitat cases in doturn.c. The
+// actor requires the actual planet orbit and a live Habitat, so stale
+// destination fields and destroyed hosts cannot confer government.
 func (s *State) governed(r *model.Race) bool {
 	if r == nil || r.GovShip == 0 {
 		return false
@@ -723,13 +728,13 @@ func (s *State) governed(r *model.Race) bool {
 	if gov == nil || !gov.Alive || !gov.Docked {
 		return false
 	}
-	if gov.WhatDest == model.LevelPlan || gov.WhatDest == model.LevelStar {
+	if gov.WhatOrbits == model.LevelPlan && gov.WhatDest == model.LevelPlan {
 		return true
 	}
 	// Gov ship docked on a Habitat that is itself on a planet or star.
 	if gov.WhatOrbits == model.LevelShip {
 		hab := s.ships[gov.DestShipNo]
-		if hab != nil && hab.Type == model.StypeHabitat &&
+		if hab != nil && hab.Alive && hab.Type == model.StypeHabitat &&
 			(hab.WhatOrbits == model.LevelPlan || hab.WhatOrbits == model.LevelStar) {
 			return true
 		}
@@ -760,7 +765,7 @@ func (s *State) makeDiscoveries(r *model.Race) {
 	for _, d := range discoveries {
 		if !r.HasDiscovery(d.idx) && r.Tech >= d.techReq {
 			r.Discoveries[d.idx] = 1
-			s.notifyRace(r.PlayerNum,
+			s.notifyRaceWithInbox(r.PlayerNum,
 				fmt.Sprintf("You have discovered %s technology.\n", d.name))
 		}
 	}
@@ -806,22 +811,22 @@ func (s *State) handleVictory(planetCount, victoryPercent, victoryUpdates int) {
 		if r == nil {
 			continue
 		}
-		s.notifyRace(r.PlayerNum, "*** Attention ***\n")
-		s.notifyRace(r.PlayerNum, "This game of Galactic Bloodshed is now *over*\n")
+		s.notifyRaceWithInbox(r.PlayerNum, "*** Attention ***\n")
+		s.notifyRaceWithInbox(r.PlayerNum, "This game of Galactic Bloodshed is now *over*\n")
 		if gameOver == 1 {
-			s.notifyRace(r.PlayerNum, "The big winner is\n")
+			s.notifyRaceWithInbox(r.PlayerNum, "The big winner is\n")
 		} else {
-			s.notifyRace(r.PlayerNum, "The big winners are\n")
+			s.notifyRaceWithInbox(r.PlayerNum, "The big winners are\n")
 		}
 		for _, w := range wins {
 			if w.category == bigWinner {
-				s.notifyRace(r.PlayerNum, fmt.Sprintf("*** [%2d] %-30.30s ***\n", w.num, w.name))
+				s.notifyRaceWithInbox(r.PlayerNum, fmt.Sprintf("*** [%2d] %-30.30s ***\n", w.num, w.name))
 			}
 		}
-		s.notifyRace(r.PlayerNum, "Lesser winners:\n")
+		s.notifyRaceWithInbox(r.PlayerNum, "Lesser winners:\n")
 		for _, w := range wins {
 			if w.category == littleWinner {
-				s.notifyRace(r.PlayerNum, fmt.Sprintf("+++ [%2d] %-30.30s +++\n", w.num, w.name))
+				s.notifyRaceWithInbox(r.PlayerNum, fmt.Sprintf("+++ [%2d] %-30.30s +++\n", w.num, w.name))
 			}
 		}
 	}
