@@ -27,7 +27,9 @@ func (s *State) setMode(m Mode) {
 	prev := Mode(s.modeVal.Swap(int32(m)))
 	s.metrics.setMode(m)
 	if prev != m && s.logger != nil {
-		s.logger.Info("engine mode", slog.String("op", "mode"), slog.String("mode", m.String()), slog.String("previous", prev.String()))
+		reportSafely(func() {
+			s.logger.Info("engine mode", slog.String("op", "mode"), slog.String("mode", m.String()), slog.String("previous", prev.String()))
+		})
 	}
 }
 
@@ -84,30 +86,33 @@ func (s *State) Health(now time.Time) Health {
 	return h
 }
 
-// guard runs fn with panic isolation. A panic is logged with its stack,
-// reported to onPanic, and halts the engine; guard returns true when fn
-// panicked. The panic value never propagates: the actor goroutine survives
-// so that status, health and an orderly process exit remain possible, but
-// nothing mutating runs again until a restart. For turns, runTurn then
-// discards the in-memory world and reloads the last commit (commit.go); for
-// commands, memory may hold the partial effects of the panicking handler
-// (the command staging set of plan 8.4 is a later Phase 3a step).
+// reportSafely is for best-effort diagnostics and already-decided replies.
+// Callers must establish the operation outcome and mode before reporting it.
+func reportSafely(fn func()) {
+	defer func() { _ = recover() }()
+	fn()
+}
+
+// guard catches an unclassified operation panic and halts. The guarded
+// operation can provide narrower transaction recovery inside this boundary.
 func (s *State) guard(kind string, fn func(), onPanic func(r any)) (panicked bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			panicked = true
-			stack := string(debug.Stack())
-			s.halt(fmt.Sprintf("panic during %s: %v", kind, r), stack)
+			s.halt(fmt.Sprintf("panic during %s: %v", kind, r), string(debug.Stack()))
 			if onPanic != nil {
-				func() {
-					defer func() { _ = recover() }()
-					onPanic(r)
-				}()
+				reportSafely(func() { onPanic(r) })
 			}
 		}
 	}()
 	fn()
 	return false
+}
+
+// A failed authority sweep may leave session state untrusted. HALT, but
+// isolate it from the operation that already produced its result.
+func (s *State) revalidateAfterRequest(kind string) bool {
+	return s.guard(kind+" session revalidation", s.revokeSessions, nil)
 }
 
 // halt moves the engine to ModeHalted and records why. It is also used for
@@ -121,10 +126,14 @@ func (s *State) halt(reason, stack string) {
 	s.statusMu.Unlock()
 	s.turnStartNs.Store(0)
 	s.setMode(ModeHalted)
-	s.logger.Error("engine halted", slog.String("op", "halt"), slog.String("mode", ModeHalted.String()),
-		slog.String("reason", reason), slog.String("stack", stack))
+	reportSafely(func() {
+		s.logger.Error("engine halted", slog.String("op", "halt"), slog.String("mode", ModeHalted.String()),
+			slog.String("reason", reason), slog.String("stack", stack))
+	})
 	if s.registry != nil {
-		s.registry.Shout("\n*** SERVER HALTED after an internal error. Commands are suspended until an operator restarts the server. ***\n")
+		reportSafely(func() {
+			s.registry.Shout("\n*** SERVER HALTED after an internal error. Commands are suspended until an operator restarts the server. ***\n")
+		})
 	}
 }
 
@@ -158,18 +167,25 @@ func (s *State) runTurn(kind turnKind, trigger string) (err error) {
 	default:
 		return ErrNotServing
 	}
-	start := s.now()
+	var committed *db.CommitRecord
 	defer func() {
-		// Safety net for the orchestration itself (never expected): halt
-		// with the truth rather than crash the actor goroutine.
+		// The orchestration may fail after the durable result was established.
+		// Keep that confirmation independent of telemetry and delivery.
 		if r := recover(); r != nil {
 			s.store.SetWriteFence(false)
 			s.discardTurnEffects()
 			s.turnStartNs.Store(0)
+			if committed != nil {
+				reason := fmt.Sprintf("turn %s committed (commit_seq %d) before a finalization panic; no rollback or shutdown flush", kind, committed.CommitSeq)
+				s.halt(reason, string(debug.Stack()))
+				err = fmt.Errorf("%w: %s", ErrHalted, reason)
+				return
+			}
 			s.halt(fmt.Sprintf("panic in turn orchestration (%s): %v; the store holds its last visible commit, in-memory state is untrusted", kind, r), string(debug.Stack()))
 			err = ErrHalted
 		}
 	}()
+	start := s.now()
 	s.setMode(ModeTurnInProgress)
 	s.turnStartNs.Store(start.UnixNano())
 	s.Progress()
@@ -229,6 +245,8 @@ func (s *State) runTurn(kind turnKind, trigger string) (err error) {
 		s.failTurn(kind, res.reason, false)
 		return ErrHalted
 	}
+	committed = res.rec
+	s.publishCommittedTurn(string(kind), res)
 	finish("ok")
 
 	// Phase 3: best-effort delivery of the held notifications. The commit
@@ -236,8 +254,9 @@ func (s *State) runTurn(kind turnKind, trigger string) (err error) {
 	if derr := s.releaseTurnEffects(); derr != nil {
 		s.metrics.NoticePanics.Inc()
 		s.turnStartNs.Store(0)
-		s.halt(fmt.Sprintf("turn %s committed (commit_seq %d) but %v; the store and in-memory state are consistent and nothing was rolled back", kind, res.rec.CommitSeq, derr), "")
-		return ErrHalted
+		reason := fmt.Sprintf("turn %s committed (commit_seq %d) but %v; the store and in-memory state are consistent and nothing was rolled back", kind, res.rec.CommitSeq, derr)
+		s.halt(reason, "")
+		return fmt.Errorf("%w: turn %s committed (commit_seq %d); notification delivery failed", ErrHalted, kind, res.rec.CommitSeq)
 	}
 	s.logger.Info("turn complete", slog.String("op", "turn."+string(kind)), slog.String("trigger", trigger),
 		slog.Int("turn", s.sched.numUpdates), slog.Int("segment", s.sched.numSegments), slog.Int64("duration_ms", s.now().Sub(start).Milliseconds()),
@@ -279,12 +298,16 @@ func (s *State) Stopped() <-chan struct{} { return s.stopped }
 // orderlyShutdown runs on the actor goroutine when it observes stopCh.
 func (s *State) orderlyShutdown() error {
 	mode := s.Mode()
-	s.logger.Info("shutdown: actor draining", slog.String("op", "shutdown"), slog.String("mode", mode.String()))
+	reportSafely(func() {
+		s.logger.Info("shutdown: actor draining", slog.String("op", "shutdown"), slog.String("mode", mode.String()))
+	})
 	// Answer anything still queued so no caller hangs on a done channel.
 	s.drainQueues()
 	switch mode {
 	case ModeHalted:
-		s.logger.Warn("shutdown: engine halted; in-memory state is NOT flushed", slog.String("op", "shutdown"))
+		reportSafely(func() {
+			s.logger.Warn("shutdown: engine halted; in-memory state is NOT flushed", slog.String("op", "shutdown"))
+		})
 		s.setMode(ModeStopped)
 		return ErrHaltedNotFlushed
 	case ModeUninitialized, ModeStarting:
@@ -301,14 +324,16 @@ func (s *State) orderlyShutdown() error {
 		reason, _ := s.HaltDetails()
 		err = fmt.Errorf("%w: %s", ErrShutdownCommitUncertain, reason)
 	}
-	switch {
-	case err == nil:
-		s.logger.Info("shutdown: committed", slog.String("op", "shutdown"), slog.Uint64("commit_seq", rec.CommitSeq))
-	case errors.Is(err, ErrShutdownCommitFailed):
-		s.logger.Error("shutdown: commit failed; the store holds the previous commit", slog.String("op", "shutdown"), slog.String("err", err.Error()))
-	default:
-		s.logger.Error("shutdown: commit outcome uncertain; check commit_seq at the next start", slog.String("op", "shutdown"), slog.String("err", err.Error()))
-	}
+	reportSafely(func() {
+		switch {
+		case err == nil:
+			s.logger.Info("shutdown: committed", slog.String("op", "shutdown"), slog.Uint64("commit_seq", rec.CommitSeq))
+		case errors.Is(err, ErrShutdownCommitFailed):
+			s.logger.Error("shutdown: commit failed; the store holds the previous commit", slog.String("op", "shutdown"), slog.String("err", err.Error()))
+		default:
+			s.logger.Error("shutdown: commit outcome uncertain; check commit_seq at the next start", slog.String("op", "shutdown"), slog.String("err", err.Error()))
+		}
+	})
 	s.setMode(ModeStopped)
 	return err
 }
@@ -324,7 +349,7 @@ func (s *State) drainQueues() {
 				// that lost the cancellation race wait on it alone.
 				defer close(cmd.done)
 				if cmd.state.CompareAndSwap(reqQueued, reqStarted) {
-					_ = cmd.sess.Send(refusalMessage(ModeQuiesced))
+					reportSafely(func() { _ = cmd.sess.Send(refusalMessage(ModeQuiesced)) })
 				}
 			}()
 		case req := <-s.adminCh:
@@ -355,6 +380,10 @@ func (s *State) flushForShutdown() (*db.CommitRecord, error) {
 	res := s.persistTurn(commitShutdown)
 	switch res.outcome {
 	case persistCommitted:
+		// A publication panic cannot undo the shutdown flush. Record the
+		// panic and sequence, then finish stopping with the durable result.
+		kind := fmt.Sprintf("shutdown publication after shutdown committed (commit_seq %d)", res.rec.CommitSeq)
+		s.guard(kind, func() { s.publishCommittedTurn(commitShutdown, res) }, nil)
 		return res.rec, nil
 	case persistNothingWritten:
 		return nil, fmt.Errorf("%w: %s", ErrShutdownCommitFailed, res.reason)

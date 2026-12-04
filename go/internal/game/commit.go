@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"runtime/debug"
 	"sync"
+	"time"
 
 	"github.com/phreddrick/GB/go/internal/db"
 )
@@ -277,12 +278,13 @@ type persistResult struct {
 	outcome persistOutcome
 	rec     *db.CommitRecord // the new record when committed (or visible after an uncertain error)
 	reason  string           // human-readable, used as the halt reason on failure
+	started time.Time        // when a confirmed commit began
+	retired []uint32         // ship numbers retired by a confirmed commit
 }
 
-// persistTurn writes the in-memory world, the actor's schedule, the
-// buffered effects and the staged allocations in one transaction and
-// classifies the outcome. A panic inside the store is recovered here. On
-// persistCommitted the status snapshot and gauges are refreshed.
+// persistTurn writes the in-memory world, schedule, effects and allocations
+// in one transaction. It returns the classified outcome before publishing
+// committed state to the actor's records, status and gauges.
 func (s *State) persistTurn(kind string) persistResult {
 	prev, err := s.store.GetCommitRecord()
 	if err != nil {
@@ -340,18 +342,10 @@ func (s *State) persistTurn(kind string) persistResult {
 			s.testHooks.afterCommit(kind)
 		}
 	}()
-	d := s.now().Sub(now)
-	s.metrics.CommitDuration.Observe(d.Seconds(), kind)
 	if cerr == nil && panicVal == nil && rec != nil {
-		for _, number := range c.RetiredShips {
-			delete(s.ships, number)
-		}
-		s.metrics.Commits.Inc(kind, "ok")
-		s.setCommitSeq(rec.CommitSeq)
-		s.publishSchedule()
-		s.publishWorld(s.status.universe)
-		return persistResult{outcome: persistCommitted, rec: rec}
+		return persistResult{outcome: persistCommitted, rec: rec, started: now, retired: c.RetiredShips}
 	}
+	s.metrics.CommitDuration.Observe(s.now().Sub(now).Seconds(), kind)
 	failure := "error: " + fmt.Sprint(cerr)
 	label := "error"
 	if panicVal != nil {
@@ -387,6 +381,19 @@ func (s *State) persistTurn(kind string) persistResult {
 	default:
 		return uncertain("the commit record changed unexpectedly (commit_seq %d -> %d, kind %q, turn %d/%d)", prevSeq, back.CommitSeq, back.Kind, back.Turn, back.Segment)
 	}
+}
+
+// publishCommittedTurn installs state derived from a confirmed commit.
+// Callers retain that proof before entering fallible publication.
+func (s *State) publishCommittedTurn(kind string, committed persistResult) {
+	s.metrics.CommitDuration.Observe(s.now().Sub(committed.started).Seconds(), kind)
+	for _, number := range committed.retired {
+		delete(s.ships, number)
+	}
+	s.metrics.Commits.Inc(kind, "ok")
+	s.setCommitSeq(committed.rec.CommitSeq)
+	s.publishSchedule()
+	s.publishWorld(s.status.universe)
 }
 
 // sameCommitRecord compares the complete identity of two records.

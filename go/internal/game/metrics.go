@@ -39,7 +39,7 @@ type Metrics struct {
 func NewMetrics(r *metrics.Registry) *Metrics {
 	return &Metrics{
 		Commands:           metrics.NewCounter(r, "gb_commands_total", "Player commands by canonical type and result.", "type", "result"),
-		CommandPanics:      metrics.NewCounter(r, "gb_command_panics_total", "Panics recovered in command handlers (each halts the engine)."),
+		CommandPanics:      metrics.NewCounter(r, "gb_command_panics_total", "Panics recovered at the command admission or handler boundary."),
 		TurnPanics:         metrics.NewCounter(r, "gb_turn_panics_total", "Panics recovered in turn processing (each halts the engine)."),
 		TurnDuration:       metrics.NewHistogram(r, "gb_turn_duration_seconds", "Turn duration by kind.", metrics.DefaultDurationBuckets, "kind"),
 		TurnsTotal:         metrics.NewCounter(r, "gb_turns_total", "Turns by kind and result.", "kind", "result"),
