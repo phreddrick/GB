@@ -78,7 +78,7 @@ func (s *State) factoryBuildStage(p, g int, args []string) (*commandWorkspace, d
 	if e != nil || pending {
 		return w, in, pending, e
 	}
-	ticket, e := s.store.PlanetFactoryCandidate()
+	ticket, e := s.store.PlanetFactoryCandidateWithPins(s.liveShipNumberPinned)
 	var ce *db.CommandError
 	if errors.As(e, &ce) && ce.Code == db.CommandStale {
 		return w, in, true, nil
@@ -87,12 +87,12 @@ func (s *State) factoryBuildStage(p, g int, args []string) (*commandWorkspace, d
 		return nil, in, false, e
 	}
 	// An unsaved actor-only ship must never be overwritten by append allocation.
-	if s.ships[ticket.Number] != nil {
+	if s.shipBuildIDPinned(ticket) {
 		return w, in, true, nil
 	}
 	var x, y int
 	_, _ = fmt.Sscanf(args[1], "%d,%d", &x, &y)
-	in = db.PlanetFactoryBuild{Allocation: ticket, Input: commandrules.PlanetFactoryInput{Player: p, Governor: g, X: x, Y: y, Number: ticket.Number, Scope: dir, Race: r, Star: w.stars[dir.StarNum].before, Planet: w.planets[[2]uint8{dir.StarNum, dir.PlanetNum}].before, Ships: ships, SizeCrew: s.cfg.SizeCrew, SizeResource: s.cfg.SizeResource, MassSize: s.cfg.MassSize}}
+	in = db.PlanetFactoryBuild{Allocation: ticket, Pinned: s.liveShipNumberPinned, Input: commandrules.PlanetFactoryInput{Player: p, Governor: g, X: x, Y: y, Number: ticket.Number, Scope: dir, Race: r, Star: w.stars[dir.StarNum].before, Planet: w.planets[[2]uint8{dir.StarNum, dir.PlanetNum}].before, Ships: ships, SizeCrew: s.cfg.SizeCrew, SizeResource: s.cfg.SizeResource, MassSize: s.cfg.MassSize}}
 	in.Proposed, e = commandrules.PlanPlanetFactory(in.Input)
 	if e != nil {
 		return w, in, false, e

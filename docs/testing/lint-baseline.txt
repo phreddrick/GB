@@ -911,7 +911,6 @@ go/internal/game/turn.go	gosec	G115: integer overflow conversion uint64 -> int64
 go/internal/game/turn.go	gosec	G115: integer overflow conversion uint64 -> uint16	func (*State).computePowerBlocks	pb.VPs[i] = uint16(bl.VPs)
 go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doVN	planet.Info[victim-1].Resource -= uint16(prod)
 go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).planetDoVN	sec.Resource = uint16(newRes)
-go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).spawnVN	child.BuildCost = uint16(s.shipcostForType(buildType, nil))
 go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).orderBerserker	ship.DestPNum = uint8(s.intRand(0, int(targetStar.NumPlanets)-1))
 go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).orderBerserker	ship.Special.Mind.Target = uint8(target)
 go/internal/game/vn.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).orderVN	ship.DestPNum = uint8(s.intRand(0, int(star.NumPlanets)-1))

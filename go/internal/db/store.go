@@ -1,6 +1,8 @@
 package db
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -117,12 +119,33 @@ func (s *Store) NumShips() (int, error) {
 // AllShips returns all ships as a map keyed by ship number.
 // Called at turn start to load everything into memory.
 func (s *Store) AllShips() (map[uint32]*model.Ship, error) {
+	return s.loadShips(nil, nil)
+}
+
+// TurnShips reads ship rows and fingerprints from one consistent bbolt view.
+func (s *Store) TurnShips() (map[uint32]*model.Ship, map[uint32][sha256.Size]byte, int, error) {
+	preimages := make(map[uint32][sha256.Size]byte)
+	var revision int
+	ships, err := s.loadShips(preimages, &revision)
+	return ships, preimages, revision, err
+}
+
+func (s *Store) loadShips(preimages map[uint32][sha256.Size]byte, revision *int) (map[uint32]*model.Ship, error) {
 	ships := make(map[uint32]*model.Ship)
 	err := s.db.View(func(tx *bolt.Tx) error {
+		if revision != nil {
+			*revision = tx.ID()
+		}
 		return tx.Bucket(BucketShips).ForEach(func(k, v []byte) error {
 			var ship model.Ship
 			if err := json.Unmarshal(v, &ship); err != nil {
 				return err
+			}
+			if preimages != nil {
+				if ship.Number == 0 || !bytes.Equal(k, ShipKey(ship.Number)) {
+					return fmt.Errorf("ship key disagrees with record number %d", ship.Number)
+				}
+				preimages[ship.Number] = sha256.Sum256(v)
 			}
 			ships[ship.Number] = &ship
 			return nil
@@ -157,29 +180,27 @@ func (s *Store) AllocShipNum() (uint32, error) {
 	if err := s.writeAllowed("AllocShipNum"); err != nil {
 		return 0, err
 	}
-	var num uint32
+	var ticket FactoryAllocation
 	err := s.db.Update(func(tx *bolt.Tx) error {
-		fb := tx.Bucket(BucketShipFree)
-		n, err := popFreeNum(fb)
+		if err := s.writeAllowed("AllocShipNum"); err != nil {
+			return err
+		}
+		pool, err := readShipAllocator(tx, false)
 		if err != nil {
 			return err
 		}
-		if n > 0 {
-			num = n
-			return nil
+		// The legacy build writes its ship later. Leave CR-16 free slots
+		// for callers that consume the slot with the new row atomically.
+		ticket, err = pool.next(nil, false)
+		if err != nil {
+			return err
 		}
-		// No free slots: find max existing + 1
-		cur := tx.Bucket(BucketShips).Cursor()
-		k, _ := cur.Last()
-		if k == nil {
-			num = 1
-		} else {
-			num = uint32(k[0])<<24 | uint32(k[1])<<16 | uint32(k[2])<<8 | uint32(k[3])
-			num++
+		if ticket.FreeKey != 0 {
+			return tx.Bucket(BucketShipFree).Delete(enrollmentFreeKey(ticket.FreeKey))
 		}
 		return nil
 	})
-	return num, err
+	return ticket.Number, err
 }
 
 // --- Planets ---

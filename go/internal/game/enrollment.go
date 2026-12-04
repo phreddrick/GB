@@ -237,21 +237,14 @@ func (s *State) enrollTrusted(req EnrollmentRequest) (result EnrollmentResult, e
 	if e != nil || !preparedEnrollmentCredentials(credentials) {
 		return result, enrollmentFailure("CREDENTIAL_PREPARATION_FAILED", outcome)
 	}
-	ticket, e := s.store.EnrollmentShipCandidate()
+	ticket, e := s.store.EnrollmentShipCandidateWithPins(s.liveShipNumberPinned)
 	if e != nil {
 		return result, s.enrollmentPreparationFailure(e)
 	}
 	// Stored availability is insufficient if the actor still knows this ID or
 	// a session directory would be retargeted by reuse. Do not repair/clear either.
-	if _, exists := s.ships[ticket.Number]; exists {
+	if s.liveShipNumberPinned(ticket.Number) {
 		return result, enrollmentFailure("SHIP_ALLOCATION_CONFLICT", outcome)
-	}
-	for _, governors := range s.dirs {
-		for _, dir := range governors {
-			if dir.ShipNo == ticket.Number {
-				return result, enrollmentFailure("SHIP_ALLOCATION_CONFLICT", outcome)
-			}
-		}
 	}
 	ships, e := s.store.AllShips()
 	if e != nil {
@@ -280,7 +273,7 @@ func (s *State) enrollTrusted(req EnrollmentRequest) (result EnrollmentResult, e
 	for n := oldPlanet.Ships; n != 0; n = ships[n].NextShip {
 		chain = append(chain, ships[n])
 	} // ProposePlacement validated the complete chain.
-	input := db.Enrollment{RequestID: req.RequestID, CallerID: auth.CallerID, RequestHash: fingerprint, CreatedAt: s.now().UTC(), Race: proposal.Race, Planet: proposal.Planet, Star: proposal.Star, Ship: proposal.Ship, ExpectedPlanet: oldPlanet, ExpectedStar: s.stars[proposal.Star.Number], ExpectedChain: chain, Ticket: ticket, CapitalX: proposal.CapitalX, CapitalY: proposal.CapitalY}
+	input := db.Enrollment{RequestID: req.RequestID, CallerID: auth.CallerID, RequestHash: fingerprint, CreatedAt: s.now().UTC(), Race: proposal.Race, Planet: proposal.Planet, Star: proposal.Star, Ship: proposal.Ship, ExpectedPlanet: oldPlanet, ExpectedStar: s.stars[proposal.Star.Number], ExpectedChain: chain, Ticket: ticket, Pinned: s.liveShipNumberPinned, CapitalX: proposal.CapitalX, CapitalY: proposal.CapitalY}
 	beforeDigest, digestError := s.store.WorldDigest()
 	if digestError != nil {
 		return result, s.enrollmentReadFailure(digestError)

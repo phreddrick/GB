@@ -1152,12 +1152,11 @@ func (s *State) buildToxWC(planet *model.Planet, star *model.Star,
 	if planet.Info[idx].Resource < uint16(cost) {
 		return
 	}
-	planet.Info[idx].Resource -= uint16(cost)
-
 	shipNum, err := s.allocShipNum()
 	if err != nil {
-		return
+		panic(err) // the world transaction must not commit an invalid reservation
 	}
+	planet.Info[idx].Resource -= uint16(cost)
 
 	ship := &model.Ship{
 		Number:      shipNum,

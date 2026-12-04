@@ -22,21 +22,26 @@ type FactoryAllocation struct {
 	Number     uint32
 	FreeKey    uint64
 	FreeDigest string
+	Reclaimed  bool
 }
 
 func (s *Store) PlanetFactoryCandidate() (FactoryAllocation, error) {
-	tickets, e := s.constructionShipCandidates(1)
+	return s.PlanetFactoryCandidateWithPins(nil)
+}
+
+func (s *Store) PlanetFactoryCandidateWithPins(pinned ShipPins) (FactoryAllocation, error) {
+	tickets, e := s.constructionShipCandidates(1, pinned)
 	if e != nil {
 		return FactoryAllocation{}, e
 	}
 	return tickets[0], nil
 }
 
-func (s *Store) constructionShipCandidates(count int) ([]FactoryAllocation, error) {
+func (s *Store) constructionShipCandidates(count int, pinned ShipPins) ([]FactoryAllocation, error) {
 	var tickets []FactoryAllocation
 	e := s.db.View(func(tx *bolt.Tx) error {
 		var err error
-		tickets, err = constructionShipCandidatesTx(tx, count)
+		tickets, err = constructionShipCandidatesTx(tx, count, pinned)
 		return err
 	})
 	if e != nil {
@@ -55,11 +60,13 @@ type PlanetFactoryBuild struct {
 	Input      commandrules.PlanetFactoryInput
 	Proposed   commandrules.PlanetFactoryChange
 	Allocation FactoryAllocation
+	Pinned     ShipPins `json:"-"`
 }
 type preparedFactoryBuild struct {
 	checks, writes []commandRecord
 	surface        *surfaceLocationCheck
 	marketListing  *marketListing
+	pinned         ShipPins
 }
 
 func (out *preparedFactoryBuild) add(bucket, key []byte, before, after any, write bool) error {
@@ -86,7 +93,7 @@ func (out *preparedFactoryBuild) add(bucket, key []byte, before, after any, writ
 }
 
 func prepareFactoryBuild(in PlanetFactoryBuild) (preparedFactoryBuild, error) {
-	var out preparedFactoryBuild
+	out := preparedFactoryBuild{pinned: in.Pinned}
 	want, e := commandrules.PlanPlanetFactory(in.Input)
 	if e != nil || in.Input.Number != in.Allocation.Number || !reflect.DeepEqual(want, in.Proposed) {
 		return out, commandError(CommandInvalid)
@@ -207,7 +214,7 @@ func (s *Store) commitShipRecords(method, operation string, allocations []Factor
 			}
 		}
 		if len(allocations) != 0 {
-			tickets, e := constructionShipCandidatesTx(tx, len(allocations))
+			tickets, e := constructionShipCandidatesTx(tx, len(allocations), prepared.pinned)
 			if e != nil {
 				return e
 			}

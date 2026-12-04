@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -166,7 +167,12 @@ func TestCR17PeerUndockRecovery(t *testing.T) {
 				checkRecoveryBoundary(t, f, map[uint32]uint32{77: 78, 78: 77, 79: 0}, 78)
 			}
 			checkPeerRelease(t, f, 1, 77, 78, 77)
-			checkRecoveryBoundary(t, f, map[uint32]uint32{77: 0, 78: 77, 79: 0}, 78)
+			checkRecoveryBoundary(t, f, map[uint32]uint32{77: 0, 79: 0}, 0)
+			wreck, err := f.store.GetShip(78)
+			free, freeErr := f.store.FreeShipNums()
+			if err != nil || freeErr != nil || wreck != nil || !slices.Contains(free, 78) {
+				t.Fatalf("last live claim was released, but wreck #78 was not recycled: %+v %v %v %v", wreck, free, err, freeErr)
+			}
 		})
 	}
 }

@@ -861,7 +861,7 @@ type allocScenario struct {
 	name     string
 	existing []uint32 // objects persisted before the turn
 	freed    []uint32 // objects deleted before the turn, in deletion order (free list is LIFO)
-	count    int      // allocations in the turn, none inserted
+	count    int      // allocations in the turn before any insertion
 	want     []uint32 // expected numbers in order
 }
 
@@ -948,6 +948,14 @@ func TestStagedAllocationUniqueWithoutInsertion(t *testing.T) {
 						if outcome == "panic" {
 							panic("injected failure after allocations")
 						}
+						// Ship IDs are only consumed with their replacement rows.
+						// Insert after all reservations to keep the uniqueness test.
+						if space == "ship" {
+							for _, n := range got {
+								s.ships[n] = &model.Ship{Number: n, Owner: 1, Race: 1,
+									Type: model.StypeShuttle, Alive: true}
+							}
+						}
 					}}
 					err := s.TriggerUpdate(ctxT(t, 60*time.Second))
 					if fmt.Sprint(got) != fmt.Sprint(sc.want) || !uniqueAll(got) {
@@ -977,14 +985,16 @@ func TestStagedAllocationUniqueWithoutInsertion(t *testing.T) {
 					if fl := freeList(t, store, space); len(fl) != len(freeBefore)-popped {
 						t.Fatalf("free list after commit %v (before %v, popped %d)", fl, freeBefore, popped)
 					}
-					// After a restart the store allocator continues above
-					// every number the store knows; numbers issued but never
-					// inserted were not persisted, so they may be reissued,
-					// but never a duplicate of a persisted object.
+					// After restart, ship allocations cannot duplicate any
+					// committed replacement row. Commodity reservations here
+					// still intentionally have no object insertion.
 					s2, store2 := reopen(t, s, store, cfg.DBPath)
 					n, err := storeAlloc(store2, space)
 					if err != nil {
 						t.Fatal(err)
+					}
+					if space == "ship" && contains(got, n) {
+						t.Fatalf("restart allocated an existing replacement row: %d", n)
 					}
 					for _, e := range sc.existing {
 						if n == e && !contains(sc.freed, e) {

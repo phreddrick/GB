@@ -256,8 +256,8 @@ func TestCR10MinePrepass(t *testing.T) {
 			reports, err := store.ReadAndClearTelegrams(2, 0)
 			requirePhaseSave(t, err)
 			spotted := strings.Contains(strings.Join(reports, "\n"), "detonated at /Sun/Target\n")
-			t.Logf("mine alive=%t stability=%d previous inhabitant notified=%t combat=%q", savedMine.Alive, star.Stability, spotted, msgs)
-			if savedMine.Alive || mineAt < 0 || firstAt <= mineAt || secondAt <= firstAt {
+			t.Logf("mine reclaimed=%t stability=%d previous inhabitant notified=%t combat=%q", savedMine == nil, star.Stability, spotted, msgs)
+			if savedMine != nil || mineAt < 0 || firstAt <= mineAt || secondAt <= firstAt {
 				t.Fatal("mine must detonate before reporting earlier ground assaults in star order")
 			}
 			if !spotted {
@@ -423,6 +423,12 @@ func TestCR10OAPRevolt(t *testing.T) {
 	}
 }
 
+// Retain the referenced row long enough to inspect its historical fields
+// after the turn. These dead holders do not draw randomness or move.
+func phaseWreckWitness(number uint32, target uint16) *model.Ship {
+	return &model.Ship{Number: number, Target: target}
+}
+
 func TestCR10AtmosphericDeviceLifecycle(t *testing.T) {
 	for _, device := range []struct {
 		name string
@@ -447,7 +453,11 @@ func TestCR10AtmosphericDeviceLifecycle(t *testing.T) {
 					if mode == "expiring" {
 						emitter.Special.Timer.Count++
 					}
-					path := seedTurnPhases(t, []turnPhaseFixture{f}, []*model.Ship{emitter}, 0)
+					ships := []*model.Ship{emitter}
+					if mode == "expiring" || mode == "update-pair" {
+						ships = append(ships, phaseWreckWitness(2, 1), phaseWreckWitness(3, 2))
+					}
+					path := seedTurnPhases(t, []turnPhaseFixture{f}, ships, 0)
 					store := runTurnPhases(t, path, mode, 27)
 					ship, err := store.GetShip(1)
 					requirePhaseSave(t, err)
@@ -500,7 +510,7 @@ func TestCR10StarAPSamplesShipBeforeSpecial(t *testing.T) {
 			dust.Type, dust.NextShip, dust.Popn, dust.MaxCrew = model.OtypeCanist, gov.Number, 500, 1000
 			dust.Special.Timer = &model.TimerSpecial{Count: tc.timer}
 
-			path := seedTurnPhases(t, []turnPhaseFixture{f}, []*model.Ship{dust, gov}, 0)
+			path := seedTurnPhases(t, []turnPhaseFixture{f}, []*model.Ship{dust, gov, phaseWreckWitness(3, 1)}, 0)
 			store := runTurnPhases(t, path, "update", 5)
 			star, err := store.GetStar(0)
 			requirePhaseSave(t, err)

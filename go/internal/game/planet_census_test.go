@@ -535,7 +535,7 @@ func TestCR12SporeColonyCountsOnItsFirstUpdate(t *testing.T) {
 	requirePhaseSave(t, err)
 	reports, err := store.ReadAndClearTelegrams(1, 0)
 	requirePhaseSave(t, err)
-	if spentPod == nil || spentPod.Alive || planet.Sectors[0].Owner != 1 ||
+	if spentPod != nil || planet.Sectors[0].Owner != 1 ||
 		planet.Sectors[0].Popn == 0 || planet.Info[0].NumSectsOwned != 1 ||
 		!strings.Contains(strings.Join(reports, "\n"), "meta-colony established on Target.") {
 		t.Fatalf("the spore pod must leave a durable colony and report on the first update: pod=%+v sector=%+v reports=%q",

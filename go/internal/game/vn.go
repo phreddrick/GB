@@ -296,18 +296,18 @@ func (s *State) planetDoVN(ship *model.Ship, planet *model.Planet) {
 
 	numNew := int(ship.Resource) / buildCost
 	for j := 0; j < numNew; j++ {
-		s.useResource(ship, buildCost)
-		s.spawnVN(ship, planet, buildType)
+		s.spawnVN(ship, planet, buildType, buildCost)
 	}
 }
 
 // spawnVN creates one new VN or Berserker ship on the given planet.
 // Mirrors the ship construction block inside planet_doVN() in VN.c.
-func (s *State) spawnVN(parent *model.Ship, planet *model.Planet, buildType model.ShipType) {
+func (s *State) spawnVN(parent *model.Ship, planet *model.Planet, buildType model.ShipType, cost int) {
 	shipNum, err := s.allocShipNum()
 	if err != nil {
-		return
+		panic(err) // the world transaction must not commit an invalid reservation
 	}
+	s.useResource(parent, cost)
 
 	sd := model.Shipdata[buildType]
 
@@ -390,7 +390,8 @@ func (s *State) spawnVN(parent *model.Ship, planet *model.Planet, buildType mode
 
 	child.BaseMass = s.getMass(child)
 	child.Mass = child.BaseMass
-	child.BuildCost = uint16(s.shipcostForType(buildType, nil))
+	// Replicas are zero-initialized in VN.c. The parent pays the ability
+	// table cost above, without a player design or a build-cost field.
 
 	s.ships[shipNum] = child
 	s.insertShipPlan(planet, child)
