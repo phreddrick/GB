@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -488,8 +489,33 @@ func (s *State) HandleCommand(ctx context.Context, playerNum, governor int, text
 // handlePlayerCommand runs one player command on the actor goroutine with
 // mode checks, panic isolation and metrics.
 func (s *State) handlePlayerCommand(cmd *command) {
-	defer s.revokeSessions()
 	defer close(cmd.done)
+	defer s.revalidateAfterRequest("command")
+	verb := "unknown"
+	dispatchStarted := false
+	defer func() {
+		if recover() == nil {
+			return
+		}
+		s.metrics.CommandPanics.Inc()
+		s.metrics.Commands.Inc(verb, "panic")
+		stack := string(debug.Stack())
+		if dispatchStarted {
+			// A legacy handler can have written several records or sent an
+			// effect already. Reaching this guard proves neither outcome.
+			s.halt("panic during command execution; outcome unknown; no shutdown flush", stack)
+			reportSafely(func() {
+				_ = cmd.sess.Send("\n*** Internal error while processing your command. The server has halted for safety; an operator must restart it. ***\n")
+			})
+			return
+		}
+		// This prefix only claims the request, checks context/authority and
+		// handles refusals. It cannot edit the world, spend AP or write data.
+		reportSafely(func() {
+			s.logger.Error("command admission panicked", slog.String("op", "command.admission"), slog.String("stack", stack))
+		})
+		reportSafely(func() { _ = cmd.sess.Send("\n*** Internal error during admission. Your command was not run. ***\n") })
+	}()
 	if !cmd.state.CompareAndSwap(reqQueued, reqStarted) {
 		// Canceled by the waiting session before it started (GB1-01): the
 		// player was told it did not run, so it must not run now.
@@ -524,7 +550,7 @@ func (s *State) handlePlayerCommand(cmd *command) {
 			return
 		}
 	}
-	verb := canonicalVerb(cmd.text)
+	verb = canonicalVerb(cmd.text)
 	mode := s.Mode()
 	if s.draining.Load() && mode != ModeHalted {
 		mode = ModeQuiesced
@@ -535,23 +561,21 @@ func (s *State) handlePlayerCommand(cmd *command) {
 		return
 	}
 	start := s.now()
-	panicked := s.guard("command", func() { s.dispatchCommand(cmd) }, func(r any) {
-		_ = cmd.sess.Send("\n*** Internal error while processing your command. The server has halted for safety; an operator must restart it. ***\n")
-		s.metrics.CommandPanics.Inc()
-	})
+	dispatchStarted = true
+	s.dispatchCommand(cmd)
 	result := "ok"
-	if panicked {
-		result = "panic"
-	} else if s.Mode() == ModeHalted {
+	if s.Mode() == ModeHalted {
 		result = "halted"
 	} else if verb == "unknown" {
 		result = "unknown"
 	}
+	reportSafely(func() {
+		if d := s.now().Sub(start); d > time.Second {
+			s.logger.Warn("slow command", slog.String("op", "command"), slog.String("type", verb),
+				slog.Int("player", cmd.playerNum), slog.Int("governor", cmd.governor), slog.Int64("duration_ms", d.Milliseconds()))
+		}
+	})
 	s.metrics.Commands.Inc(verb, result)
-	if d := s.now().Sub(start); d > time.Second {
-		s.logger.Warn("slow command", slog.String("op", "command"), slog.String("type", verb),
-			slog.Int("player", cmd.playerNum), slog.Int("governor", cmd.governor), slog.Int64("duration_ms", d.Milliseconds()))
-	}
 }
 
 func refusalMessage(mode Mode) string {

@@ -55,8 +55,12 @@ func (s *State) handleAdmin(req *adminRequest) {
 	}
 	var val any
 	var err error
-	panicked := s.guard(string(req.op), func() { val, err = req.fn(); s.revokeSessions() }, nil)
+	panicked := s.guard(string(req.op), func() { val, err = req.fn() }, nil)
 	if panicked {
+		val, err = nil, ErrHalted
+	} else if s.revalidateAfterRequest("admin") && (req.op == opAuthenticate || req.op == opWelcome) {
+		// A failed sweep must not authorize a login, welcome or session
+		// validation. Other operations already own their definitive result.
 		val, err = nil, ErrHalted
 	}
 	// Buffered channel with exactly one send: never blocks, even if the
@@ -137,12 +141,14 @@ func adminResultLabel(err error) string {
 
 func (s *State) adminDone(op adminOp, start time.Time, err error) {
 	s.metrics.AdminOps.Inc(string(op), adminResultLabel(err))
-	attrs := []any{slog.String("op", "admin."+string(op)), slog.Int64("duration_ms", s.now().Sub(start).Milliseconds()), slog.String("mode", s.Mode().String())}
-	if err != nil {
-		s.logger.Warn("admin operation failed", append(attrs, slog.String("err", err.Error()))...)
-		return
-	}
-	s.logger.Info("admin operation", attrs...)
+	reportSafely(func() {
+		attrs := []any{slog.String("op", "admin."+string(op)), slog.Int64("duration_ms", s.now().Sub(start).Milliseconds()), slog.String("mode", s.Mode().String())}
+		if err != nil {
+			s.logger.Warn("admin operation failed", append(attrs, slog.String("err", err.Error()))...)
+			return
+		}
+		s.logger.Info("admin operation", attrs...)
+	})
 }
 
 // TriggerUpdate runs a full update now (replaces the @@update text command).
