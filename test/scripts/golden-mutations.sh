@@ -78,54 +78,51 @@ csv.writer(open(p,"w",newline="")).writerows(rows)
 PY
 expect 1 "2 new mismatch in a passing row fails" 'FAIL golden/hit_odds/odds'
 
-fresh
-# 3. change the Go result of an XFAIL row (planet_guns: mob/5 -> mob/6) in the copy only
-sed -i 's#g := mobPoints / 5#g := mobPoints / 6#' "$WORK/repo/go/internal/game/planet.go"
-grep -q 'mobPoints / 6' "$WORK/repo/go/internal/game/planet.go"
-expect 1 "3 changed divergence of an XFAIL row fails" 'the documented divergence changed'
-
-fresh
-# 4. fix planet_guns to the C formula in the copy: expected rows must turn XPASS
-python3 - "$WORK/repo/go/internal/game/planet.go" <<'PY'
+# The original C divisor differs from math.Pi. GD-02 deliberately records
+# that remaining difference, which gives these checks an existing XFAIL.
+mutate_morale_divisor() {
+  python3 - "$WORK/repo/go/internal/game/combat.go" "$1" <<'PY'
 import sys,pathlib
 p=pathlib.Path(sys.argv[1]); s=p.read_text()
-old="""	g := mobPoints / 5
-	if g > 255 {
-		return 255
-	}
-	return uint8(g)"""
-new="""	g := mobPoints / 1000
-	if g > 20 {
-		return 20
-	}
-	return uint8(g)"""
-assert s.count(old)==1; p.write_text(s.replace(old,new))
+old="math.Atan(x/10000.0)/math.Pi"
+assert s.count(old)==1
+p.write_text(s.replace(old,old.replace("math.Pi",sys.argv[2])))
 PY
-expect 1 "4 fixed divergence produces XPASS and fails" 'XPASS golden/planet_guns'
+}
 
 fresh
-# 5. remove the planet_guns inventory entry
+# 3. change the observed result of the existing ground-attack XFAILs
+mutate_morale_divisor 3.14159
+expect 1 "3 changed divergence of an XFAIL row fails" 'FAIL golden/ground_attack/astrength .*the documented divergence changed'
+
+fresh
+# 4. use the original C divisor in the overlay: expected rows must turn XPASS
+mutate_morale_divisor 3.14159565
+expect 1 "4 fixed divergence produces XPASS and fails" 'XPASS golden/ground_attack/astrength'
+
+fresh
+# 5. remove one surviving inventory entry without fixing its divergence
 python3 - "$WORK/repo/test/knowndefects.yaml" <<'PY'
 import sys,re,pathlib
 p=pathlib.Path(sys.argv[1]); s=p.read_text()
-blk=re.search(r"- id: golden/planet_guns\n(?:  .*\n)+", s).group(0); p.write_text(s.replace(blk,""))
+blk=re.search(r"- id: golden/ground_attack/astrength\n(?:  .*\n)+", s).group(0); p.write_text(s.replace(blk,""))
 PY
-expect 1 "5 removed inventory entry fails" 'FAIL golden/planet_guns .*no inventory entry'
+expect 1 "5 removed inventory entry fails" 'FAIL golden/ground_attack/astrength .*no inventory entry'
 
 fresh
 rm "$WORK/repo/test/golden/testdata/ap_add.csv"
 expect 1 "6 missing fixture fails" 'golden fixture .*ap_add.csv is missing'
 
 entry() { # entry <id> <test> <package>
-  printf '\n- id: %s\n  test: %s\n  package: %s\n  expected: test/golden/expected/planet_guns.csv\n  finding: CR-00\n  reason: mutation scenario\n  phase_to_fix: 3c\n  since: 2026-10-28\n' "$1" "$2" "$3" >> "$WORK/repo/test/knowndefects.yaml"
+  printf '\n- id: %s\n  test: %s\n  package: %s\n  expected: test/golden/expected/ground_attack.astrength.csv\n  finding: CR-00\n  reason: mutation scenario\n  phase_to_fix: 3c\n  since: 2026-10-28\n' "$1" "$2" "$3" >> "$WORK/repo/test/knowndefects.yaml"
 }
 fresh
 entry mutation/nonexistent TestDoesNotExist internal/game
 expect 1 "7 entry naming TestDoesNotExist fails" 'no func TestDoesNotExist\(t \*testing.T\) exists'
 
 fresh
-printf 'points=424242,7\n' >> "$WORK/repo/test/golden/expected/planet_guns.csv"
-expect 1 "8 unused expected case fails" 'STALE expected row golden/planet_guns \[points=424242\]'
+printf 'people=424242,7\n' >> "$WORK/repo/test/golden/expected/ground_attack.astrength.csv"
+expect 1 "8 unused expected case fails" 'STALE expected row golden/ground_attack/astrength \[people=424242\]'
 
 fresh
 rm "$WORK/repo/go/internal/game/cew_callsite_test.go"
@@ -178,7 +175,7 @@ printf '\n- id: mutation/winonly\n  test: TestWinOnly\n  package: internal/winon
 expect_inv 1 "12 windows-only owning test fails on $(go env GOOS)" 'no test files|selects no test files|no validation record|not among|is not defined in the test files'
 
 fresh
-printf '\n- id: mutation/notests\n  test: TestNothing\n  package: internal/model\n  expected: test/golden/expected/planet_guns.csv\n  finding: CR-00\n  reason: package without tests\n  phase_to_fix: 3c\n  since: 2026-10-28\n' >> "$WORK/repo/test/knowndefects.yaml"
+printf '\n- id: mutation/notests\n  test: TestNothing\n  package: internal/model\n  expected: test/golden/expected/ground_attack.astrength.csv\n  finding: CR-00\n  reason: package without tests\n  phase_to_fix: 3c\n  since: 2026-10-28\n' >> "$WORK/repo/test/knowndefects.yaml"
 expect_inv 1 "13 owning package with no test files fails" 'selects no test files|no test files|no validation record'
 
 fresh

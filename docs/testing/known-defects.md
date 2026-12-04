@@ -112,7 +112,6 @@ Found by the Phase 0 golden tests on 2026-10-28; neither is in `go-code-review.m
 
 | id | finding | test | expected cases | fix phase |
 |---|---|---|---|---|
-| `golden/planet_guns` | CR-26 | `TestGolden/planet_guns` | 16 of 19 | 3c |
 | `combat/cew-strength-multiplier` | CR-27 | `TestCEWCallSite` (deterministic call-site test in radiation mode; reference is the C formula `strength*CEW_hit`) | 3 of 4 | 3c |
 | `golden/compatibility` | GD-01 | `TestGolden/compatibility` | 47 of 60 | 3c |
 | `persistence/non-atomic-turn-flush` | CR-18 | **untested** (explicit): IMPLEMENTED - INDEPENDENT ACCEPTANCE PENDING, see below | n/a | 3a |

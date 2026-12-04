@@ -767,14 +767,22 @@ func TestPlanetFactoryBuildAfterRecolonization(t *testing.T) {
 	f := newFactoryBuildFixture(t, true)
 	onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
 		p := f.state.planets[f.star][f.planet]
-		p.MaxX, p.MaxY = 3, 3
-		p.Sectors = make([]model.Sector, 9)
+		p.MaxX, p.MaxY = 6, 3
+		p.Sectors = make([]model.Sector, int(p.MaxX)*int(p.MaxY))
+		garrisons := 0
 		for i := range p.Sectors {
-			p.Sectors[i] = model.Sector{Type: model.SectorLand, Condition: model.SectorLand, Fert: 100, Eff: 10, Mobilization: 60}
+			sec := &p.Sectors[i]
+			*sec = model.Sector{Type: model.SectorLand, Condition: model.SectorLand, Fert: 100, Eff: 10, Mobilization: 100}
+			// Eight troop-only sectors outside the source's neighborhood
+			// contribute to production without starting their own colonies.
+			if i%int(p.MaxX) >= 3 && garrisons < 8 {
+				sec.Owner, sec.Race, sec.Troops = 1, 1, 1
+				garrisons++
+			}
 		}
 		source := p.SectorAt(1, 1)
 		source.Owner, source.Race, source.Popn, source.Fert = 1, 1, 240, 50
-		p.Info[0].MobSet = 60
+		p.Info[0].MobSet = 100
 		p.Conditions[model.AtmosToxic] = 0
 		populationTotals(p)
 		r := f.state.races[0]
@@ -812,22 +820,21 @@ func TestPlanetFactoryBuildAfterRecolonization(t *testing.T) {
 		t.Fatal(err)
 	}
 	info := p.Info[0]
-	if info.NumSectsOwned != 2 || info.Popn != 240 || p.Popn != 240 || info.ComRead != 30 || info.Guns != 12 {
-		t.Fatalf("expected two sectors and one sector's production: %+v, population %d", info, p.Popn)
+	// The new colony adds 100 points to the final 1,000, but did not
+	// produce. Computing guns from that final balance would give one gun.
+	if info.NumSectsOwned != 10 || info.Popn != 240 || p.Popn != 240 || info.ComRead != 90 || info.Guns != 0 || info.MobPoints != 1000 {
+		t.Fatalf("expected ten sectors but only nine in production: %+v, population %d", info, p.Popn)
 	}
 	for i, sec := range p.Sectors {
-		if sec.Owner != 1 || i == 4 {
+		x, y := i%int(p.MaxX), i/int(p.MaxX)
+		if sec.Owner != 1 || sec.Troops != 0 || (x == 1 && y == 1) {
 			continue
 		}
-		if sec.Popn == 0 || sec.Popn > 20 || sec.Mobilization != 60 {
+		if sec.Popn == 0 || sec.Popn > 20 || sec.Mobilization != 100 {
 			t.Fatalf("unexpected recolonized sector: %+v", sec)
 		}
-		x, y := i%int(p.MaxX), i/int(p.MaxX)
 		if msg := f.command(t, fmt.Sprintf("build F %d,%d", x, y)); msg != "" {
-			t.Fatalf("build on recolonized sector (%d,%d): %q, prebuild MobPoints=%d, sector sum=120", x, y, msg, info.MobPoints)
-		}
-		if info.MobPoints != 120 {
-			t.Fatalf("full update persisted %d points for two 60-point sectors", info.MobPoints)
+			t.Fatalf("build on recolonized sector (%d,%d): %q, prebuild MobPoints=%d, sector sum=1000", x, y, msg, info.MobPoints)
 		}
 		want := planetEdit(p)
 		want.Ships = 70
@@ -838,7 +845,7 @@ func TestPlanetFactoryBuildAfterRecolonization(t *testing.T) {
 			t.Helper()
 			assertActorStoreAgreement(t, f.actorEnrollmentFixture)
 			got, err := f.store.GetPlanet(f.star, f.planet)
-			if err != nil || !reflect.DeepEqual(got, want) || got.Info[0].MobPoints != 60 {
+			if err != nil || !reflect.DeepEqual(got, want) || got.Info[0].MobPoints != 900 {
 				t.Fatal("evacuation or persisted planet accounting changed", err)
 			}
 			sh, err := f.store.GetShip(70)
@@ -857,7 +864,7 @@ func TestPlanetFactoryBuildAfterRecolonization(t *testing.T) {
 // Toxic damage removes one sector after every sector has produced. With one
 // initial owner this also exercises the last-sector loss without a build.
 func TestPlanetFactoryBuildUpdateLostMobilization(t *testing.T) {
-	for _, width := range []uint8{1, 2} {
+	for _, width := range []uint8{1, 10} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			f := newFactoryBuildFixture(t, false)
 			onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
@@ -865,10 +872,10 @@ func TestPlanetFactoryBuildUpdateLostMobilization(t *testing.T) {
 				p.MaxX, p.MaxY = width, 1
 				p.Sectors = make([]model.Sector, width)
 				for i := range p.Sectors {
-					p.Sectors[i] = model.Sector{Owner: 1, Race: 1, Troops: 1, Mobilization: 60}
+					p.Sectors[i] = model.Sector{Owner: 1, Race: 1, Troops: 1, Mobilization: 100}
 				}
 				p.ExplTimer = 4
-				p.Info[0].MobSet = 60
+				p.Info[0].MobSet = 100
 				p.Conditions[model.AtmosToxic] = 100
 				populationTotals(p)
 				if err := f.store.PutPlanet(p); err != nil {
@@ -885,7 +892,10 @@ func TestPlanetFactoryBuildUpdateLostMobilization(t *testing.T) {
 			}
 			remaining := uint16(width - 1)
 			i := p.Info[0]
-			if i.NumSectsOwned != remaining || i.MobPoints != 60*uint64(remaining) || i.Guns != 12*width {
+			// All ten sectors contribute before toxicity removes one.
+			// Using the final 900-point balance would miss the one gun.
+			wantGuns := width / 10
+			if i.NumSectsOwned != remaining || i.MobPoints != 100*uint64(remaining) || i.Guns != wantGuns {
 				t.Fatalf("lost sector: owners=%d points=%d guns=%d", i.NumSectsOwned, i.MobPoints, i.Guns)
 			}
 		})

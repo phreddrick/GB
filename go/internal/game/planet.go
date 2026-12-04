@@ -1239,14 +1239,9 @@ func estProduction(sec *model.Sector, race *model.Race) float64 {
 	return race.Metabolism * float64(sec.Eff) * float64(sec.Eff) / 200.0
 }
 
-// planetGuns computes the number of planetary guns from total mob points.
-// From the comment in vars.h: "number of planet guns (mob/5)".
+// planetGuns mirrors planet_guns in shootblast.c for nonnegative mobilization.
 func planetGuns(mobPoints uint64) uint8 {
-	g := mobPoints / 5
-	if g > 255 {
-		return 255
-	}
-	return uint8(g)
+	return uint8(min(mobPoints/1000, 20))
 }
 
 // techProd computes the technology production from investment and population.
