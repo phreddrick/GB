@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/phreddrick/GB/go/internal/db"
+
 	"github.com/phreddrick/GB/go/internal/model"
 )
 
@@ -74,11 +76,13 @@ func (s *State) orderedShipIDs() []uint32 {
 func (s *State) doTurn(update bool) error {
 	// Reload ships from DB to pick up any changes made by player commands
 	// since the last turn. Stars and races are kept in memory.
-	var err error
-	s.ships, err = s.store.AllShips()
+	ships, preimages, revision, err := s.store.TurnShips()
 	if err != nil {
 		return fmt.Errorf("reload ships: %w", err)
 	}
+	s.turnAlloc.shipPins = s.shipPinsBeforeReload(ships)
+	s.turnAlloc.shipReadRevision = revision
+	s.ships = ships
 
 	if s.testHooks != nil && s.testHooks.afterTurnShipLoad != nil {
 		s.testHooks.afterTurnShipLoad()
@@ -218,6 +222,17 @@ func (s *State) doTurn(update bool) error {
 	if update && s.cfg.Market {
 		if err := s.accrueShipMaintenance(shipIDs); err != nil {
 			return err
+		}
+	}
+
+	// C samples dead hulls before orbit rebuild and late weapons. Hold this
+	// batch until commit, so later actions cannot find a replacement at
+	// an old ID. Late casualties become eligible on the next turn.
+	for _, number := range shipIDs {
+		if ship := s.ships[number]; ship != nil && !ship.Alive {
+			s.turnAlloc.retirements = append(s.turnAlloc.retirements, db.ShipRetirement{
+				Number: number, Preimage: preimages[number],
+			})
 		}
 	}
 

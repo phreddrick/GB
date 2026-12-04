@@ -399,7 +399,7 @@ func TestCR14MaintenanceSamplesAfterMovement(t *testing.T) {
 			store = runTurnPhases(t, path, "update", 19)
 			saved, err := store.GetShip(1)
 			requirePhaseSave(t, err)
-			if saved == nil || saved.Alive != tc.survives {
+			if (saved != nil && saved.Alive) != tc.survives || (!tc.survives && saved != nil) {
 				t.Fatalf("unexpected ship state after movement: %+v", saved)
 			}
 			assertMarketAccount(t, store, 1, 1, 1000-tc.upkeep, 0, 0, tc.upkeep)

@@ -1,8 +1,11 @@
 # CR-16 turn accounting and notices
 
-This patch addresses three of [issue #60's](https://github.com/phreddrick/GB/issues/60)
-four findings. **Dead-ship recycling remains open.** The existing CR-18
-world transaction, schedule, and CR-15 RNG checkpoint format are unchanged.
+The accounting and notification changes from
+[PR #112](https://github.com/phreddrick/GB/pull/112) cover three of
+[issue #60's](https://github.com/phreddrick/GB/issues/60) findings. The
+separate recycling change covers the remaining finding. Both use the
+existing CR-18 world transaction. They preserve the schedule and CR-15
+RNG checkpoint format.
 
 | Finding | Behavior | Verification |
 | --- | --- | --- |
@@ -30,20 +33,60 @@ world transaction, schedule, and CR-15 RNG checkpoint format are unchanged.
   postcommit inbox write for that window. Completion notices remain
   transient. The existing rules can announce victory again on later turns.
 
-## Separate recycling work
+## Dead hulls and ship-number reuse
 
-C collects dead IDs in number order before rebuilding orbit chains and reads
-its free file in reverse insertion order (`source/doturn.c:233–237`,
-`source/files_shl.c:289–313,444–480`). The experimental Go implementation was
-able to retire eligible rows and publish reclaimed IDs at the world commit,
-but a reference to an empty reclaimed number could then pin the LIFO tail.
-Adding command admission checks for protect, transport and aim addressed
-ordinary creation of such a reference. An imported durable reference or an
-actor-only reference can still exist and requires allocator handling.
+C collects dead IDs in number order after movement and maintenance, before
+rebuilding orbit chains, on both updates and segments
+(`source/doturn.c:233–237`). It retains physical file slots and pops the last
+number written (`source/files_shl.c:289–313,444–480`). Go samples dead hulls
+at the same point. It removes an eligible ship row, appends its free-list
+entry, and marks the ID in the same transaction as the rebuilt world.
+Newly retired IDs cannot be allocated within that turn. Late casualties
+are eligible at the next movement pass.
 
-The follow-up must leave a pinned ID unavailable while continuing to issue
-safe IDs through ordinary construction, staged turn spawns, checked
-construction and enrollment. It also needs checks for an intervening
-reference when the transaction revalidates the allocation. This patch
-contains no dead-row deletion, new free-list entries, or allocation-policy
-changes. Existing dead-ship rows and command routing remain as on master.
+The retirement transaction checks the store revision and each candidate's
+original row bytes. It checks the proposed graph after the rebuild,
+including orbit and nested/docked links, navigation, dormant orders,
+transporter and aim fields, capitals, and historic enrollment placements.
+Actor-only directories and references discarded by the initial reload
+also pin numbers. A wreck can remain indefinitely if a reference remains.
+The recycler does not clear references to make space.
+
+A reference can appear after a wreck has been retired. The checked and
+turn allocators take the most recent eligible free slot and leave pinned
+reclaimed entries untouched, even when another slot is found below them.
+When no eligible slot is available, they append above the durable ship
+numbers, free-list numbers and reclamation markers. Turn allocation also
+includes the current actor's highest row. Markers are retained if a
+free-list entry is missing, so a former ship identity cannot become a
+fresh append. Late durable references are checked again before any writes,
+and a committed command or turn consumes exactly the slots it used.
+Enrollment and checked construction retain their distinct validation of
+slots predating CR-16.
+
+Ordinary legacy builds can allocate a number before they save their ship.
+That path uses eligible older free slots or the safe append path. It
+leaves reclaimed slots for the allocators that commit the new row with
+the deletion of its free-list entry. This boundary avoids introducing a
+new lost-slot window into split-save construction. Legacy protect,
+transporter and aim commands retain their existing behavior. A stored
+advisory number can keep one reclaimed slot unavailable without blocking
+construction or enrollment elsewhere. Clearing the reference restores
+LIFO eligibility on the next checked allocation. External historical
+text and a player retyping an old bare number have no generation identity.
+
+`ship_recycling_test.go` exercises dispatcher orders, ordinary and
+checked construction, resumed enrollment, the VN and toxic-waste spawners and
+real process death. `ship_retirement_test.go` verifies individual graph
+references, late writers, wrong candidate fingerprints and allocator
+fallback. These tests use disposable databases.
+The VN fixture also exposed a preexisting nil race passed into the player
+design-cost helper. Replication now leaves the replica's build-cost field
+zero, as initialized by `source/VN.c`, and still charges the parent the
+original ability-table cost per replica.
+
+For a future approved rollout, a segment or update can write reclamation
+metadata. A pre-CR-16 process does not honor the allocator markers.
+Rollback after reclamation requires a compatible pre-upgrade recovery
+point and a separately authorized restore. The independent CR-15
+checkpoint and CR-14 Market rollout caveats also apply.

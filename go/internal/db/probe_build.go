@@ -15,12 +15,14 @@ type CarrierProbeBuild struct {
 	Allocation FactoryAllocation
 	Child      *model.Ship
 	Config     *config.Config
+	Pinned     ShipPins `json:"-"`
 }
 
 func (s *Store) CommitCarrierProbe(in CarrierProbeBuild) (CommandOutcome, error) {
 	return s.commitConstruction("CommitCarrierProbe", "probe-build", in.Allocation, func() (preparedFactoryBuild, error) { return prepareProbeBuild(in) })
 }
 func prepareProbeBuild(in CarrierProbeBuild) (out preparedFactoryBuild, err error) {
+	out.pinned = in.Pinned
 	ctx := in.Input
 	c, e := commandrules.PlanProbeBuild(ctx, in.Allocation.Number, in.Config)
 	if e != nil || !reflect.DeepEqual(c, in.Child) {

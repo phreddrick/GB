@@ -258,3 +258,17 @@ type Place struct {
 	Level     uint8
 	Err       bool
 }
+
+// ShipNumberReferences lists every stored ship identity this row can name.
+// Keep inactive orders and dead rows in the scan: changing an order or
+// interpreting a historical record must never revive an alias after reuse.
+func (s *Ship) ShipNumberReferences() []uint32 {
+	refs := []uint32{s.NextShip, s.Ships, s.DestShipNo, uint32(s.Protect.Ship), uint32(s.Target)}
+	if s.Special.AimedAt != nil {
+		refs = append(refs, uint32(s.Special.AimedAt.ShipNo))
+	}
+	if s.Special.Transport != nil {
+		refs = append(refs, uint32(s.Special.Transport.Target))
+	}
+	return refs
+}

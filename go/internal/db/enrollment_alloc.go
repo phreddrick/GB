@@ -1,10 +1,8 @@
 package db
 
 import (
-	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
-	"math"
+	"errors"
 
 	"github.com/phreddrick/GB/go/internal/model"
 	bolt "go.etcd.io/bbolt"
@@ -16,13 +14,14 @@ func enrollmentFreeKey(n uint64) []byte {
 	return b[:]
 }
 
-// EnrollmentShipCandidate does not reserve or write anything. Unlike the legacy
-// allocator it validates the whole free list and refuses occupied/dead/dangling
-// IDs. A conflicting tail is never skipped. CR-07D must build a new proposal when
-// the ticket goes stale; no global allocator semantics are changed here.
+// EnrollmentShipCandidate returns an optimistic allocation ticket.
 func (s *Store) EnrollmentShipCandidate() (EnrollmentShip, error) {
+	return s.EnrollmentShipCandidateWithPins(nil)
+}
+
+func (s *Store) EnrollmentShipCandidateWithPins(pinned ShipPins) (EnrollmentShip, error) {
 	var ticket EnrollmentShip
-	e := s.db.View(func(tx *bolt.Tx) error { var e error; ticket, e = enrollmentShipTx(tx); return e })
+	e := s.db.View(func(tx *bolt.Tx) error { var e error; ticket, e = enrollmentShipTx(tx, pinned); return e })
 	return ticket, asEnrollmentOptionalError(e)
 }
 func asEnrollmentOptionalError(e error) error {
@@ -31,63 +30,25 @@ func asEnrollmentOptionalError(e error) error {
 	}
 	return asEnrollmentError(e)
 }
-func enrollmentShipTx(tx *bolt.Tx) (EnrollmentShip, error) {
+func enrollmentShipTx(tx *bolt.Tx, pinned ShipPins) (EnrollmentShip, error) {
 	var ticket EnrollmentShip
-	b := tx.Bucket(BucketShipFree)
-	h := sha256.New()
-	_, _ = h.Write(enrollmentFreeKey(b.Sequence()))
-	seen := map[uint32]bool{}
-	e := b.ForEach(func(k, v []byte) error {
-		if len(k) != 8 || len(v) != 4 {
-			return enrollmentError(EnrollmentCorrupt)
-		}
-		seq := binary.BigEndian.Uint64(k)
-		n := binary.BigEndian.Uint32(v)
-		if seq == 0 || seq > b.Sequence() || n == 0 || seen[n] {
-			return enrollmentError(EnrollmentCorrupt)
-		}
-		seen[n] = true
-		_, _ = h.Write(k)
-		_, _ = h.Write(v)
-		ticket.Number = n
-		ticket.FreeKey = seq
-		return nil
-	})
-	if e != nil {
-		return ticket, e
+	pool, err := readShipAllocator(tx, true)
+	if err != nil {
+		return ticket, enrollmentError(EnrollmentCorrupt)
 	}
-	ticket.FreeDigest = hex.EncodeToString(h.Sum(nil))
-	var max uint32
-	e = tx.Bucket(BucketShips).ForEach(func(k, v []byte) error {
-		if len(k) != 4 {
-			return enrollmentError(EnrollmentCorrupt)
-		}
-		n := binary.BigEndian.Uint32(k)
-		if n == 0 {
-			return enrollmentError(EnrollmentCorrupt)
-		}
-		if n > max {
-			max = n
-		}
-		return nil
-	})
-	if e != nil {
-		return ticket, e
-	}
-	if ticket.Number == 0 {
-		if max == math.MaxUint32 {
-			return ticket, enrollmentError(EnrollmentConflict)
-		}
-		ticket.Number = max + 1
-	}
-	if tx.Bucket(BucketShips).Get(ShipKey(ticket.Number)) != nil {
+	slot, err := pool.Next(pinned)
+	if errors.Is(err, errShipSlotOccupied) || errors.Is(err, errShipNumberExhausted) {
 		return ticket, enrollmentError(EnrollmentConflict)
 	}
-	if e = enrollmentReferences(tx, ticket.Number); e != nil {
-		return ticket, e
+	if err != nil {
+		return ticket, err
 	}
-	return ticket, nil
+	if err := enrollmentReferences(tx, slot.Number); err != nil {
+		return ticket, err
+	}
+	return EnrollmentShip{Number: slot.Number, FreeKey: slot.FreeKey, FreeDigest: slot.FreeDigest}, nil
 }
+
 func enrollmentReferences(tx *bolt.Tx, n uint32) error {
 	conflict := func(ref uint32) error {
 		if ref == n {
@@ -95,19 +56,16 @@ func enrollmentReferences(tx *bolt.Tx, n uint32) error {
 		}
 		return nil
 	}
+	return visitShipReferences(tx, conflict)
+}
+
+func visitShipReferences(tx *bolt.Tx, conflict func(uint32) error) error {
 	e := tx.Bucket(BucketShips).ForEach(func(k, v []byte) error {
 		var sh model.Ship
 		if enrollmentDecode(v, &sh) != nil || len(k) != 4 || binary.BigEndian.Uint32(k) != sh.Number {
 			return enrollmentError(EnrollmentCorrupt)
 		}
-		refs := []uint32{sh.NextShip, sh.Ships, sh.DestShipNo, uint32(sh.Protect.Ship), uint32(sh.Target)}
-		if sh.Special.AimedAt != nil {
-			refs = append(refs, uint32(sh.Special.AimedAt.ShipNo))
-		}
-		if sh.Special.Transport != nil {
-			refs = append(refs, uint32(sh.Special.Transport.Target))
-		}
-		for _, ref := range refs {
+		for _, ref := range sh.ShipNumberReferences() {
 			if e := conflict(ref); e != nil {
 				return e
 			}

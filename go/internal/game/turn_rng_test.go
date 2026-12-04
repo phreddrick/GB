@@ -610,7 +610,10 @@ func TestCR15HomingMissileFiresAfterMoving(t *testing.T) {
 				missile.XPos = target.XPos - tc.distance
 				missile.NextShip = target.Number
 				star.star.Ships = missile.Number
-				path := seedTurnPhases(t, []turnPhaseFixture{star}, []*model.Ship{missile, target}, 0)
+				// Keep the missile row observable after non-planet impact, which
+				// takes place before retirement. This dormant aim pins the row.
+				witness := phaseWreckWitness(3, 1)
+				path := seedTurnPhases(t, []turnPhaseFixture{star}, []*model.Ship{missile, target, witness}, 0)
 				trigger := testConfig(t, path).StrikeDistanceFactor * float64(missile.Speed)
 				if tc.distance <= trigger {
 					t.Fatal("missile must start outside its trigger radius")

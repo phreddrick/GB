@@ -358,7 +358,7 @@ func TestCR13DeadHeldChildCountsBeforeRebuild(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f, holder, child := newCR13SingleChildHold()
 			child.Alive = false // sole child, with a reciprocal, persisted hold link
-			path := seedTurnPhases(t, []turnPhaseFixture{f}, []*model.Ship{holder, child}, 0)
+			path := seedTurnPhases(t, []turnPhaseFixture{f}, []*model.Ship{holder, child, phaseWreckWitness(99, 1)}, 0)
 			store := runTurnPhases(t, path, mode, 27)
 
 			gotHolder, err := store.GetShip(holder.Number)

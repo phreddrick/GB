@@ -75,15 +75,17 @@ type turnEffects struct {
 	market    *db.MarketSettlement
 }
 
-// turnAllocator stages ship and commodity number allocation while a turn
-// runs. Free-list entries are consumed from an in-memory copy and deleted
-// by the commit (db.WorldCommit.ShipFreePops); numbers beyond the free list
-// are issued above the highest number known (store and memory), so several
-// allocations in one turn stay unique and a failed turn changes nothing in
-// the store. Between turns allocation goes straight to the store, as before.
+// turnAllocator stages ship and commodity numbers until the world commits.
+// Ship reservations revalidate eligibility and exact free entries, while
+// commodity reservations retain the original tail-pop behavior.
 type turnAllocator struct {
-	ship   numberAllocator
-	commod numberAllocator
+	ship             *db.ShipAllocator
+	shipReservations []db.TurnShipReservation
+	shipActorMax     uint32
+	commod           numberAllocator
+	retirements      []db.ShipRetirement
+	shipPins         map[uint32]bool
+	shipReadRevision int
 }
 
 // numberAllocator is the staged state of one number space for one turn.
@@ -212,26 +214,34 @@ func (s *State) allocShipNum() (uint32, error) {
 	if !s.effects.active {
 		return s.store.AllocShipNum()
 	}
-	a := &s.turnAlloc.ship
-	known := func(n uint32) bool { _, ok := s.ships[n]; return ok }
-	if !a.loaded {
-		free, err := s.store.FreeShipNums()
+	a := &s.turnAlloc
+	if a.ship == nil {
+		pool, err := s.store.TurnShipAllocator()
 		if err != nil {
 			return 0, fmt.Errorf("staged ship allocation: %w", err)
 		}
-		max, err := s.store.MaxShipNum()
-		if err != nil {
-			return 0, fmt.Errorf("staged ship allocation: %w", err)
-		}
-		var memMax uint32
 		for n := range s.ships {
-			if n > memMax {
-				memMax = n
-			}
+			a.shipActorMax = max(a.shipActorMax, n)
 		}
-		a.load(free, max, memMax)
+		pool.IncludeActorMaximum(a.shipActorMax)
+		a.ship = pool
 	}
-	return a.next(known), nil
+	var pins []uint32
+	ticket, err := a.ship.Next(func(n uint32) bool {
+		if s.liveShipNumberPinned(n) {
+			pins = append(pins, n)
+			return true
+		}
+		return false
+	})
+	if err != nil {
+		return 0, fmt.Errorf("staged ship allocation: %w", err)
+	}
+	if _, occupied := s.ships[ticket.Number]; occupied {
+		return 0, fmt.Errorf("staged ship allocation: ship %d already exists", ticket.Number)
+	}
+	a.shipReservations = append(a.shipReservations, db.TurnShipReservation{Ticket: ticket, Pins: pins})
+	return ticket.Number, nil
 }
 
 // allocCommodNum is allocShipNum for commodity lots.
@@ -290,25 +300,29 @@ func (s *State) persistTurn(kind string) persistResult {
 	}
 	now := s.now()
 	c := &db.WorldCommit{
-		Kind:           kind,
-		EngineVersion:  engineVersion(),
-		WallTime:       now,
-		TurnRNG:        checkpoint,
-		Ships:          s.ships,
-		Stars:          s.stars,
-		Planets:        s.planets,
-		Races:          s.races,
-		StarData:       s.sdata,
-		Power:          &s.power,
-		Blocks:         &s.blocks,
-		PowerBlocks:    &s.powerBlocks,
-		Schedule:       s.scheduleRecord(s.sched, now),
-		News:           s.effects.news,
-		Telegrams:      s.effects.telegrams,
-		Market:         s.effects.market,
-		ShipFreePops:   s.turnAlloc.ship.pops,
-		CommodFreePops: s.turnAlloc.commod.pops,
-		Progress:       s.Progress,
+		Kind:             kind,
+		EngineVersion:    engineVersion(),
+		WallTime:         now,
+		TurnRNG:          checkpoint,
+		Ships:            s.ships,
+		Stars:            s.stars,
+		Planets:          s.planets,
+		Races:            s.races,
+		StarData:         s.sdata,
+		Power:            &s.power,
+		Blocks:           &s.blocks,
+		PowerBlocks:      &s.powerBlocks,
+		Schedule:         s.scheduleRecord(s.sched, now),
+		News:             s.effects.news,
+		Telegrams:        s.effects.telegrams,
+		Market:           s.effects.market,
+		ShipAllocations:  s.turnAlloc.shipReservations,
+		ShipActorMax:     s.turnAlloc.shipActorMax,
+		ShipRetirements:  s.turnAlloc.retirements,
+		ShipReadRevision: s.turnAlloc.shipReadRevision,
+		LiveShipPins:     s.turnAlloc.shipPins,
+		CommodFreePops:   s.turnAlloc.commod.pops,
+		Progress:         s.Progress,
 	}
 	var rec *db.CommitRecord
 	var cerr error
@@ -329,6 +343,9 @@ func (s *State) persistTurn(kind string) persistResult {
 	d := s.now().Sub(now)
 	s.metrics.CommitDuration.Observe(d.Seconds(), kind)
 	if cerr == nil && panicVal == nil && rec != nil {
+		for _, number := range c.RetiredShips {
+			delete(s.ships, number)
+		}
 		s.metrics.Commits.Inc(kind, "ok")
 		s.setCommitSeq(rec.CommitSeq)
 		s.publishSchedule()

@@ -1,10 +1,8 @@
 package db
 
 import (
-	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
-	"math"
+	"errors"
 
 	"github.com/phreddrick/GB/go/internal/model"
 	bolt "go.etcd.io/bbolt"
@@ -14,69 +12,28 @@ import (
 // Preserve free-list integrity/sequence and append/absence checks, but only
 // structural references reserve an identity. Stale advisory orders must not
 // globally block construction. Enrollment's stricter policy is unchanged.
-func constructionShipCandidatesTx(tx *bolt.Tx, count int) ([]FactoryAllocation, error) {
+func constructionShipCandidatesTx(tx *bolt.Tx, count int, pinned ShipPins) ([]FactoryAllocation, error) {
 	if count < 1 || count > 2 {
 		return nil, commandError(CommandInvalid)
 	}
-	free, ships := tx.Bucket(BucketShipFree), tx.Bucket(BucketShips)
-	if free == nil || ships == nil {
+	pool, err := readShipAllocator(tx, true)
+	if err != nil {
 		return nil, commandError(CommandCorrupt)
 	}
-	h := sha256.New()
-	_, _ = h.Write(enrollmentFreeKey(free.Sequence()))
-	seen := map[uint32]bool{}
-	e := free.ForEach(func(k, v []byte) error {
-		if len(k) != 8 || len(v) != 4 {
-			return commandError(CommandCorrupt)
-		}
-		seq := binary.BigEndian.Uint64(k)
-		n := binary.BigEndian.Uint32(v)
-		if seq == 0 || seq > free.Sequence() || n == 0 || seen[n] {
-			return commandError(CommandCorrupt)
-		}
-		seen[n] = true
-		_, _ = h.Write(k)
-		_, _ = h.Write(v)
-		return nil
-	})
-	if e != nil {
-		return nil, e
-	}
-	digest := hex.EncodeToString(h.Sum(nil))
-	var high uint32
-	e = ships.ForEach(func(k, v []byte) error {
-		if len(k) != 4 || binary.BigEndian.Uint32(k) == 0 {
-			return commandError(CommandCorrupt)
-		}
-		high = max(high, binary.BigEndian.Uint32(k))
-		return nil
-	})
-	if e != nil {
-		return nil, e
-	}
 	tickets := make([]FactoryAllocation, 0, count)
-	cursor := free.Cursor()
-	k, v := cursor.Last()
 	for range count {
-		ticket := FactoryAllocation{FreeDigest: digest}
-		if k != nil {
-			ticket.Number, ticket.FreeKey = binary.BigEndian.Uint32(v), binary.BigEndian.Uint64(k)
-			k, v = cursor.Prev()
-		} else {
-			if high == math.MaxUint32 {
-				return nil, commandError(CommandStale)
-			}
-			ticket.Number = high + 1
-		}
-		if ships.Get(ShipKey(ticket.Number)) != nil {
+		ticket, err := pool.Next(pinned)
+		if errors.Is(err, errShipSlotOccupied) || errors.Is(err, errShipNumberExhausted) {
 			return nil, commandError(CommandStale)
 		}
-		if e = factoryBuildReferences(tx, ticket.Number); e != nil {
-			return nil, e
+		if err != nil {
+			return nil, err
 		}
-		// Legacy construction inserts each new row before the next allocation.
-		// A reused ID above the existing maximum must also advance the next append.
-		high = max(high, ticket.Number)
+		if !ticket.Reclaimed {
+			if err := factoryBuildReferences(tx, ticket.Number); err != nil {
+				return nil, err
+			}
+		}
 		tickets = append(tickets, ticket)
 	}
 	return tickets, nil

@@ -167,12 +167,16 @@ type WorldCommit struct {
 	Telegrams []TelegramEntry
 	Market    *MarketSettlement
 
-	// ShipFreePops and CommodFreePops are the free-list numbers the turn
-	// consumed, in pop order (most recent free entry first). The commit
-	// deletes exactly these entries from the tail of the free lists and
-	// fails if the lists do not end with them.
-	ShipFreePops   []uint32
-	CommodFreePops []uint32
+	// Staged numbers are revalidated against the same snapshot before any
+	// world writes. Commodity allocation retains its existing LIFO pops.
+	ShipAllocations  []TurnShipReservation
+	ShipActorMax     uint32
+	CommodFreePops   []uint32
+	ShipRetirements  []ShipRetirement
+	ShipReadRevision int
+	LiveShipPins     map[uint32]bool
+	// RetiredShips is an output assigned only after a successful commit.
+	RetiredShips []uint32
 
 	// Progress, when set, is called once per record written (liveness).
 	Progress func()
@@ -396,6 +400,8 @@ func (c *WorldCommit) validate() error {
 		return fmt.Errorf("%w: negative schedule counters", ErrInvalidCommit)
 	case c.Kind == CommitKindUpdate && c.Schedule.NumSegments != 0:
 		return fmt.Errorf("%w: update commit with segment counter %d", ErrInvalidCommit, c.Schedule.NumSegments)
+	case (len(c.ShipRetirements) != 0 || len(c.ShipAllocations) != 0) && c.Kind == CommitKindShutdown:
+		return fmt.Errorf("%w: ship allocation and retirement require a turn", ErrInvalidCommit)
 	case c.Market != nil && c.Kind != CommitKindUpdate:
 		return fmt.Errorf("%w: market settlement requires a full update", ErrInvalidCommit)
 	case c.Stars == nil || c.Planets == nil || c.Races == nil || c.Ships == nil:
@@ -422,6 +428,8 @@ func (s *Store) CommitWorld(c *WorldCommit) (*CommitRecord, error) {
 		progress = func() {}
 	}
 	var rec CommitRecord
+	var retired []uint32
+	c.RetiredShips = nil
 	err := s.db.Update(func(tx *bolt.Tx) error {
 		if err := s.fault("before-write"); err != nil {
 			return err
@@ -450,6 +458,15 @@ func (s *Store) CommitWorld(c *WorldCommit) (*CommitRecord, error) {
 			return nil
 		}
 		ships := tx.Bucket(BucketShips)
+		if len(c.ShipRetirements) != 0 && c.ShipReadRevision != tx.ID()-1 {
+			return fmt.Errorf("%w: store changed since retirement graph was loaded", ErrInvalidCommit)
+		}
+		if err := validateShipRetirements(ships, c); err != nil {
+			return err
+		}
+		if err := validateTurnShipAllocations(tx, c); err != nil {
+			return err
+		}
 		for _, sh := range c.Ships {
 			if sh == nil {
 				continue
@@ -517,8 +534,16 @@ func (s *Store) CommitWorld(c *WorldCommit) (*CommitRecord, error) {
 				return fmt.Errorf("telegram: %w", err)
 			}
 		}
-		if err := popFreeNumsTx(tx.Bucket(BucketShipFree), c.ShipFreePops); err != nil {
-			return fmt.Errorf("ship free list: %w", err)
+		for _, reservation := range c.ShipAllocations {
+			if key := reservation.Ticket.FreeKey; key != 0 {
+				if err := tx.Bucket(BucketShipFree).Delete(enrollmentFreeKey(key)); err != nil {
+					return fmt.Errorf("ship free list: %w", err)
+				}
+			}
+		}
+		retired, err = retireShips(tx, c)
+		if err != nil {
+			return err
 		}
 		if c.Market != nil {
 			if err := applyMarketSettlement(tx, c.Market, c.CommodFreePops); err != nil {
@@ -556,6 +581,7 @@ func (s *Store) CommitWorld(c *WorldCommit) (*CommitRecord, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.RetiredShips = retired
 	return &rec, nil
 }
 
@@ -687,6 +713,7 @@ func (s *Store) WorldDigest() (string, error) {
 		}
 		meta := tx.Bucket(BucketMeta)
 		write(KeyUniverse, meta.Get(KeyUniverse))
+		digestShipReclaims(meta, write)
 		if required := meta.Get(KeyTurnRNGRequired); required != nil {
 			write(KeyTurnRNGRequired, required)
 		}

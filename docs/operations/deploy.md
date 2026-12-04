@@ -116,6 +116,21 @@ without a turn. The shutdown wrote schema v2 with unchanged turn and segment
 counters. The previous engine rejected that store on startup. This can happen
 before the first resume. See the [CR-15 test record](../testing/cr15-deterministic-turns.md#storage-and-upgrade-behavior).
 
+**CR-16 rollback boundary.** A full update or movement segment can publish
+reclaimed ship numbers. An image predating CR-16 can read the store but
+does not check whether the reclaimed free slots still have references.
+After reclamation, returning to such an image requires a compatible
+pre-upgrade recovery point and separately approved restore and rollback.
+Keep the current store for reconciliation. See the
+[CR-16 test record](../testing/cr16-turn-finalization.md#dead-hulls-and-ship-number-reuse).
+
+**CR-16 recycling rollback boundary.** A successful segment or update can
+retire a ship and record its number as reclaimed. A pre-recycling engine
+does not honor the marker and can reuse a number that still has a reference.
+After reclamation, returning to such an image requires a verified compatible
+pre-upgrade recovery point and separately authorized restore. See
+[Dead hulls and ship-number reuse](../testing/cr16-turn-finalization.md#dead-hulls-and-ship-number-reuse).
+
 - Bad image or config: verify compatibility of the store and the intended rollback image before reversing the change. To return to a pre-CR-15 image after v2 has been written, use a verified compatible pre-upgrade recovery point and a separately approved restore and image rollback. Keep the current store for reconciliation and account for progress since the recovery point. If compatibility or the recovery point is unverified, stop for owner review. A compatible image or ConfigMap revert can use the existing PVC under separate approval. For an image predating ADR-0010, account for the loss of maintenance on startup even when the store format is compatible.
 - A Pod that must be replaced but cannot be (not Ready on a pre-ADR-0010 image, or stuck): section 5.2, owner authorisation each time; never `--force`, never while the node is unreachable.
 - Bad platform object: revert and sync `gb-dev-platform`; if the NetworkPolicy fence is in doubt, scale the server to 0 first.

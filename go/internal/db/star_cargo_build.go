@@ -15,10 +15,15 @@ type StarCargoBuild struct {
 	Allocations []FactoryAllocation
 	Ships       []*model.Ship
 	Config      *config.Config
+	Pinned      ShipPins `json:"-"`
 }
 
 func (s *Store) StarCargoBuildCandidates(count int) ([]FactoryAllocation, error) {
-	return s.constructionShipCandidates(count)
+	return s.StarCargoBuildCandidatesWithPins(count, nil)
+}
+
+func (s *Store) StarCargoBuildCandidatesWithPins(count int, pinned ShipPins) ([]FactoryAllocation, error) {
+	return s.constructionShipCandidates(count, pinned)
 }
 
 func (s *Store) CommitStarCargoBuild(in StarCargoBuild) (CommandOutcome, error) {
@@ -28,6 +33,7 @@ func (s *Store) CommitStarCargoBuild(in StarCargoBuild) (CommandOutcome, error) 
 }
 
 func prepareStarCargoBuild(in StarCargoBuild) (out preparedFactoryBuild, err error) {
+	out.pinned = in.Pinned
 	if len(in.Allocations) < 1 || len(in.Allocations) > 2 {
 		return out, commandError(CommandInvalid)
 	}

@@ -773,6 +773,7 @@ func TestCarrierProbeHangarCommands(t *testing.T) {
 				t.Fatal("incorrect occupied space", b, err)
 			}
 
+			nextID := uint32(78)
 			if tc.scrap {
 				// The legacy AP charge is still volatile. Then model a
 				// persisted AP boundary while the corpse remains linked.
@@ -789,13 +790,14 @@ func TestCarrierProbeHangarCommands(t *testing.T) {
 						t.Fatal("turn retained scrapped occupancy or head", b, e)
 					}
 				})
+				nextID = 76            // The persisted turn retired the scrapped hold member.
 				f.command(t, "cs #77") // The session directory is volatile across restart.
 				// A turn may order live children differently. Check the
 				// exact new insertion against the post-turn Carrier.
 			}
-			child, carrier := expectedProbe(t, f, 78)
+			child, carrier := expectedProbe(t, f, nextID)
 			want := factoryBuildRecords(t, f)
-			expectProbeRecords(t, want, child, carrier, false)
+			expectProbeRecords(t, want, child, carrier, tc.scrap)
 			msg := f.command(t, "build :")
 			if f.state.Mode() != ModeServing || msg != "" || !reflect.DeepEqual(want, factoryBuildRecords(t, f)) {
 				t.Fatalf("expected a complete successful build after %s, got %q (%v)", tc.name, msg, f.state.Mode())

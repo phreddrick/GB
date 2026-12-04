@@ -95,7 +95,7 @@ func (s *State) stageStarCargoBuild(p, g int, kind model.ShipType, count int) (s
 	var tickets []db.FactoryAllocation
 	var numbers []uint32
 	if affordable != 0 {
-		tickets, err = s.store.StarCargoBuildCandidates(affordable)
+		tickets, err = s.store.StarCargoBuildCandidatesWithPins(affordable, s.liveShipNumberPinned)
 		var ce *db.CommandError
 		if errors.As(err, &ce) && ce.Code == db.CommandStale {
 			return stagedShipBuild{}, true, nil
@@ -104,7 +104,7 @@ func (s *State) stageStarCargoBuild(p, g int, kind model.ShipType, count int) (s
 			return stagedShipBuild{}, false, err
 		}
 		for _, ticket := range tickets {
-			if s.ships[ticket.Number] != nil {
+			if s.shipBuildIDPinned(ticket) {
 				return stagedShipBuild{}, true, nil
 			}
 			numbers = append(numbers, ticket.Number)
@@ -120,7 +120,7 @@ func (s *State) stageStarCargoBuild(p, g int, kind model.ShipType, count int) (s
 	return stagedShipBuild{
 		workspace: w, children: change.Ships, notice: change.Notice,
 		commit: func() (db.CommandOutcome, error) {
-			return s.store.CommitStarCargoBuild(db.StarCargoBuild{Input: in, Allocations: tickets, Ships: change.Ships, Config: s.cfg})
+			return s.store.CommitStarCargoBuild(db.StarCargoBuild{Input: in, Allocations: tickets, Pinned: s.liveShipNumberPinned, Ships: change.Ships, Config: s.cfg})
 		},
 	}, false, nil
 }

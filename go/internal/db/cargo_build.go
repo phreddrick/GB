@@ -15,6 +15,7 @@ type CargoCarrierBuild struct {
 	Allocation FactoryAllocation
 	Child      *model.Ship
 	Config     *config.Config
+	Pinned     ShipPins `json:"-"`
 }
 
 func (s *Store) CommitCargoCarrier(in CargoCarrierBuild) (CommandOutcome, error) {
@@ -22,6 +23,7 @@ func (s *Store) CommitCargoCarrier(in CargoCarrierBuild) (CommandOutcome, error)
 }
 
 func prepareCargoBuild(in CargoCarrierBuild) (out preparedFactoryBuild, err error) {
+	out.pinned = in.Pinned
 	ctx := in.Input
 	child, e := commandrules.PlanCargoBuild(ctx, in.Allocation.Number, in.Config)
 	if e != nil || !reflect.DeepEqual(child, in.Child) {

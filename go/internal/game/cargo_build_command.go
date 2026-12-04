@@ -132,7 +132,7 @@ func (s *State) cargoBuildStage(p, g int) (*commandWorkspace, db.CargoCarrierBui
 	if e != nil {
 		return w, in, false, e
 	}
-	in = db.CargoCarrierBuild{Input: ctx, Allocation: ticket, Child: child, Config: s.cfg}
+	in = db.CargoCarrierBuild{Input: ctx, Allocation: ticket, Pinned: s.liveShipNumberPinned, Child: child, Config: s.cfg}
 	return w, in, false, nil
 }
 
@@ -146,12 +146,16 @@ type stagedShipBuild struct {
 }
 
 func (s *State) shipBuildCandidate() (db.FactoryAllocation, bool, error) {
-	ticket, e := s.store.PlanetFactoryCandidate()
+	ticket, e := s.store.PlanetFactoryCandidateWithPins(s.liveShipNumberPinned)
 	var ce *db.CommandError
 	if errors.As(e, &ce) && ce.Code == db.CommandStale {
 		return ticket, true, nil
 	}
-	return ticket, e == nil && s.ships[ticket.Number] != nil, e
+	return ticket, e == nil && s.shipBuildIDPinned(ticket), e
+}
+
+func (s *State) shipBuildIDPinned(ticket db.FactoryAllocation) bool {
+	return s.ships[ticket.Number] != nil || ticket.Reclaimed && s.liveShipNumberPinned(ticket.Number)
 }
 
 func (s *State) stageCargoCarrier(p, g int) (stagedShipBuild, bool, error) {

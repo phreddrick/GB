@@ -85,7 +85,7 @@ func (s *State) probeBuildStage(p, g int) (*commandWorkspace, db.CarrierProbeBui
 	if e != nil {
 		return w, in, false, e
 	}
-	in = db.CarrierProbeBuild{Input: ctx, Allocation: ticket, Child: child, Config: s.cfg}
+	in = db.CarrierProbeBuild{Input: ctx, Allocation: ticket, Pinned: s.liveShipNumberPinned, Child: child, Config: s.cfg}
 	return w, in, false, nil
 }
 

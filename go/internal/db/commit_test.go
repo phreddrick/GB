@@ -360,22 +360,47 @@ func TestCommitWorldPopsExactlyTheStagedFreeNumbers(t *testing.T) {
 		t.Fatalf("max ship %d", max)
 	}
 	before, _ := s.WorldDigest()
+	pool, err := s.TurnShipAllocator()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := pool.Next(nil)
+	if err != nil || first.Number != 9 {
+		t.Fatalf("first allocation %+v: %v", first, err)
+	}
+	second, err := pool.Next(nil)
+	if err != nil || second.Number != 7 {
+		t.Fatalf("second allocation %+v: %v", second, err)
+	}
+	c.Ships[9] = &model.Ship{Number: 9, Alive: true}
+	c.Ships[7] = &model.Ship{Number: 7, Alive: true}
 	// A mismatch (claiming 7 was popped first) writes nothing.
 	bad := *c
-	bad.ShipFreePops = []uint32{7}
+	bad.ShipAllocations = []TurnShipReservation{{Ticket: second}}
 	if _, err := s.CommitWorld(&bad); !errors.Is(err, ErrFreeListMismatch) {
-		t.Fatalf("mismatched pops: %v", err)
+		t.Fatalf("commit out of LIFO order: %v", err)
 	}
-	if d, _ := s.WorldDigest(); d != before {
-		t.Fatal("mismatched commit changed the store")
+	if after, _ := s.WorldDigest(); after != before {
+		t.Fatalf("failed commit mutated the world")
 	}
-	// Claiming more than the list holds writes nothing.
-	bad.ShipFreePops = []uint32{9, 7, 1}
+	bad.ShipAllocations = []TurnShipReservation{{Ticket: first}, {Ticket: second}, {Ticket: second}}
 	if _, err := s.CommitWorld(&bad); !errors.Is(err, ErrFreeListMismatch) {
-		t.Fatalf("over-popped: %v", err)
+		t.Fatalf("commit reused a reservation: %v", err)
 	}
-	// The correct pop order is consumed with the commit.
-	c.ShipFreePops = []uint32{9}
+
+	// An allocation alone is not a durable creation.
+	delete(c.Ships, 9)
+	c.ShipAllocations = []TurnShipReservation{{Ticket: first}}
+	if _, err := s.CommitWorld(c); !errors.Is(err, ErrFreeListMismatch) {
+		t.Fatalf("commit consumed a slot without a replacement row: %v", err)
+	}
+	if after, _ := s.WorldDigest(); after != before {
+		t.Fatal("missing replacement row changed durable state")
+	}
+	c.Ships[9] = &model.Ship{Number: 9, Alive: true}
+
+	delete(c.Ships, 7)
+	c.ShipAllocations = []TurnShipReservation{{Ticket: first}}
 	if _, err := s.CommitWorld(c); err != nil {
 		t.Fatal(err)
 	}

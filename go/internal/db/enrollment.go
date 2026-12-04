@@ -87,6 +87,7 @@ type Enrollment struct {
 	ExpectedStar       *model.Star
 	ExpectedChain      []*model.Ship
 	Ticket             EnrollmentShip
+	Pinned             ShipPins `json:"-"`
 	CapitalX, CapitalY uint8
 }
 
@@ -552,7 +553,7 @@ func enrollmentPreconditions(tx *bolt.Tx, in Enrollment) error {
 	}); e != nil {
 		return e
 	}
-	ticket, e := enrollmentShipTx(tx)
+	ticket, e := enrollmentShipTx(tx, in.Pinned)
 	if e != nil {
 		return e
 	}
