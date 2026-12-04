@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <limits.h>
 
 #define EXTERN            /* this translation unit owns the game globals */
 #include "vars.h"
@@ -126,7 +127,7 @@ static void gen_planet_guns(void)
 {
     static const int pts[] = { 0, 1, 4, 5, 999, 1000, 1001, 1999, 2000,
                                4999, 5000, 10000, 19999, 20000, 20001, 50000,
-                               100000, 1275, 1275000 };
+                               100000, 1275, 1275000, INT_MAX };
     FILE *f = open_csv("planet_guns", "points,guns,rng");
     int i, n = 0;
     for (i = 0; i < (int)(sizeof pts / sizeof pts[0]); i++) {

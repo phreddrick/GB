@@ -13,15 +13,6 @@
 # (code-review id CR-nn, or GD-nn for defects found by the golden tests and
 # described in known-defects.md), reason, phase_to_fix, since (date added).
 
-- id: golden/planet_guns
-  test: TestGolden/planet_guns
-  package: internal/game
-  expected: test/golden/expected/planet_guns.csv
-  finding: CR-26
-  reason: planetGuns returns mob/5 capped at 255; C planet_guns returns MIN(20, points/1000)
-  phase_to_fix: 3c
-  since: 2026-10-28
-
 - id: combat/cew-strength-multiplier
   test: TestCEWCallSite
   package: internal/game
