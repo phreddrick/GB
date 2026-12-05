@@ -1,3 +1,4 @@
+import { httpsFixture, checkDevHTTPS } from "./dev-https.mjs";
 import assert from "node:assert/strict";
 import { checkPlayerSurvey, checkSurveyRecovery } from "./planet-survey.mjs";
 import { execFileSync } from "node:child_process";
@@ -42,10 +43,12 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
   }
   const manifestFile = join(dir, "authority.json");
   await writeFile(manifestFile, JSON.stringify(manifest), { mode: 0o600 });
-  const game = await startGame({ ...env, GB_ENROLL_AUTHORITY_FILE: manifestFile });
+  const hosted = await httpsFixture(t, dir, await freePort());
+  const game = await startGame({ ...env, ...hosted.env, GB_ENROLL_AUTHORITY_FILE: manifestFile }, ["-dev-browser"]);
   const placements = players.map(p => JSON.parse(ctl("enroll", "-f", p.path)).result.placement);
   assert.notEqual(placements[0].home_star, placements[1].home_star);
 
+  await t.test("private HTTPS serves real Go cost, status and two actor-scoped home and survey views", () => checkDevHTTPS(hosted, players, placements, playerURL));
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", e => errors.push(e.name));

@@ -3,14 +3,14 @@
   "info": {
     "title": "Galactic Bloodshed Go-owned browser and enrollment contract",
     "version": "1.0.0",
-    "description": "JSON-form YAML 1.2. Go racegen rules are authoritative. Duplicate or unknown properties, null values, trailing JSON, malformed numbers and incorrect fixed-array lengths are rejected. The local species editor uses the loopback gb-local-client adapter. Public signup remains future work. No PENDING/ACTIVE/FAILED durable enrollment lifecycle exists."
+    "description": "JSON-form YAML 1.2. Go racegen rules are authoritative. Duplicate or unknown properties, null values, trailing JSON, malformed numbers and incorrect fixed-array lengths are rejected. The local editor uses the loopback adapter. The optional private gb-dev listener also serves the editor. Public signup remains future work. No PENDING/ACTIVE/FAILED durable enrollment lifecycle exists."
   },
   "paths": {
     "/api/enroll/options": {
       "get": {
         "operationId": "get_api_enroll_options",
-        "x-availability": "loopback-client-adapter-only",
-        "description": "Served only by the loopback gb-local-client adapter using the Go options handler.",
+        "x-availability": "loopback-adapter-or-private-dev-browser",
+        "description": "The loopback adapter and the explicitly enabled private dev browser serve the same Go options.",
         "responses": {
           "200": {
             "description": "Validated response",
@@ -38,8 +38,8 @@
     "/api/enroll/cost": {
       "post": {
         "operationId": "post_api_enroll_cost",
-        "x-availability": "loopback-client-adapter-only",
-        "description": "Served only by the loopback gb-local-client adapter using the pure Go cost handler.",
+        "x-availability": "loopback-adapter-or-private-dev-browser",
+        "description": "The loopback adapter and private dev browser use the same Go cost handler. A preview does not persist game state.",
         "responses": {
           "200": {
             "description": "Validated response",
@@ -352,7 +352,7 @@
             }
           }
         },
-        "description": "Existing public player login, not registration. Strict 4096-byte JSON. Existing inactive governors and expired/revoked tokens are refused.",
+        "description": "Player sign-in accepts up to 4096 bytes of JSON. The private dev listener issues a read-only token with a separate signing key. Existing inactive governors and expired/revoked tokens are refused.",
         "responses": {
           "200": {
             "description": "Validated response",
@@ -379,7 +379,7 @@
     "/api/v1/me/home-system": {
       "get": {
         "operationId": "getMyHomeSystem",
-        "description": "Read the signed-in governor’s visible home system. Available on the numeric IPv4 loopback player listener and through the local browser adapter. No selectors.",
+        "description": "Read the signed-in governor’s visible home system. Available on the numeric IPv4 loopback player listener, through the local browser adapter, and on the separately enabled private dev browser listener. No selectors.",
         "security": [
           {
             "playerBearer": []
@@ -411,7 +411,7 @@
     "/api/v1/me/home-system/planets/{orbit}/survey": {
       "get": {
         "operationId": "getMyPlanetSurvey",
-        "description": "Read a visible orbit within the authenticated governor’s home system on numeric IPv4 loopback. Sector coordinates are zero-based. Only caller-owned sectors and per-race holdings are returned.",
+        "description": "Read a visible orbit within the authenticated governor’s home system through the local loopback client or private dev listener. Sector coordinates are zero-based. Only caller-owned sectors and per-race holdings are returned.",
         "security": [
           {
             "playerBearer": []
@@ -458,7 +458,7 @@
     "/api/local/sign-in-options": {
       "get": {
         "operationId": "getLocalSignInOptions",
-        "description": "Loopback browser adapter only. Static display names supplied by the local operator. An empty list enables typed sign-in. This route reads no player state.",
+        "description": "The loopback adapter serves static display names supplied by its operator. The private dev browser always returns an empty list. An empty list enables typed sign-in. This route reads no player state.",
         "responses": {
           "200": {
             "description": "Local display choices",

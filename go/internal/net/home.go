@@ -14,6 +14,10 @@ import (
 const surveyPattern = "/api/v1/me/home-system/planets/{orbit}/survey"
 
 func (srv *Server) handleHomeRead(w http.ResponseWriter, r *http.Request) {
+	srv.homeRead(w, r, []byte(srv.cfg.JWTSecret))
+}
+
+func (srv *Server) homeRead(w http.ResponseWriter, r *http.Request, key []byte) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
@@ -29,7 +33,7 @@ func (srv *Server) handleHomeRead(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "sign in required", http.StatusUnauthorized)
 		return
 	}
-	claims, err := srv.parseToken(token)
+	claims, err := parseToken(key, token)
 	if err != nil {
 		http.Error(w, "sign in required", http.StatusUnauthorized)
 		return

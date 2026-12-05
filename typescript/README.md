@@ -60,3 +60,7 @@ This implements the planet-with-sectors read in the Phase 4c browser design. Go 
 ## Browser check
 
 From `typescript/`, run `npm ci`, then `npx playwright install chromium` and `npm test`. To use an installed Chrome, run `CHROME_BIN=/usr/bin/google-chrome npm test` instead of installing Chromium. The test builds the Go executables, starts both components on loopback, checks valid and invalid designs and draft persistence, and verifies empty, serving and disconnected game states. It also checks Retry after malformed responses and recovery of stale draft selections. Home System cases cover independent player assets, rejected sign-in, read failures, empty views, retry, and session loss. Ports are selected dynamically. It removes its temporary database and binaries on exit.
+
+## Private dev hosting
+
+The optional Kubernetes variant serves the same three pages on a dedicated HTTPS origin. Hosted sign-in always uses typed entry. Its token can read Home and Survey on that origin only. The release archive, private ingress inputs and offline checks are documented in the [dev browser hosting guide](../docs/operations/dev-browser.md).

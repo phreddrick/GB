@@ -1,0 +1,36 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: gb-dev
+# The engine digest, volume, player and admin interfaces come from the real
+# dev entry point. Activation requires a published image with -dev-browser.
+resources:
+  - ../../../apps/dev/server
+  - service.yaml
+  - ingress.yaml
+  - middleware.yaml
+configMapGenerator:
+  - name: gb-browser-bundle
+    files: [browser.zip]
+    options:
+      immutable: true
+  - name: gb-browser-policy
+    envs: [browser.env]
+patches:
+  - path: image-guard.json
+    target: {kind: StatefulSet, name: gb-engine}
+  - path: engine.yaml
+replacements:
+  - source:
+      kind: ConfigMap
+      name: gb-browser-policy
+      fieldPath: data.GB_DEV_BROWSER_HOST
+    targets:
+      - select: {kind: Ingress, name: gb-browser}
+        fieldPaths: [spec.rules.0.host, spec.tls.0.hosts.0]
+  - source:
+      kind: ConfigMap
+      name: gb-browser-policy
+      fieldPath: data.GB_DEV_BROWSER_CLIENT_CIDR
+    targets:
+      - select: {kind: Middleware, name: gb-browser-private}
+        fieldPaths: [spec.ipAllowList.sourceRange.0]

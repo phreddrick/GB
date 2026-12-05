@@ -61,8 +61,8 @@ test("browser uses real Go rules and follows a disposable game through startup a
   const gamePort = await freePort();
   const player = "http://127.0.0.1:" + gamePort;
   const database = join(dir, "universe.db");
-  async function startGame(extraEnv = {}) {
-    const server = start(join(dir, "gb-server"), [], dir, {
+  async function startGame(extraEnv = {}, args = []) {
+    const server = start(join(dir, "gb-server"), args, dir, {
       GB_DB_PATH: database, GB_ADDR: "127.0.0.1:" + gamePort, GB_ADMIN_ADDR: "",
       GB_JWT_SECRET: randomBytes(48).toString("hex"), ...extraEnv,
     });

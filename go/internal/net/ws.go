@@ -92,7 +92,7 @@ func (srv *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing token", http.StatusUnauthorized)
 		return
 	}
-	claims, err := srv.parseToken(tokenStr)
+	claims, err := parseToken([]byte(srv.cfg.JWTSecret), tokenStr)
 	if err != nil {
 		http.Error(w, "invalid token", http.StatusUnauthorized)
 		return

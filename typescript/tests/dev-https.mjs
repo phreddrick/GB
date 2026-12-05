@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+export async function httpsFixture(t, dir, port) {
+  const bundle = join(dir, "browser.zip");
+  execFileSync("python3", [fileURLToPath(new URL("../scripts/package-browser.py", import.meta.url)), bundle]);
+  const edge = join(dir, "https-edge");
+  execFileSync("go", ["build", "-o", edge, fileURLToPath(new URL("./fixtures/https-edge.go", import.meta.url))]);
+  const child = spawn(edge, [String(port)], { stdio: ["pipe", "pipe", "inherit"] });
+  const exited = new Promise((resolve, reject) => { child.once("exit", resolve); child.once("error", reject); });
+  t.after(async () => { child.stdin.end(); await exited; });
+  const lines = createInterface({ input: child.stdout });
+  const { value, done } = await lines[Symbol.asyncIterator]().next();
+  if (done) throw new Error("HTTPS fixture exited before startup");
+  const { url, spki } = JSON.parse(value);
+  const env = {
+    GB_DEV_BROWSER_NAMESPACE: "gb-dev", GB_DEV_BROWSER_HOST: new URL(url).host,
+    GB_DEV_BROWSER_ADDR: "127.0.0.1:" + port, GB_DEV_BROWSER_DIR: dir,
+    GB_DEV_BROWSER_SHA256: createHash("sha256").update(await readFile(bundle)).digest("hex"),
+    GB_DEV_BROWSER_CLIENT_CIDR: "10.23.45.67/32",
+  };
+  return { url, spki, env };
+}
+
+export async function checkDevHTTPS(fixture, players, placements, playerURL) {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined,
+    args: ["--ignore-certificate-errors-spki-list=" + fixture.spki] });
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.name));
+    await page.goto(fixture.url + "/racegen/");
+    await page.getByText("Valid design", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.isSecureContext), true);
+    await page.getByLabel("Name", { exact: true }).fill("Hosted draft");
+    await page.reload();
+    assert.equal(await page.getByLabel("Name", { exact: true }).inputValue(), "Hosted draft");
+    await page.getByRole("link", { name: "Game status" }).click();
+    await page.getByText("SERVING", { exact: true }).waitFor();
+    await page.getByRole("link", { name: "Home system" }).click();
+    for (const [i, player] of players.entries()) {
+      await page.getByRole("textbox", { name: "Race name" }).fill(player.name);
+      await page.getByLabel("Race password", { exact: true }).fill(player.passwords[0]);
+      await page.getByLabel("Governor password", { exact: true }).fill(player.passwords[1]);
+      const home = page.waitForResponse(fixture.url + "/api/v1/me/home-system");
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      const response = await home;
+      assert.equal(response.status(), 200);
+      assert.equal(response.headers()["cache-control"], "no-store");
+      const authorization = await response.request().headerValue("authorization");
+      const gameplay = await fetch(playerURL + "/ws", { headers: { Authorization: authorization } });
+      assert.equal(gameplay.status, 401);
+      const { race, system } = await response.json();
+      assert.equal(race, player.name);
+      assert.deepEqual(system.ships.map(s => s.number), [placements[i].government_ship]);
+      const planet = system.planets.find(p => p.home);
+      const survey = page.waitForResponse(fixture.url + "/api/v1/me/home-system/planets/" + planet.orbit + "/survey");
+      await page.getByRole("button", {name: `Survey ${planet.name}, orbit ${planet.orbit}`, exact:true}).click();
+      const result = await survey;
+      assert.equal(result.status(), 200);
+      assert.equal(result.headers()["cache-control"], "no-store");
+      const map = await result.json();
+      assert.equal(map.star, system.name);
+      assert.equal(map.sectors.length, planet.sectors);
+      const hidden = planet.orbit === 1 ? 2 : 1;
+      assert.ok(!system.planets.some(p => p.orbit === hidden));
+      const refused = await page.evaluate(async ({ hidden, authorization }) => {
+        const r = await fetch("/api/v1/me/home-system/planets/" + hidden + "/survey", {
+          headers: { Authorization: authorization },
+        });
+        return [r.status, r.headers.get("cache-control")];
+      }, { hidden, authorization });
+      assert.deepEqual(refused, [404, "no-store"]);
+      await page.getByRole("heading", { name: "Planetary holdings" }).waitFor();
+      await page.getByRole("button", { name: "Sign out" }).click();
+    }
+    for (const [path, expected] of [["/api/v1/me/home-system",401],["/ws",404],["/admin/v1/status",404],["/api/enroll",404]]) {
+      assert.deepEqual(await page.evaluate(async path => {
+        const r = await fetch(path); return [r.status, r.headers.get("cache-control")];
+      }, path), [expected,"no-store"]);
+    }
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+}
