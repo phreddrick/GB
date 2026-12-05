@@ -646,20 +646,26 @@ func (f *fakeEngine) HomeSystem(context.Context, Identity) (engine.HomeView, err
 	return engine.HomeView{}, engine.ErrNotServing
 }
 
+func (f *fakeEngine) PlanetSurvey(context.Context, Identity, int) (engine.PlanetSurvey, error) {
+	return engine.PlanetSurvey{}, engine.ErrNotServing
+}
+
 func TestHomeRouteLoopbackOnly(t *testing.T) {
 	for _, host := range []string{"0.0.0.0", "localhost", "127.0.0.1"} {
 		cfg := testCfg(t, nil)
 		cfg.Host = host
 		h := New(cfg, newFakeEngine(), Options{}).Handler()
-		r := httptest.NewRequest("GET", "/api/v1/me/home-system", nil)
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		want := http.StatusNotFound
-		if host == "127.0.0.1" {
-			want = http.StatusUnauthorized
-		}
-		if w.Code != want {
-			t.Errorf("listener %s: status %d want %d", host, w.Code, want)
+		for _, path := range []string{"/api/v1/me/home-system", "/api/v1/me/home-system/planets/1/survey"} {
+			r := httptest.NewRequest("GET", path, nil)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			want := http.StatusNotFound
+			if host == "127.0.0.1" {
+				want = http.StatusUnauthorized
+			}
+			if w.Code != want {
+				t.Errorf("listener %s %s: status %d want %d", host, path, w.Code, want)
+			}
 		}
 	}
 }

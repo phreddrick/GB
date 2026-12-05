@@ -3,12 +3,45 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { Layout } from "../../shared/Layout";
 import type { components } from "../../shared/contract";
-import { isHomeView, isLoginToken } from "../../shared/validators.js";
+import { isHomeView, isLoginToken, isLocalSignInOptions } from "../../shared/validators.js";
+import { PlanetSurvey, surveyForOrbit } from "./PlanetSurvey";
 import "./style.css";
 
 type Login = components["schemas"]["Login"];
 type View = components["schemas"]["HomeView"];
 const privateRequest: RequestInit = { credentials: "omit", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer" };
+
+function RaceName() {
+  const [names, setNames] = useState<string[]>([]);
+  const [choice, setChoice] = useState<string>();
+  const [typed, setTyped] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch("/api/local/sign-in-options", { ...privateRequest, signal: controller.signal });
+        if (!response.ok) return;
+        const options: unknown = await response.json();
+        if (!controller.signal.aborted && isLocalSignInOptions(options)) setNames(options.species);
+      } catch { /* Optional local configuration. Typed sign-in stays available. */ }
+    }
+    void load();
+    return () => controller.abort();
+  }, []);
+  const selected = choice ?? names[0] ?? "";
+  return <>
+    {names.length > 0 && <label>Race name
+      <select name={selected ? "race" : undefined} value={selected} onChange={e => setChoice(e.target.value)}>
+        {names.map(name => <option key={name} value={name}>{name}</option>)}
+        <option value="">Other race…</option>
+      </select>
+    </label>}
+    {!selected && <label>{names.length ? "Other race name" : "Race name"}
+      <input name="race" autoComplete="username" value={typed} required
+        onChange={e => { setTyped(e.target.value); setChoice(""); }} />
+    </label>}
+  </>;
+}
 
 function SignIn({ busy, message, submit }: { busy: boolean; message: string; submit: (login: Login) => void }) {
   const [legacy, setLegacy] = useState(false);
@@ -26,7 +59,7 @@ function SignIn({ busy, message, submit }: { busy: boolean; message: string; sub
   return <section className="panel home-login"><h2>Player sign-in</h2>
     <form onSubmit={signIn}>
       <div className="fields">
-        <label>Race name<input name="race" autoComplete="username" required /></label>
+        <RaceName />
         <label>Governor number<input name="governor" type="number" min="0" max="5" defaultValue="0" required /></label>
       </div>
       <label>Race password<input name="race_password" type="password" autoComplete="off" required /></label>
@@ -39,7 +72,7 @@ function SignIn({ busy, message, submit }: { busy: boolean; message: string; sub
   </section>;
 }
 
-function SystemView({ view }: { view: View }) {
+function SystemView({ view, select }: { view: View; select: (orbit: number) => void }) {
   const system = view.system;
   if (!system) return <section className="panel"><h2>No visible home system</h2>
     <p>This governor has no explored home system assigned to them.</p></section>;
@@ -50,7 +83,7 @@ function SystemView({ view }: { view: View }) {
     <div className="system-columns">
       <section className="panel"><h2>Explored planets</h2>
         {system.planets.length ? <ol className="orbits">{system.planets.map(p =>
-          <li key={p.orbit}><span className="orbit-number">Orbit {p.orbit}</span><div><strong>{p.name}</strong>
+          <li key={p.orbit}><span className="orbit-number">Orbit {p.orbit}</span><div><button className="planet-link" aria-label={`Survey ${p.name}, orbit ${p.orbit}`} onClick={() => select(p.orbit)}>{p.name}</button>
             {p.home && <small>Homeworld</small>}</div><span>{p.sectors} controlled {p.sectors === 1 ? "sector" : "sectors"}</span></li>
         )}</ol> : <p>No explored planets in view.</p>}
       </section>
@@ -71,10 +104,12 @@ function Home() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [view, setView] = useState<View>();
+  const [orbit, setOrbit] = useState<number>();
+  const [survey, setSurvey] = useState<components["schemas"]["PlanetSurvey"]>();
   function clearSession(reason = "") {
     pending.current?.abort();
     token.current = "";
-    setSignedIn(false); setView(undefined); setMessage(reason); setBusy(false);
+    setSignedIn(false); setView(undefined); setSurvey(undefined); setOrbit(undefined); setMessage(reason); setBusy(false);
   }
   useEffect(() => {
     // Clear the view and credentials before the browser can cache a page for Back.
@@ -83,12 +118,12 @@ function Home() {
     return () => { window.removeEventListener("pagehide", leave); pending.current?.abort(); };
   }, []);
 
-  async function request(login?: Login) {
+  async function request(selected?: number, login?: Login) {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
     const options = { ...privateRequest, signal: controller.signal };
-    setView(undefined); setMessage(""); setBusy(true);
+    setOrbit(selected); setSurvey(undefined); setView(undefined); setMessage(""); setBusy(true);
     try {
       if (login) {
         const response = await fetch("/auth/login", { ...options, method: "POST",
@@ -104,27 +139,39 @@ function Home() {
         token.current = session.token;
         setSignedIn(true);
       }
-      const response = await fetch("/api/v1/me/home-system", { ...options, headers: { Authorization: "Bearer " + token.current } });
+      const home = "/api/v1/me/home-system";
+      const response = await fetch(selected === undefined ? home : `${home}/planets/${selected}/survey`, { ...options, headers: { Authorization: "Bearer " + token.current } });
       if (controller.signal.aborted) return;
       if (response.status === 401) { clearSession("Session expired or revoked. Sign in again."); return; }
+      if (selected !== undefined && response.status === 404) { setMessage("This planet is no longer visible."); return; }
       if (!response.ok) throw new Error();
       const data: unknown = await response.json();
-      if (!isHomeView(data)) throw new Error();
-      if (!controller.signal.aborted) setView(data);
+      if (controller.signal.aborted) return;
+      if (selected !== undefined) {
+        if (!surveyForOrbit(data, selected)) throw new Error();
+        setSurvey(data);
+      } else {
+        if (!isHomeView(data)) throw new Error();
+        setView(data);
+      }
     } catch {
-      if (!controller.signal.aborted) setMessage(token.current ? "Home system unavailable. Retry to load a fresh view." : "Sign-in service unavailable. Try again.");
+      if (!controller.signal.aborted) {
+        if (selected !== undefined) setMessage("Survey unavailable. Retry to load a fresh view.");
+        else setMessage(token.current ? "Home system unavailable. Retry to load a fresh view." : "Sign-in service unavailable. Try again.");
+      }
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
   }
-  return <Layout title="Home system">{signedIn ? <>
-    <div className="session-bar"><span>{view && <>{view.race} · Governor {view.governor}</>}</span><div>
-      <button disabled={busy} onClick={() => void request()}>{message ? "Retry" : "Refresh"}</button>
+  return <Layout title={orbit === undefined ? "Home system" : "Planet survey"}>{signedIn ? <>
+    <div className="session-bar"><span>{orbit !== undefined && <button className="planet-link" onClick={() => void request()}>Back to home system</button>}{view && <>{view.race} · Governor {view.governor}</>}</span><div>
+      <button disabled={busy} onClick={() => void request(orbit)}>{message ? "Retry" : "Refresh"}</button>
       <button className="secondary" onClick={() => clearSession()}>Sign out</button>
     </div></div>
-    {busy && <p role="status">Reading home system…</p>}
+    {busy && <p role="status">{orbit === undefined ? "Reading home system…" : "Reading planet survey…"}</p>}
     {message && <p role="alert" className="problem">{message}</p>}
-    {view && <SystemView view={view} />}
-  </> : <SignIn busy={busy} message={message} submit={login => void request(login)} />}</Layout>;
+    {view && <SystemView view={view} select={n => void request(n)} />}
+    {survey && <PlanetSurvey survey={survey} />}
+  </> : <SignIn busy={busy} message={message} submit={login => void request(undefined, login)} />}</Layout>;
 }
 createRoot(document.getElementById("root")!).render(<Home />);

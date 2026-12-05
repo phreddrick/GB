@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/phreddrick/GB/go/internal/engine"
+	"github.com/phreddrick/GB/go/internal/model"
 )
 
-func (srv *Server) handleHomeSystem(w http.ResponseWriter, r *http.Request) {
+const surveyPattern = "/api/v1/me/home-system/planets/{orbit}/survey"
+
+func (srv *Server) handleHomeRead(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
@@ -32,12 +36,26 @@ func (srv *Server) handleHomeSystem(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), welcomeWait)
 	defer cancel()
-	view, err := srv.game.HomeSystem(ctx, claims.identity())
+	var view any
+	if selected := r.PathValue("orbit"); selected != "" {
+		orbit, parseErr := strconv.Atoi(selected)
+		if parseErr != nil || orbit < 1 || orbit > model.MaxPlanets || strconv.Itoa(orbit) != selected {
+			http.NotFound(w, r)
+			return
+		}
+		view, err = srv.game.PlanetSurvey(ctx, claims.identity(), orbit)
+	} else {
+		view, err = srv.game.HomeSystem(ctx, claims.identity())
+	}
+	if errors.Is(err, engine.ErrSurveyNotFound) {
+		http.NotFound(w, r)
+		return
+	}
 	if errors.Is(err, engine.ErrSessionRevoked) {
 		http.Error(w, "sign in required", http.StatusUnauthorized)
 		return
 	}
-	if err != nil {
+	if err != nil || srv.draining.Load() {
 		http.Error(w, "home system unavailable", http.StatusServiceUnavailable)
 		return
 	}

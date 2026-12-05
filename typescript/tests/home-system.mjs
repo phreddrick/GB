@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkPlayerSurvey, checkSurveyRecovery } from "./planet-survey.mjs";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { writeFile, readFile } from "node:fs/promises";
@@ -6,7 +7,7 @@ import { join } from "node:path";
 
 // Two real placements using the same seeded universe as the Go acceptance suite.
 // Only this test process receives the operator credential; the browser uses player sign-in.
-export async function checkHomeSystem({ t, dir, browser, url, startGame, freePort }) {
+export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, startAdapter, startGame, freePort }) {
   const adminPort = await freePort();
   const token = randomBytes(32).toString("hex");
   const env = { GB_DB_PATH: join(dir, "home.db"), GB_ADMIN_ADDR: "127.0.0.1:" + adminPort, GB_ADMIN_TOKEN: token };
@@ -19,7 +20,7 @@ export async function checkHomeSystem({ t, dir, browser, url, startGame, freePor
   await fresh.stop();
   const manifest = { schema_version: 1, operator_id: "browser-fixture", game_id: gameID, bootstrap_enabled: true, accounts: [] };
   const players = [];
-  const options = await (await fetch(url + "/api/enroll/options")).json();
+  const options = await (await fetch(defaultURL + "/api/enroll/options")).json();
   for (const name of ["Antares", "Vesper"]) {
     const account = name.toLowerCase();
     const passwords = [randomBytes(24).toString("hex"), randomBytes(24).toString("hex")];
@@ -48,13 +49,50 @@ export async function checkHomeSystem({ t, dir, browser, url, startGame, freePor
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", e => errors.push(e.name));
-  async function signIn(p, correct = true) {
-    await page.getByLabel("Race name").fill(p.name);
+  const optionsPath = "/api/local/sign-in-options";
+  const url = await startAdapter(players.map(p => p.name));
+  async function passwords(p, correct = true) {
     await page.getByLabel("Race password", { exact: true }).fill(p.passwords[0]);
     await page.getByLabel("Governor password", { exact: true }).fill(correct ? p.passwords[1] : "wrong");
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
   }
+  async function signIn(p, correct = true) {
+    await page.getByRole("combobox", { name: "Race name", exact: true }).selectOption(p.name);
+    await passwords(p, correct);
+  }
+  await t.test("populated game with no demo names keeps typed sign-in", async () => {
+    const response = page.waitForResponse(defaultURL + optionsPath);
+    await page.goto(defaultURL + "/game/home/");
+    assert.deepEqual(await (await response).json(), { species: [] });
+    assert.equal((await fetch(playerURL + optionsPath)).status, 404);
+    assert.equal(await page.getByRole("combobox").count(), 0);
+    await page.getByRole("textbox", { name: "Race name" }).fill(players[0].name);
+    await passwords(players[0]);
+    await page.getByText("Homeworld", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Sign out" }).click();
+  });
+  await t.test("configured choices, other race and legacy sign-in use the existing login", async () => {
+    await page.goto(url + "/game/home/");
+    const select = page.getByRole("combobox", { name: "Race name", exact: true });
+    await select.waitFor();
+    assert.deepEqual(await select.locator("option").allTextContents(), ["Antares", "Vesper", "Other race…"]);
+    await select.selectOption("Antares");
+    await page.getByLabel("Legacy single-password account").check();
+    await page.getByLabel("Race password", { exact: true }).fill(players[0].passwords[0]);
+    const login = page.waitForResponse(url + "/auth/login");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    const denied = await login;
+    assert.equal(denied.status(), 401); // enrolled fixture requires both credentials
+    assert.deepEqual(Object.keys(denied.request().postDataJSON()).sort(), ["governor", "password", "race"]);
+    await page.getByLabel("Legacy single-password account").uncheck();
+    await select.selectOption("");
+    await page.getByRole("textbox", { name: "Other race name" }).fill(players[1].name);
+    await passwords(players[1]);
+    await page.getByText("Homeworld", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Sign out" }).click();
+  });
   const readURL = url + "/api/v1/me/home-system";
+  let lastSurvey;
   await t.test("two player sessions see only their own real placement; credentials stay out of browser storage", async () => {
     await page.goto(url + "/game/");
     await page.getByRole("link", { name: "Home system" }).click();
@@ -77,6 +115,7 @@ export async function checkHomeSystem({ t, dir, browser, url, startGame, freePor
       assert.equal(await page.getByText("#" + placements[1-i].government_ship, { exact: true }).count(), 0);
       assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie]), [0, 0, ""]);
       assert.equal(page.url(), url + "/game/home/");
+      lastSurvey = await checkPlayerSurvey(page, readURL, data.system, await response.request().headerValue("authorization"));
       if (i === 0) {
         if (process.env.GB_HOME_SCREENSHOT) await page.screenshot({ path: process.env.GB_HOME_SCREENSHOT, fullPage: true });
         await page.getByRole("button", { name: "Sign out" }).click();
@@ -86,6 +125,8 @@ export async function checkHomeSystem({ t, dir, browser, url, startGame, freePor
     }
     assert.notEqual(systems[0], systems[1]);
   });
+  await t.test("planet survey loading, empty surface, malformed reply, paused game and return",
+    () => checkSurveyRecovery(page, readURL, lastSurvey, ctl));
   await t.test("loading, empty and malformed views recover with a fresh authenticated read", async () => {
     let release;
     const gate = new Promise(resolve => { release = resolve; });
