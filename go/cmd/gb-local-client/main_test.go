@@ -1,0 +1,123 @@
+package main
+
+import (
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const browserAddr = "127.0.0.1:4173"
+
+func callLocal(h http.Handler, method, path, host string, origins ...string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, nil)
+	r.Host = host
+	for _, origin := range origins {
+		r.Header.Add("Origin", origin)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func TestLocalRoutes(t *testing.T) {
+	h := localHandler(browserAddr, 1, t.TempDir(), time.Second)
+	for _, tc := range []struct {
+		name, method, path, host string
+		origins                  []string
+		want                     int
+	}{
+		{"direct navigation", "GET", "/", browserAddr, nil, 302},
+		{"read options", "GET", "/api/enroll/options", browserAddr, nil, 200},
+		{"same origin", "GET", "/api/enroll/options", browserAddr, []string{"http://" + browserAddr}, 200},
+		{"other host", "GET", "/api/enroll/options", "other.invalid", nil, 403},
+		{"other origin", "GET", "/api/enroll/options", browserAddr, []string{"http://localhost:4173"}, 403},
+		{"multiple origins", "GET", "/api/enroll/options", browserAddr, []string{"http://" + browserAddr, "null"}, 403},
+		{"foreign cost", "POST", "/api/enroll/cost", browserAddr, []string{"null"}, 403},
+		{"cost rejects empty spec", "POST", "/api/enroll/cost", browserAddr, nil, 400},
+		{"options method", "POST", "/api/enroll/options", browserAddr, nil, 405},
+		{"cost method", "GET", "/api/enroll/cost", browserAddr, nil, 405},
+		{"status method", "POST", "/status", browserAddr, nil, 405},
+		{"ready method", "HEAD", "/readyz", browserAddr, nil, 405},
+		{"no signup", "POST", "/api/enroll", browserAddr, nil, 404},
+		{"no admin routes", "GET", "/admin/v1/status", browserAddr, nil, 404},
+		{"no other game routes", "GET", "/livez", browserAddr, nil, 404},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := callLocal(h, tc.method, tc.path, tc.host, tc.origins...).Code; got != tc.want {
+				t.Fatalf("got %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGameReads(t *testing.T) {
+	const body = `{"mode":"SERVING"}`
+	for _, tc := range []struct {
+		name, path, media, body string
+		upstream, want          int
+	}{
+		{"status", "/status", "application/json", body, 200, 200},
+		{"ready", "/readyz", "application/json; charset=utf-8", `{"ok":true}`, 200, 200},
+		{"not ready", "/readyz", "application/json", `{"ok":false}`, 503, 503},
+		{"status unavailable", "/status", "application/json", body, 503, 502},
+		{"ready failure", "/readyz", "application/json", body, 500, 502},
+		{"redirect", "/status", "application/json", body, 302, 502},
+		{"wrong content type", "/status", "text/html", body, 200, 502},
+		{"invalid JSON", "/status", "application/json", "{", 200, 502},
+		{"not an object", "/readyz", "application/json", "null", 503, 502},
+		{"oversize", "/status", "application/json", body + strings.Repeat(" ", maxGameBody), 200, 502},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.Method != "GET" || r.URL.RequestURI() != tc.path || r.Header.Get("Cookie") != "" {
+					t.Errorf("unexpected forwarded request %s %s", r.Method, r.URL.RequestURI())
+				}
+				w.Header().Set("Content-Type", tc.media)
+				if tc.upstream == 302 {
+					w.Header().Set("Location", "/elsewhere")
+				}
+				w.WriteHeader(tc.upstream)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			port := server.Listener.Addr().(*net.TCPAddr).Port
+			h := localHandler(browserAddr, port, t.TempDir(), time.Second)
+			r := httptest.NewRequest("GET", tc.path+"?port=1", nil)
+			r.Host = browserAddr
+			r.Header.Set("Cookie", "theme=dark")
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != tc.want || requests.Load() != 1 {
+				t.Fatalf("got HTTP %d and %d upstream requests", w.Code, requests.Load())
+			}
+			if tc.want != 502 && (w.Body.String() != tc.body || w.Header().Get("Content-Type") != "application/json") {
+				t.Fatal("expected unchanged JSON response")
+			}
+		})
+	}
+}
+
+func TestUnavailableGame(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	h := localHandler(browserAddr, server.Listener.Addr().(*net.TCPAddr).Port, t.TempDir(), 100*time.Millisecond)
+	if got := callLocal(h, "GET", "/readyz", browserAddr).Code; got != 502 {
+		t.Fatalf("body timeout returned %d", got)
+	}
+	server.Close()
+	if got := callLocal(h, "GET", "/status", browserAddr).Code; got != 502 {
+		t.Fatalf("connection failure returned %d", got)
+	}
+}

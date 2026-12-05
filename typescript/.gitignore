@@ -1,0 +1,5 @@
+node_modules/
+dist/
+racegen/contract.d.ts
+racegen/validators.js
+racegen/validators.d.ts
