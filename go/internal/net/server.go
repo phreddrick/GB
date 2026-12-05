@@ -29,6 +29,8 @@ type GameIface interface {
 	ValidateSession(ctx context.Context, ident Identity) (bool, error)
 	WelcomeSession(ctx context.Context, ident Identity) (string, error)
 
+	HomeSystem(ctx context.Context, ident Identity) (engine.HomeView, error)
+
 	// Command dispatch (replaces process_command in GB_server.c).
 	HandleCommand(ctx context.Context, playerNum, governor int, cmd string, sess Responder) error
 
@@ -125,6 +127,9 @@ func New(cfg *config.Config, g GameIface, opts Options) *Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", srv.handleWS)
 	mux.HandleFunc("/auth/login", srv.handleLogin)
+	if cfg.Host == "127.0.0.1" {
+		mux.HandleFunc("/api/v1/me/home-system", srv.handleHomeSystem)
+	}
 	mux.HandleFunc("/status", srv.handleStatus)
 	mux.HandleFunc("/livez", srv.HandleLivez)
 	mux.HandleFunc("/readyz", srv.HandleReadyz)
@@ -199,7 +204,7 @@ func (srv *Server) instrument(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		route := r.URL.Path
 		switch route {
-		case "/ws", "/auth/login", "/status", "/livez", "/readyz", "/api/enroll", "/enroll":
+		case "/api/v1/me/home-system", "/ws", "/auth/login", "/status", "/livez", "/readyz", "/api/enroll", "/enroll":
 		default:
 			route = "other"
 		}

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "types": "openapi-typescript ../api/openapi/gb-v1.yaml -o racegen/contract.d.ts && node scripts/response-validators.mjs",
+    "types": "openapi-typescript ../api/openapi/gb-v1.yaml -o shared/contract.d.ts && node scripts/response-validators.mjs",
     "build": "npm run types && tsc && vite build",
     "test": "npm run build && node --test tests/browser.test.mjs"
   },

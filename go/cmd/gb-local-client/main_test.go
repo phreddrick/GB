@@ -121,3 +121,35 @@ func TestUnavailableGame(t *testing.T) {
 		t.Fatalf("connection failure returned %d", got)
 	}
 }
+
+func TestPrivateRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		method, path string
+		want         int
+	}{
+		{"POST", "/api/v1/me/home-system", 405},
+		{"GET", "/api/v1/me/home-system?player=2", 400},
+		{"GET", "/api/v1/players/2/home-system", 404},
+		{"GET", "/api/v1/me/home-system/1", 404},
+		{"GET", "/auth/login", 405},
+		{"POST", "/auth/login?governor=1", 400},
+		{"POST", "/auth/login", 415},
+	} {
+		h := localHandler(browserAddr, 1, t.TempDir(), time.Second)
+		if got := callLocal(h, tc.method, tc.path, browserAddr).Code; got != tc.want {
+			t.Errorf("%s %s: %d", tc.method, tc.path, got)
+		}
+	}
+	h := localHandler(browserAddr, 1, t.TempDir(), time.Second)
+	if got := callLocal(h, "GET", "/api/v1/me/home-system", browserAddr, "http://elsewhere.invalid").Code; got != 403 {
+		t.Fatal(got)
+	}
+	r := httptest.NewRequest("POST", "/auth/login", strings.NewReader(strings.Repeat("x", 4097)))
+	r.Header.Set("Content-Type", "application/json")
+	r.Host = browserAddr
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 400 {
+		t.Fatal("oversized sign-in body", w.Code)
+	}
+}

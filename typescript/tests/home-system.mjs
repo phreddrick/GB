@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { writeFile, readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+// Two real placements using the same seeded universe as the Go acceptance suite.
+// Only this test process receives the operator credential; the browser uses player sign-in.
+export async function checkHomeSystem({ t, dir, browser, url, startGame, freePort }) {
+  const adminPort = await freePort();
+  const token = randomBytes(32).toString("hex");
+  const env = { GB_DB_PATH: join(dir, "home.db"), GB_ADMIN_ADDR: "127.0.0.1:" + adminPort, GB_ADMIN_TOKEN: token };
+  const ctl = (...args) => execFileSync(join(dir, "gbctl"), ["-json", ...args], {
+    cwd: dir, encoding: "utf8", env: { GBCTL_TOKEN: token, GBCTL_SERVER: "http://" + env.GB_ADMIN_ADDR },
+  });
+  const fresh = await startGame(env);
+  ctl("universe", "init", "-seed", "11", "-stars", "32", "-min-planets", "2", "-max-planets", "3");
+  const gameID = JSON.parse(ctl("enroll-game-id")).game_id;
+  await fresh.stop();
+  const manifest = { schema_version: 1, operator_id: "browser-fixture", game_id: gameID, bootstrap_enabled: true, accounts: [] };
+  const players = [];
+  const options = await (await fetch(url + "/api/enroll/options")).json();
+  for (const name of ["Antares", "Vesper"]) {
+    const account = name.toLowerCase();
+    const passwords = [randomBytes(24).toString("hex"), randomBytes(24).toString("hex")];
+    const files = ["race", "governor"].map(role => join(dir, account + "-" + role));
+    for (const [i, file] of files.entries()) await writeFile(file, passwords[i], { mode: 0o600 });
+    const authority = join(dir, account + ".json");
+    const god = players.length === 0;
+    ctl("credentials", "prepare", "-account", account, "-race-file", files[0], "-governor-file", files[1],
+      "-out", authority, ...(god ? ["--god-bootstrap"] : []));
+    const binding = JSON.parse(await readFile(authority, "utf8"));
+    manifest.accounts.push(binding);
+    const request = { credential_version: binding.credential_version, request_id: "place-" + account,
+      game_id: gameID, account_id: account, god, guest: false,
+      spec: { name, race_type: 0, homeworld: 0, attributes: Object.fromEntries(options.attributes.map(a => [a.key, a.default])),
+        sector_compat: options.sectors.map(s => ["Land", "Plated"].includes(s.name) ? 100 : 0) } };
+    const path = join(dir, "place-" + account + ".json");
+    await writeFile(path, JSON.stringify(request), { mode: 0o600 });
+    players.push({ name, passwords, path });
+  }
+  const manifestFile = join(dir, "authority.json");
+  await writeFile(manifestFile, JSON.stringify(manifest), { mode: 0o600 });
+  const game = await startGame({ ...env, GB_ENROLL_AUTHORITY_FILE: manifestFile });
+  const placements = players.map(p => JSON.parse(ctl("enroll", "-f", p.path)).result.placement);
+  assert.notEqual(placements[0].home_star, placements[1].home_star);
+
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.name));
+  async function signIn(p, correct = true) {
+    await page.getByLabel("Race name").fill(p.name);
+    await page.getByLabel("Race password", { exact: true }).fill(p.passwords[0]);
+    await page.getByLabel("Governor password", { exact: true }).fill(correct ? p.passwords[1] : "wrong");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  }
+  const readURL = url + "/api/v1/me/home-system";
+  await t.test("two player sessions see only their own real placement; credentials stay out of browser storage", async () => {
+    await page.goto(url + "/game/");
+    await page.getByRole("link", { name: "Home system" }).click();
+    assert.equal((await fetch(readURL)).status, 401);
+    await signIn(players[0], false);
+    await page.getByRole("alert").filter({ hasText: "Sign-in refused" }).waitFor();
+    const systems = [];
+    for (const [i, player] of players.entries()) {
+      const view = page.waitForResponse(readURL);
+      await signIn(player);
+      const response = await view;
+      assert.equal(response.status(), 200);
+      const data = await response.json();
+      assert.equal(data.race, player.name);
+      assert.equal(data.system.planets.filter(p => p.home).length, 1);
+      assert.deepEqual(data.system.ships.map(s => s.number), [placements[i].government_ship]);
+      systems.push(data.system.name);
+      await page.getByRole("heading", { name: data.system.name, exact: true }).waitFor();
+      await page.getByText("Homeworld", { exact: true }).waitFor();
+      assert.equal(await page.getByText("#" + placements[1-i].government_ship, { exact: true }).count(), 0);
+      assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie]), [0, 0, ""]);
+      assert.equal(page.url(), url + "/game/home/");
+      if (i === 0) {
+        if (process.env.GB_HOME_SCREENSHOT) await page.screenshot({ path: process.env.GB_HOME_SCREENSHOT, fullPage: true });
+        await page.getByRole("button", { name: "Sign out" }).click();
+        await page.getByRole("heading", { name: "Player sign-in" }).waitFor();
+        assert.equal(await page.getByText(data.system.name, { exact: true }).count(), 0);
+      }
+    }
+    assert.notEqual(systems[0], systems[1]);
+  });
+  await t.test("loading, empty and malformed views recover with a fresh authenticated read", async () => {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route(readURL, async route => {
+      await gate;
+      await route.fulfill({ json: { race: players[1].name, governor: 0, system: null } });
+    }, { times: 1 });
+    await page.getByRole("button", { name: "Refresh" }).click();
+    try { await page.getByRole("status").filter({ hasText: "Reading home system…" }).waitFor(); } finally { release(); }
+    await page.getByRole("heading", { name: "No visible home system" }).waitFor();
+    await page.route(readURL, route => route.fulfill({ json: { system: {} } }), { times: 1 });
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await page.getByRole("alert").filter({ hasText: "unavailable" }).waitFor();
+    await page.getByRole("button", { name: "Retry" }).click();
+    await page.getByText("Homeworld", { exact: true }).waitFor();
+  });
+  await t.test("server loss clears the view; replacement server rejects the old session", async () => {
+    await game.stop();
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await page.getByRole("alert").filter({ hasText: "unavailable" }).waitFor();
+    assert.equal(await page.getByText("Homeworld").count(), 0);
+    await startGame({ GB_DB_PATH: env.GB_DB_PATH }); // fresh signing key, existing players
+    await page.getByRole("button", { name: "Retry" }).click();
+    await page.getByRole("alert").filter({ hasText: "Session expired or revoked" }).waitFor();
+    await signIn(players[1]);
+    await page.getByText("Homeworld", { exact: true }).waitFor();
+    await page.reload();
+    await page.getByRole("heading", { name: "Player sign-in" }).waitFor();
+  });
+  assert.deepEqual(errors, []);
+  await page.close();
+}

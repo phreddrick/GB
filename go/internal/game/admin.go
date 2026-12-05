@@ -27,6 +27,7 @@ const (
 	opEnroll       adminOp = "enroll"
 	opAuthenticate adminOp = "authenticate"
 	opWelcome      adminOp = "welcome"
+	opHomeSystem   adminOp = "home.system"
 	opTest         adminOp = "test"
 )
 
@@ -58,7 +59,7 @@ func (s *State) handleAdmin(req *adminRequest) {
 	panicked := s.guard(string(req.op), func() { val, err = req.fn() }, nil)
 	if panicked {
 		val, err = nil, ErrHalted
-	} else if s.revalidateAfterRequest("admin") && (req.op == opAuthenticate || req.op == opWelcome) {
+	} else if s.revalidateAfterRequest("admin") && (req.op == opAuthenticate || req.op == opWelcome || req.op == opHomeSystem) {
 		// A failed sweep must not authorize a login, welcome or session
 		// validation. Other operations already own their definitive result.
 		val, err = nil, ErrHalted

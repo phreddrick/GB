@@ -98,7 +98,7 @@ func (srv *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ident := Identity{PlayerNum: claims.PlayerNum, Governor: claims.Governor, God: claims.God, Revision: claims.Revision, ExpiresAt: claims.ExpiresAt.Unix()}
+	ident := claims.identity()
 	authCtx, cancelAuth := context.WithTimeout(r.Context(), welcomeWait)
 	current, authErr := srv.game.ValidateSession(authCtx, ident)
 	cancelAuth()
