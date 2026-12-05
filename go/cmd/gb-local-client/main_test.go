@@ -132,6 +132,12 @@ func TestPrivateRoutes(t *testing.T) {
 		{"GET", "/api/v1/players/2/home-system", 404},
 		{"GET", "/api/v1/me/home-system/1", 404},
 		{"GET", "/auth/login", 405},
+		{"POST", "/api/v1/me/home-system/planets/1/survey", 405},
+		{"GET", "/api/v1/me/home-system/planets/1/survey?player=2", 400},
+		{"GET", "/api/v1/me/home-system/planets/0/survey", 404},
+		{"GET", "/api/v1/me/home-system/planets/11/survey", 404},
+		{"GET", "/api/v1/me/home-system/planets/01/survey", 404},
+		{"GET", "/api/v1/stars/2/planets/1/survey", 404},
 		{"POST", "/auth/login?governor=1", 400},
 		{"POST", "/auth/login", 415},
 	} {
@@ -151,5 +157,39 @@ func TestPrivateRoutes(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Code != 400 {
 		t.Fatal("oversized sign-in body", w.Code)
+	}
+}
+
+func TestLocalSignInOptions(t *testing.T) {
+	const path = "/api/local/sign-in-options"
+	// The configured game port has no listener. Suggestions are static adapter data.
+	configured := localHandler(browserAddr, 1, t.TempDir(), time.Second, "Antares", "Vesper")
+	for _, tc := range []struct {
+		h    http.Handler
+		body string
+	}{
+		{configured, `{"species":["Antares","Vesper"]}`},
+		{localHandler(browserAddr, 1, t.TempDir(), time.Second), `{"species":[]}`},
+	} {
+		w := callLocal(tc.h, "GET", path, browserAddr, "http://"+browserAddr)
+		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || strings.TrimSpace(w.Body.String()) != tc.body {
+			t.Fatalf("unexpected local options: %d %s", w.Code, w.Body.String())
+		}
+	}
+	for _, tc := range []struct {
+		method, path, host string
+		origins            []string
+		want               int
+	}{
+		{"GET", path, "elsewhere.invalid", nil, 403},
+		{"GET", path, browserAddr, []string{"http://elsewhere.invalid"}, 403},
+		{"POST", path, browserAddr, nil, 405},
+		{"HEAD", path, browserAddr, nil, 405},
+		{"GET", path + "?race=Antares", browserAddr, nil, 400},
+	} {
+		w := callLocal(configured, tc.method, tc.path, tc.host, tc.origins...)
+		if w.Code != tc.want || strings.Contains(w.Body.String(), "Antares") {
+			t.Fatal("unexpected options refusal", w.Code)
+		}
 	}
 }

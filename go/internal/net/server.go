@@ -30,6 +30,7 @@ type GameIface interface {
 	WelcomeSession(ctx context.Context, ident Identity) (string, error)
 
 	HomeSystem(ctx context.Context, ident Identity) (engine.HomeView, error)
+	PlanetSurvey(ctx context.Context, ident Identity, orbit int) (engine.PlanetSurvey, error)
 
 	// Command dispatch (replaces process_command in GB_server.c).
 	HandleCommand(ctx context.Context, playerNum, governor int, cmd string, sess Responder) error
@@ -128,7 +129,8 @@ func New(cfg *config.Config, g GameIface, opts Options) *Server {
 	mux.HandleFunc("/ws", srv.handleWS)
 	mux.HandleFunc("/auth/login", srv.handleLogin)
 	if cfg.Host == "127.0.0.1" {
-		mux.HandleFunc("/api/v1/me/home-system", srv.handleHomeSystem)
+		mux.HandleFunc("/api/v1/me/home-system", srv.handleHomeRead)
+		mux.HandleFunc(surveyPattern, srv.handleHomeRead)
 	}
 	mux.HandleFunc("/status", srv.handleStatus)
 	mux.HandleFunc("/livez", srv.HandleLivez)

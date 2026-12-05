@@ -34,6 +34,29 @@ The adapter accepts JSON sign-in at `POST /auth/login` and bearer-authenticated 
 
 Passwords go only in the sign-in body. The page clears its password inputs on submit and keeps the returned bearer token in memory for this page visit. Sign out, reload, leaving the page or a rejected session clears local access. The adapter forwards only the fixed request paths, uses a fresh upstream header set and returns generic errors. Authentication uses loopback HTTP on the same trusted machine. Racegen draft storage is separate.
 
+### Optional demo species picker
+
+For a local demo, the operator can list already-enrolled display names when starting the adapter. From `go/`, with the same built assets and disposable game as above:
+
+```sh
+go run ./cmd/gb-local-client -port 14173 -game-port 18180 \
+  -demo-species Antares -demo-species Vesper
+```
+
+The sign-in form offers those names and **Other race…** for typed entry. With no flags, sign-in uses the ordinary race name field. The adapter serves the configured labels from its same-origin, uncached `GET /api/local/sign-in-options` route. It neither discovers nor verifies accounts. Supply display names only. The existing sign-in checks the submitted credentials in both modes.
+
+## Planet survey
+
+In **Home system**, select an explored planet by name. The surface map marks controlled sectors with a diamond. The table lists their zero-based coordinates and current terrain. Each dot represents an unknown cell. Planetary holdings show the signed-in race’s population, troops and resources for this planet. **Refresh** reads a new snapshot. **Back to home system** reloads the governor’s current assignment in the same in-memory session.
+
+### Visibility and Phase 4 design
+
+The Go text survey in `go/internal/game/commands_profile.go` requires exploration and reads holdings from the player’s planet-info slot. Its map also marks alien territory. The C text and client variants in `source/survey.c` and `source/map.c` can show other occupants, sector attributes and landed ships. The browser uses a narrower definition of a known sector: the caller’s race owns it at the instant of the read. The model records exploration per planet, with no per-sector exploration history. Foreign and unoccupied cells have the same representation. An explored planet with zero controlled sectors has an empty sector list.
+
+`GET /api/v1/me/home-system/planets/{orbit}/survey` accepts only a one-based home orbit (1–10). The game actor revalidates the signed credential revision, serving mode, governor’s home and star authority, and race’s exploration of the star and planet together. Governor zero and delegated governors use the same home boundary. Sectors and stockpiles belong to the race, with delegated access gated by the current star assignment. Unknown and inaccessible orbits return the same 404. Revoked credentials return 401. A paused or unavailable game returns no survey. The client discards old results while loading, on failure and on sign-out.
+
+This implements the planet-with-sectors read in the Phase 4c browser design. Go owns the projection and OpenAPI schema. The adapter uses fixed GET paths to the numeric loopback player listener. The response contains planet and star names, orbit, map dimensions, owned sector coordinates and terrain, and the caller’s three holdings. Ship data, identities of other owners and governors, and global totals stay outside the projection. The map uses local text and CSS. Gameplay commands, event delivery and the broader mutable-read audit remain separate work. [Phase 4 migration plan](../docs/architecture/microservices-migration-plan.md)
+
 ## Browser check
 
 From `typescript/`, run `npm ci`, then `npx playwright install chromium` and `npm test`. To use an installed Chrome, run `CHROME_BIN=/usr/bin/google-chrome npm test` instead of installing Chromium. The test builds the Go executables, starts both components on loopback, checks valid and invalid designs and draft persistence, and verifies empty, serving and disconnected game states. It also checks Retry after malformed responses and recovery of stale draft selections. Home System cases cover independent player assets, rejected sign-in, read failures, empty views, retry, and session loss. Ports are selected dynamically. It removes its temporary database and binaries on exit.

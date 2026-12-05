@@ -71,11 +71,17 @@ test("browser uses real Go rules and follows a disposable game through startup a
     return server;
   }
   const empty = await startGame();
-  const port = await freePort();
-  const url = "http://127.0.0.1:" + port;
-  const adapter = start(join(dir, "gb-local-client"), ["-port", String(port), "-game-port", String(gamePort), "-dist", dist], dir, {});
-  children.push(adapter);
-  await adapter.waitFor(url + "/api/enroll/options");
+  async function startAdapter(names = []) {
+    const port = await freePort();
+    const url = "http://127.0.0.1:" + port;
+    const args = ["-port", String(port), "-game-port", String(gamePort), "-dist", dist,
+      ...names.flatMap(name => ["-demo-species", name])];
+    const adapter = start(join(dir, "gb-local-client"), args, dir, {});
+    children.push(adapter);
+    await adapter.waitFor(url + "/api/enroll/options");
+    return url;
+  }
+  const url = await startAdapter();
 
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined });
   const page = await browser.newPage();
@@ -195,6 +201,6 @@ test("browser uses real Go rules and follows a disposable game through startup a
     await page.getByText("Valid design", { exact: true }).waitFor();
     assert.equal(await page.getByLabel("Name", { exact: true }).inputValue(), "Saved species");
   });
-  await checkHomeSystem({ t, dir, browser, url, startGame, freePort });
+  await checkHomeSystem({ t, dir, browser, defaultURL: url, playerURL: player, startAdapter, startGame, freePort });
   assert.deepEqual(errors, []);
 });

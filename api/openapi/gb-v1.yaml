@@ -407,6 +407,74 @@
           }
         }
       }
+    },
+    "/api/v1/me/home-system/planets/{orbit}/survey": {
+      "get": {
+        "operationId": "getMyPlanetSurvey",
+        "description": "Read a visible orbit within the authenticated governor’s home system on numeric IPv4 loopback. Sector coordinates are zero-based. Only caller-owned sectors and per-race holdings are returned.",
+        "security": [
+          {
+            "playerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orbit",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current survey",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanetSurvey"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected query parameters"
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked session"
+          },
+          "404": {
+            "description": "Orbit unknown or outside current visibility"
+          },
+          "503": {
+            "description": "Game unavailable"
+          }
+        }
+      }
+    },
+    "/api/local/sign-in-options": {
+      "get": {
+        "operationId": "getLocalSignInOptions",
+        "description": "Loopback browser adapter only. Static display names supplied by the local operator. An empty list enables typed sign-in. This route reads no player state.",
+        "responses": {
+          "200": {
+            "description": "Local display choices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalSignInOptions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected query parameters"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1343,6 +1411,131 @@
           "race",
           "governor",
           "system"
+        ]
+      },
+      "SurveySector": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "x": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 44
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18
+          },
+          "terrain": {
+            "type": "string",
+            "enum": [
+              "sea",
+              "land",
+              "mountain",
+              "gas",
+              "ice",
+              "forest",
+              "desert",
+              "plated",
+              "wasted",
+              "unknown"
+            ]
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "terrain"
+        ]
+      },
+      "SurveyHoldings": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "population": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "troops": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "resources": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          }
+        },
+        "required": [
+          "population",
+          "troops",
+          "resources"
+        ]
+      },
+      "PlanetSurvey": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "star": {
+            "type": "string"
+          },
+          "planet": {
+            "type": "string"
+          },
+          "orbit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 45
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 19
+          },
+          "sectors": {
+            "type": "array",
+            "maxItems": 855,
+            "items": {
+              "$ref": "#/components/schemas/SurveySector"
+            }
+          },
+          "holdings": {
+            "$ref": "#/components/schemas/SurveyHoldings"
+          }
+        },
+        "required": [
+          "star",
+          "planet",
+          "orbit",
+          "width",
+          "height",
+          "sectors",
+          "holdings"
+        ]
+      },
+      "LocalSignInOptions": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "species": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "species"
         ]
       }
     }

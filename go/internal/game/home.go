@@ -13,20 +13,14 @@ import (
 // admission. Login scope and the mutable working directory are not read here.
 func (s *State) HomeSystem(ctx context.Context, ident gbnet.Identity) (engine.HomeView, error) {
 	return call(s, ctx, opHomeSystem, func() (engine.HomeView, error) {
-		if !s.validSession(ident) {
-			return engine.HomeView{}, ErrSessionRevoked
-		}
-		if s.Mode() != ModeServing {
-			return engine.HomeView{}, ErrNotServing
+		star, err := s.visibleHomeStar(ident)
+		if err != nil {
+			return engine.HomeView{}, err
 		}
 		race := s.races[ident.PlayerNum-1]
 		gov := race.Governor[ident.Governor]
 		view := engine.HomeView{Race: race.Name, Governor: ident.Governor}
-		if (gov.HomeLevel != model.LevelStar && gov.HomeLevel != model.LevelPlan) || int(gov.HomeSystem) >= len(s.stars) {
-			return view, nil
-		}
-		star := s.stars[gov.HomeSystem]
-		if star == nil || star.Number != gov.HomeSystem || !star.IsExplored(ident.PlayerNum) || !controlStar(ident.PlayerNum, ident.Governor, star) {
+		if star == nil {
 			return view, nil
 		}
 		system := &engine.HomeSystem{Name: star.Name, Planets: []engine.HomePlanet{}, Ships: []engine.HomeShip{}}
@@ -35,8 +29,8 @@ func (s *State) HomeSystem(ctx context.Context, ident gbnet.Identity) (engine.Ho
 			if i >= int(star.NumPlanets) {
 				break
 			}
-			pl := s.planet(int(star.Number), i)
-			if pl != nil && pl.StarNum == star.Number && int(pl.PlanetNum) == i && pl.Info[ident.PlayerNum-1].Explored {
+			pl := s.visibleHomePlanet(ident.PlayerNum, star, i)
+			if pl != nil {
 				visibleOrbits[pl.PlanetNum] = name
 				system.Planets = append(system.Planets, engine.HomePlanet{Orbit: i + 1, Name: name,
 					Home: gov.HomeLevel == model.LevelPlan && int(gov.HomePlanetNum) == i, Sectors: pl.Info[ident.PlayerNum-1].NumSectsOwned})
@@ -68,4 +62,35 @@ func (s *State) HomeSystem(ctx context.Context, ident gbnet.Identity) (engine.Ho
 		view.System = system
 		return view, nil
 	})
+}
+
+// Actor-only. Home and survey reads check current credentials, mode and
+// governor assignment in the same admission that copies the projection.
+func (s *State) visibleHomeStar(ident gbnet.Identity) (*model.Star, error) {
+	if !s.validSession(ident) {
+		return nil, ErrSessionRevoked
+	}
+	if s.Mode() != ModeServing {
+		return nil, ErrNotServing
+	}
+	gov := s.races[ident.PlayerNum-1].Governor[ident.Governor]
+	if (gov.HomeLevel != model.LevelStar && gov.HomeLevel != model.LevelPlan) || int(gov.HomeSystem) >= len(s.stars) {
+		return nil, nil
+	}
+	star := s.stars[gov.HomeSystem]
+	if star == nil || star.Number != gov.HomeSystem || !star.IsExplored(ident.PlayerNum) || !controlStar(ident.PlayerNum, ident.Governor, star) {
+		return nil, nil
+	}
+	return star, nil
+}
+
+func (s *State) visibleHomePlanet(player int, star *model.Star, index int) *model.Planet {
+	if star == nil || index < 0 || index >= len(star.PlanetNames) || index >= int(star.NumPlanets) {
+		return nil
+	}
+	pl := s.planet(int(star.Number), index)
+	if pl == nil || pl.StarNum != star.Number || int(pl.PlanetNum) != index || !pl.Info[player-1].Explored {
+		return nil
+	}
+	return pl
 }

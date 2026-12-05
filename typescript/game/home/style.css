@@ -21,3 +21,18 @@
 .orbits small, .fleet span { display: block; color: var(--mint); }
 .orbits li > span:last-child, .fleet small { color: #b5cac2; font-size: .85rem; }
 @media (max-width: 700px) { .system-columns { grid-template-columns: 1fr; } }
+
+.planet-link { color: var(--mint); background: transparent; border: 0; padding: .2rem 0;
+  text-decoration: underline; text-underline-offset: .2em; text-align: left; }
+.survey-header { border-left: .25rem solid var(--mint); padding-left: 1rem; margin: 1.5rem 0; }
+.survey-header p, .survey-header h2 { margin: .25rem 0; }
+.survey-header h2 { font: 2rem Georgia, serif; overflow-wrap: anywhere; }
+.survey-surface { min-width: 0; }
+.surface-scroll { background: #122321; color: #b7ddd0; overflow-x: auto; padding: 1rem; }
+.surface-scroll pre { margin: 0; font: .85rem/1.45 ui-monospace, monospace; }
+.surface-key span { color: var(--mint); margin-right: 1rem; }
+.survey-surface table { width: 100%; text-align: left; border-collapse: collapse; }
+.survey-surface caption { text-align: left; font-weight: bold; margin: .5rem 0; }
+.survey-surface th, .survey-surface td { padding: .4rem; border-bottom: 1px solid var(--line); }
+.survey-holdings { display: grid; grid-template-columns: 1fr auto; gap: .6rem; }
+.survey-holdings dd { margin: 0; font-variant-numeric: tabular-nums; }

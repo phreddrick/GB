@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -96,11 +97,32 @@ func TestHomeSystemActorProjection(t *testing.T) {
 		t.Fatal("view modified actor state")
 	}
 
+	// The same signed credential is checked afresh for every survey.
+	surveyStatus := func(credential string, want int) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/api/v1/me/home-system/planets/%d/survey", server.URL, int(a.Planet)+1), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+credential)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		if res.StatusCode != want || res.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("survey status %d, want %d", res.StatusCode, want)
+		}
+	}
+	surveyStatus("invalid", 401)
+	surveyStatus(token, 200)
 	onEnrollmentActor(t, f, func() { f.state.races[0].Governor[0].HomeLevel = model.LevelUniv })
+	surveyStatus(token, 404)
 	if read(token, 200).System != nil {
 		t.Fatal("missing home selected star zero")
 	}
 	onEnrollmentActor(t, f, func() { f.state.races[0].Governor[0].Password = f.state.races[0].Password })
+	surveyStatus(token, 401)
 	read(token, 401)
 	onEnrollmentActor(t, f, func() { f.state.races[0].Governor[0].Active = false })
 	read(token, 401)
@@ -203,7 +225,15 @@ func TestHomeSystemGovernorRevisionAtAdmission(t *testing.T) {
 		}
 		result <- e
 	}()
-	for len(f.state.adminCh) == 0 && ctx.Err() == nil {
+	surveyResult := make(chan error, 1)
+	go func() {
+		v, err := f.state.PlanetSurvey(ctx, id, int(a.Planet)+1)
+		if v.Sectors != nil {
+			err = errors.New("revoked survey returned sectors")
+		}
+		surveyResult <- err
+	}()
+	for len(f.state.adminCh) < 2 && ctx.Err() == nil {
 		time.Sleep(time.Millisecond)
 	}
 	close(release)
@@ -212,5 +242,8 @@ func TestHomeSystemGovernorRevisionAtAdmission(t *testing.T) {
 	}
 	if err := <-result; !errors.Is(err, ErrSessionRevoked) {
 		t.Fatal("queued read did not observe revocation", err)
+	}
+	if err := <-surveyResult; !errors.Is(err, ErrSessionRevoked) {
+		t.Fatal("queued survey did not observe revocation", err)
 	}
 }
