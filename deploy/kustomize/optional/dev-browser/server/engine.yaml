@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: gb-engine
+spec:
+  template:
+    spec:
+      containers:
+        - name: gb-server
+          args: ["-dev-browser"]
+          ports:
+            - {name: browser, containerPort: 8082, protocol: TCP}
+          env:
+            - name: GB_DEV_BROWSER_NAMESPACE
+              valueFrom:
+                fieldRef: {fieldPath: metadata.namespace}
+            - {name: GB_DEV_BROWSER_ADDR, value: "0.0.0.0:8082"}
+            - {name: GB_DEV_BROWSER_DIR, value: /var/run/gb-browser}
+            - name: GB_DEV_BROWSER_HOST
+              valueFrom:
+                configMapKeyRef: {name: gb-browser-policy, key: GB_DEV_BROWSER_HOST}
+            - name: GB_DEV_BROWSER_CLIENT_CIDR
+              valueFrom:
+                configMapKeyRef: {name: gb-browser-policy, key: GB_DEV_BROWSER_CLIENT_CIDR}
+            - name: GB_DEV_BROWSER_SHA256
+              valueFrom:
+                configMapKeyRef: {name: gb-browser-policy, key: GB_DEV_BROWSER_SHA256}
+          volumeMounts:
+            - {name: browser, mountPath: /var/run/gb-browser, readOnly: true}
+      volumes:
+        - name: browser
+          configMap: {name: gb-browser-bundle}

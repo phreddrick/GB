@@ -41,8 +41,11 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -73,6 +76,7 @@ func main() {
 
 func run() int {
 	cfgPath := flag.String("config", "", "path to JSON config file (overrides GB_CONFIG)")
+	devBrowser := flag.Bool("dev-browser", false, "enable the dedicated private gb-dev browser listener")
 	flag.Parse()
 
 	// 1. Configuration: load and validate before anything is opened.
@@ -90,6 +94,30 @@ func run() int {
 		slog.String("db_path", cfg.DBPath), slog.Int("update_minutes", cfg.DefaultUpdateMinutes),
 		slog.Int("moves_per_update", cfg.MovesPerUpdate), slog.Bool("enroll_preview", cfg.EnrollPreview),
 		slog.Int("shutdown_timeout_s", cfg.ShutdownTimeoutSeconds))
+
+	var browser *gbnet.DevBrowser
+	var browserListener net.Listener
+	if *devBrowser {
+		host := os.Getenv("GB_DEV_BROWSER_HOST")
+		if os.Getenv("GB_DEV_BROWSER_NAMESPACE") != "gb-dev" || slices.Contains(cfg.WSAllowedOrigins, "https://"+host) {
+			logger.Error("dev browser requires gb-dev and a separate browser hostname")
+			return exitConfig
+		}
+		browser, err = gbnet.LoadDevBrowser(host, os.Getenv("GB_DEV_BROWSER_CLIENT_CIDR"), os.Getenv("GB_DEV_BROWSER_DIR"), os.Getenv("GB_DEV_BROWSER_SHA256"))
+		if err == nil {
+			addr := os.Getenv("GB_DEV_BROWSER_ADDR")
+			if addr == "" {
+				logger.Error("missing dev browser listener address")
+				return exitConfig
+			}
+			browserListener, err = net.Listen("tcp", addr)
+		}
+		if err != nil {
+			logger.Error("invalid dev browser configuration", slog.String("err", err.Error()))
+			return exitConfig
+		}
+		defer func() { _ = browserListener.Close() }()
+	}
 
 	var enrollmentProvider *operatorenroll.Provider
 	if cfg.EnrollmentAuthorityFile != "" {
@@ -175,7 +203,12 @@ func run() int {
 		logger.Warn("admin listener disabled: updates can only run on schedule and the universe cannot be initialised through this process", slog.String("op", "startup"))
 	}
 
-	serveErr := make(chan error, 2)
+	serveErr := make(chan error, 3)
+	var browserHTTP *http.Server
+	if browser != nil {
+		browserHTTP = browser.HTTP(srv)
+		go func() { serveErr <- browserHTTP.Serve(browserListener) }()
+	}
 	go func() { serveErr <- srv.Serve() }()
 	if adm != nil {
 		go func() { serveErr <- adm.Serve() }()
@@ -199,7 +232,7 @@ func run() int {
 	// 5. Orderly shutdown within the configured budget, unless a second
 	// signal forces an immediate exit.
 	done := make(chan int, 1)
-	go func() { done <- shutdown(logger, cfg, srv, adm, gameState, store) }()
+	go func() { done <- shutdown(logger, cfg, srv, adm, browserHTTP, gameState, store) }()
 	var code int
 	select {
 	case code = <-done:
@@ -219,11 +252,18 @@ func run() int {
 // shutdown runs the documented sequence: stop accepting new work, close
 // sessions with 1012, stop the actor (letting a running turn finish within
 // the budget), flush, close the store. Errors are reported, never hidden.
-func shutdown(logger *slog.Logger, cfg *config.Config, srv *gbnet.Server, adm *admin.Server, gameState *game.State, store *db.Store) int {
+func shutdown(logger *slog.Logger, cfg *config.Config, srv *gbnet.Server, adm *admin.Server, browser *http.Server, gameState *game.State, store *db.Store) int {
 	budget := time.Duration(cfg.ShutdownTimeoutSeconds) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	start := time.Now()
+
+	if browser != nil {
+		// Cancel in-flight read requests before draining the player listener.
+		if err := browser.Close(); err != nil {
+			logger.Warn("dev browser shutdown", slog.String("err", err.Error()))
+		}
+	}
 
 	// Player and admin listeners stop accepting; WebSocket sessions get 1012.
 	if err := srv.Shutdown(ctx); err != nil {

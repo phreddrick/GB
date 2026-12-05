@@ -5,6 +5,7 @@
   "scripts": {
     "types": "openapi-typescript ../api/openapi/gb-v1.yaml -o shared/contract.d.ts && node scripts/response-validators.mjs",
     "build": "npm run types && tsc && vite build",
+    "bundle": "npm run build && python3 scripts/package-browser.py",
     "test": "npm run build && node --test tests/browser.test.mjs"
   },
   "dependencies": {

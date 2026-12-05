@@ -1,0 +1,45 @@
+# Private HTTPS browser for the existing gb-dev world
+
+The optional entry points in `deploy/kustomize/optional/dev-browser/{platform,server}` extend the existing development Applications. They keep one engine, one world volume and one actor. A dedicated listener on 8082 serves the TypeScript pages and an explicit table of browser endpoints. The installed Application paths still point to `apps/dev`. Activation is a later owner decision for both existing Applications.
+
+| Browser request | Source and authority |
+| --- | --- |
+| Species editor, options and cost | Static assets and pure Go enrollment handlers. The browser saves its draft on this origin. |
+| Server status and readiness | Existing status and readiness snapshots. |
+| Sign-in | Existing credential checks. The read-only signing key is derived from the game secret using a distinct HMAC domain and the dedicated browser host. Gameplay verification rejects these tokens, including after rollback. |
+| Home and Survey | The existing actor checks credential revision, governor, home and exploration on each read. Unknown cells reveal no foreign sectors. |
+| Sign-in choices | An empty list enables typed sign-in. The server reads no roster. |
+
+The dedicated router listens on Traefik's TLS `websecure` entry point. Its namespaced IPAllowList matches the TCP peer. Its ClusterIP Service targets only the named browser port. The extra NetworkPolicy admits only the existing Traefik pod and namespace selectors on that port. The original policies for player and admin traffic remain in effect. On the internal HTTP hop the application requires the exact Host, HTTPS scheme from Traefik and one edge-supplied client IP within the configured private prefix. POST also requires a matching HTTPS Origin and JSON. Private and error responses carry `Cache-Control: no-store`. The frontend keeps read tokens only in page memory.
+
+The network fence is part of the security boundary. Forwarded headers alone do not authenticate the proxy. Before activation the operator must confirm the CNI enforces the selector, that entry points sanitize incoming forwarded headers, and that the approved source retains its address to Traefik. Verify which node and host-network workloads can reach the pod directly, and who holds port-forward permissions. These paths can bypass the ingress and belong inside the operator trust boundary. A shared NAT, an exposed Service, an alternate ingress to 8082 or trusted headers from an untrusted proxy invalidate the client policy. Use an end-client prefix whose observed peer cannot also represent unapproved clients. [Traefik IPAllowList](https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/ipallowlist/)
+
+## Release and offline review
+
+Use a private checkout with the locked Node dependencies, Node 22.12+ and Python 3. From `typescript/`, the following builds the pages, generates their Go-owned contract bindings and packages only the three HTML entries and their CSS and JavaScript. The destination directory must already exist.
+
+```sh
+npm ci
+npm run bundle -- "$SCRATCH/browser.zip"
+sha256sum "$SCRATCH/browser.zip"
+```
+
+The ZIP has sorted entries, fixed timestamps and permissions, and stored bytes. Its maximum size is 900 KiB. The server checks the SHA-256 and takes an in-memory copy at startup. Kustomize mounts it read-only from an immutable, content-named ConfigMap. The official Go-only image still uses the existing scan, publish and digest-pin process.
+
+For offline rendering, copy `deploy/kustomize` beneath the private scratch directory. Set `BROWSER_HOST` to the dedicated hostname approved for this client and `CLIENT_CIDR` to its approved private IPv4 or IPv6 peer prefix. Both the generator and Go startup reject any client prefix overlapping the RKE2 pod network `10.42.0.0/16` or service network `10.43.0.0/16`, including the enclosing `10.0.0.0/8`. These allocations are recorded in `k8s-helpers/rke2/nodes.yaml` and the server configs under `rke2/config/` at revision `f2acfc2b7b40175bd82a8e30e5ee97581bffdab4`. Confirm the deployed allocations and actual peer address before activation. The build helper rejects a wildcard, the current player hostname, a public range and missing inputs. The operator must also verify the chosen hostname has no other router. Set `SERVER_DIGEST` from the owner-verified compatible publication record. From `typescript/`:
+
+```sh
+cp -R ../deploy/kustomize "$SCRATCH/kustomize"
+variant="$SCRATCH/kustomize/optional/dev-browser"
+python3 scripts/package-browser.py "$variant/server/browser.zip" --host "$BROWSER_HOST" --client-cidr "$CLIENT_CIDR" --server-digest "$SERVER_DIGEST"
+kubectl kustomize "$variant/platform" > "$SCRATCH/platform.yaml"
+kubectl kustomize "$variant/server" > "$SCRATCH/server.yaml"
+```
+
+The optional server directory ignores the generated `browser.zip`, `browser.env` and `image-guard.json`. Activation requires a separately reviewed way to provide those exact inputs to the GitOps renderer. A JSON Patch test makes rendering fail if the inherited dev image differs from the selected compatible digest. The variant inherits the digest without replacing it. **Activation requires a new published and pinned server built with this listener.** The 7fd1a5c publication lacks both this listener and Survey. The older PR #78 engine also cannot run this configuration. Applying the flag to either image would stop engine startup. The rollout owner must match the source and immutable digest from the publication record to the reviewed render and sequence the change after the current engine release.
+
+Before switching the two Application paths, separately review the selected hostname, client prefix, bundle SHA-256, server digest and DNS/TLS plan. The proposed router uses the existing issuer and a separate `gb-browser-tls` secret. The platform fence must be effective before the server change. Certificates, DNS, Argo path changes, sync and runtime verification belong to activation. The original entry points remain the default. There is no production Kustomize entry point in this revision.
+
+After building, run `python3 tests/dev-manifests.py` from `typescript/` to check both optional renders, including rejected inputs and an inherited digest mismatch.
+
+The local browser suite uses a disposable TLS edge with Go's httptest certificate, a key-pinned Chrome instance and two real players. It exercises the application behind TLS. CNI enforcement, Traefik peer handling, certificate issuance and DNS require separate infrastructure verification. The open command authorization, broader read audit and prefix dispatch work continues in issues #53, #54 and #69.

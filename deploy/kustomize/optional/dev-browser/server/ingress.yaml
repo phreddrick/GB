@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gb-browser
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-production-cloudflare
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.middlewares: gb-dev-gb-browser-private@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [REQUIRED]
+      secretName: gb-browser-tls
+  rules:
+    - host: REQUIRED
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gb-browser
+                port: {name: browser}

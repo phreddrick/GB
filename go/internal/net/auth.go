@@ -31,7 +31,7 @@ func (c *Claims) identity() Identity {
 }
 
 // issueToken creates a signed JWT for the given player/governor.
-func (srv *Server) issueToken(playerNum, governor int, god bool, revision string) (string, error) {
+func issueToken(key []byte, playerNum, governor int, god bool, revision string) (string, error) {
 	now := time.Now()
 	claims := Claims{
 		RegisteredClaims: jwt.RegisteredClaims{
@@ -44,16 +44,16 @@ func (srv *Server) issueToken(playerNum, governor int, god bool, revision string
 		Revision:  revision,
 	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return tok.SignedString([]byte(srv.cfg.JWTSecret))
+	return tok.SignedString(key)
 }
 
 // parseToken validates a JWT string and returns its claims.
-func (srv *Server) parseToken(tokenStr string) (*Claims, error) {
+func parseToken(key []byte, tokenStr string) (*Claims, error) {
 	tok, err := jwt.ParseWithClaims(tokenStr, &Claims{}, func(t *jwt.Token) (interface{}, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
 		}
-		return []byte(srv.cfg.JWTSecret), nil
+		return key, nil
 	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired())
 	if err != nil {
 		return nil, err
@@ -79,6 +79,10 @@ func tokenFromRequest(r *http.Request) string {
 // Body: {"race": "Zorgons", "password": "secret", "governor": 0}
 // Response: {"token": "eyJ..."}
 func (srv *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	srv.login(w, r, []byte(srv.cfg.JWTSecret))
+}
+
+func (srv *Server) login(w http.ResponseWriter, r *http.Request, key []byte) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -129,7 +133,7 @@ func (srv *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := srv.issueToken(authResp.PlayerNum, req.Governor, authResp.God, authResp.Revision)
+	token, err := issueToken(key, authResp.PlayerNum, req.Governor, authResp.God, authResp.Revision)
 	if err != nil {
 		srv.metrics.Logins.Inc("error")
 		http.Error(w, "internal error", http.StatusInternalServerError)

@@ -108,7 +108,7 @@ func TestOpenAPIRuleMetadataDoesNotDrift(t *testing.T) {
 		if strings.HasPrefix(path, "/api/enroll") {
 			want := "future-contract-only-unregistered"
 			if path == "/api/enroll/options" || path == "/api/enroll/cost" {
-				want = "loopback-client-adapter-only"
+				want = "loopback-adapter-or-private-dev-browser"
 			}
 			for _, op := range ops.(map[string]any) {
 				if op.(map[string]any)["x-availability"] != want {
