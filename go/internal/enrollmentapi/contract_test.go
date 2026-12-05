@@ -106,9 +106,13 @@ func TestOpenAPIRuleMetadataDoesNotDrift(t *testing.T) {
 	}
 	for path, ops := range raw["paths"].(map[string]any) {
 		if strings.HasPrefix(path, "/api/enroll") {
+			want := "future-contract-only-unregistered"
+			if path == "/api/enroll/options" || path == "/api/enroll/cost" {
+				want = "loopback-client-adapter-only"
+			}
 			for _, op := range ops.(map[string]any) {
-				if op.(map[string]any)["x-availability"] != "future-contract-only-unregistered" {
-					t.Fatal("public exposure claim")
+				if op.(map[string]any)["x-availability"] != want {
+					t.Errorf("%s availability should be %s", path, want)
 				}
 			}
 		}

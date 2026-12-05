@@ -196,8 +196,10 @@ canonical command name or `unknown`), `gb_command_panics_total`,
 ## 6. Enrollment (CR-03, CR-07)
 
 Public enrollment is disabled and non-mutating, including with
-`GB_ENROLL_PREVIEW=true`. `POST /api/enroll` remains403 and `/enroll` displays a
-disabled notice. No public signup routes/options/cost handlers are mounted.
+`GB_ENROLL_PREVIEW=true`. `POST /api/enroll` returns HTTP 403 and `/enroll` displays a
+disabled notice. Species options and cost paths return HTTP 404 on the player listener.
+The separate loopback browser adapter serves the two pure preview handlers.
+See the [local client run guide](../../typescript/README.md).
 
 CR-07E adds private, authenticated operator enrollment on the existing admin
 listener, denied unless `GB_ENROLL_AUTHORITY_FILE` explicitly supplies a protected,

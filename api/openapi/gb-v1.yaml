@@ -3,14 +3,14 @@
   "info": {
     "title": "Galactic Bloodshed Go-owned enrollment contract",
     "version": "1.0.0",
-    "description": "JSON-form YAML 1.2. Go racegen rules are authoritative. Duplicate or unknown properties, null values, trailing JSON, malformed numbers and incorrect fixed-array lengths are rejected. No public signup API is mounted; TypeScript racegen and gameplay applications remain separate future clients. No PENDING/ACTIVE/FAILED durable enrollment lifecycle exists."
+    "description": "JSON-form YAML 1.2. Go racegen rules are authoritative. Duplicate or unknown properties, null values, trailing JSON, malformed numbers and incorrect fixed-array lengths are rejected. The local species editor uses the loopback gb-local-client adapter. Public signup remains future work. No PENDING/ACTIVE/FAILED durable enrollment lifecycle exists."
   },
   "paths": {
     "/api/enroll/options": {
       "get": {
         "operationId": "get_api_enroll_options",
-        "x-availability": "future-contract-only-unregistered",
-        "description": "NOT exposed in CR-07E. Pure options/cost services exist internally; public identity, signup, rate limits and durable intent management remain future work.",
+        "x-availability": "loopback-client-adapter-only",
+        "description": "Served only by the loopback gb-local-client adapter using the Go options handler.",
         "responses": {
           "200": {
             "description": "Validated response",
@@ -38,8 +38,8 @@
     "/api/enroll/cost": {
       "post": {
         "operationId": "post_api_enroll_cost",
-        "x-availability": "future-contract-only-unregistered",
-        "description": "NOT exposed in CR-07E. Pure options/cost services exist internally; public identity, signup, rate limits and durable intent management remain future work.",
+        "x-availability": "loopback-client-adapter-only",
+        "description": "Served only by the loopback gb-local-client adapter using the pure Go cost handler.",
         "responses": {
           "200": {
             "description": "Validated response",

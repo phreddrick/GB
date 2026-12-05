@@ -1,0 +1,42 @@
+:root {
+  color-scheme: dark;
+  font: 16px/1.5 "Inter", system-ui, sans-serif;
+  color: #edf3f0;
+  background: #101918;
+  --line: #405550;
+  --mint: #98efcd;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { background: #15221f; border-bottom: 1px solid var(--line); }
+.bar, main { max-width: 68rem; margin: auto; padding: 1rem clamp(1rem, 4vw, 3rem); }
+.bar, nav { display: flex; align-items: center; flex-wrap: wrap; gap: 1.3rem; }
+.bar { justify-content: space-between; }
+nav a { color: #b4c9c1; text-decoration: none; }
+nav a[aria-current], a:hover { color: var(--mint); text-decoration: underline; text-underline-offset: .3rem; }
+h1, h2 { line-height: 1.15; }
+h1 { font-size: clamp(2rem, 5vw, 3.3rem); letter-spacing: -.045em; margin: 1.5rem 0; }
+h2, legend { font-size: 1.2rem; font-weight: 650; }
+.columns { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(15rem, 1fr); gap: 1.5rem; align-items: start; }
+fieldset, .panel { margin: 0 0 1rem; padding: 1.2rem; border: 1px solid var(--line); border-radius: .5rem; background: #172522; min-width: 0; }
+legend { padding: 0 .4rem; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .9rem; }
+label { display: grid; align-content: start; gap: .35rem; font-size: .95rem; }
+button, input, select { font: inherit; border-radius: .3rem; }
+input, select { width: 100%; padding: .5rem; color: inherit; background: #0f1917; border: 1px solid #647c73; }
+button { padding: .55rem 1rem; border: 0; color: #10251c; background: var(--mint); cursor: pointer; }
+:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+aside { position: sticky; top: 1rem; }
+.panel h2 { margin-top: 0; }
+details { margin-top: .85rem; }
+summary { cursor: pointer; color: var(--mint); }
+dl { margin: 0; }
+dl div { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .65rem 0; border-bottom: 1px solid var(--line); }
+dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.note, small { color: #b5cac2; }
+.problem { color: #ffc5a3; }
+.good { color: var(--mint); }
+@media (max-width: 700px) {
+  .columns { grid-template-columns: 1fr; }
+  aside { position: static; }
+}

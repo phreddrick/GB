@@ -242,8 +242,8 @@ breakdown/remaining budget, field errors, operator request, dual/legacy login,
 future intent and typed placement/status outcomes. Tests compare attribute ranges
 and fixed-array lengths with CR-07A. `internal/enrollmentapi` supplies pure Go
 options/cost services and strict handlers; **none is mounted on the player mux**.
-Future `/api/enroll/options`, `/api/enroll/cost`, mutation and status paths are
-explicitly contract-only. Existing preview endpoints remain disabled/non-mutating.
+The later loopback client adapter mounts `GET /api/enroll/options` and
+`POST /api/enroll/cost`. Public enrollment mutation and status remain contract-only. Existing preview endpoints remain disabled/non-mutating.
 No durable PENDING/ACTIVE/FAILED intent lifecycle is claimed. Future TypeScript
 racegen/signup and gameplay applications remain separate; browsers are never
 authoritative for cost, identity, privileges or acceptance.
