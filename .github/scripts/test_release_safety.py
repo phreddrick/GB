@@ -14,6 +14,7 @@ absence of an action is asserted, not assumed.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -23,6 +24,9 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from pathlib import Path
+
+import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -459,6 +463,66 @@ class PublishPushTests(ScriptCase):
         self.assertTrue(os.path.isfile(self.record) and not os.path.islink(self.record))
         self.assertEqual(publish_record.validate(self.read_record(), expect_status="partial", expect_commit=SHA, expect_namespace=NS, images_dir=self.images), [])
         self.assertIsNone(self.kept_tmp())
+
+
+    def verify_handoff(self, **changes):
+        full = {
+            "GITHUB_SHA": SHA, "SOURCE_SHA": SHA, "DIGEST": self.ids["gb-server"]["manifest_digest"],
+            "IMAGE": NS + "/gb-server", "REPO_URL": "https://github.com/phreddrick/GB",
+            "PUBLISH_RECORD": self.record,
+            "PUBLISH_RUN_URL": "https://github.com/phreddrick/GB/actions/runs/1",
+            "GITHUB_RUN_ATTEMPT": "1", "MOCK_IMAGES": self.images,
+        }
+        full.update(changes)
+        return self.run_script(os.path.join(HERE, "verify-published-image.sh"), [], full)
+
+    def test_record_and_published_artifact_must_agree(self):
+        # Include the source label required by the independent GHCR readback.
+        for image in ("gb-server", "gbctl"):
+            self.ids[image] = make_oci_archive(
+                os.path.join(self.images, image + ".oci.tar"),
+                labels={"org.opencontainers.image.revision": SHA, "org.opencontainers.image.title": image,
+                        "org.opencontainers.image.source": "https://github.com/phreddrick/GB"},
+            )
+        write_exec(os.path.join(self.bin, "git"), GIT_MOCK)
+        result = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for changes, message in [
+            ({}, "complete publication record from this run, attempt 1"),
+            ({"GITHUB_RUN_ATTEMPT": "2"}, "complete publication record from this run, attempt 1"),
+            ({"PUBLISH_RECORD": ""}, "published manifest verified"),
+        ]:
+            result = self.verify_handoff(**changes)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn(message, result.stdout)
+        for changes, message in [
+            ({"PUBLISH_RUN_URL": "https://github.com/phreddrick/GB/actions/runs/999"}, "not from this workflow run"),
+            ({"DIGEST": "sha256:" + "8" * 64}, "differs from the publication record"),
+            ({"PUBLISH_RECORD": self.record + "-missing"}, "publish_record: ERROR"),
+        ]:
+            result = self.verify_handoff(**changes)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(message, result.stdout + result.stderr)
+        record = self.read_record()
+        record["workflow_run"] = "https://github.com/phreddrick/GB/actions/runs/1/attempts/2"
+        Path(self.record).write_text(json.dumps(record))
+        result = self.verify_handoff()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("unexpected attempt", result.stderr)
+
+        record["workflow_run"] = "https://github.com/phreddrick/GB/actions/runs/1/attempts/1"
+        record["images"]["gb-server"]["config_digest"] = "sha256:" + "8" * 64
+        Path(self.record).write_text(json.dumps(record))
+        result = self.verify_handoff()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("registry config digest differs", result.stderr)
+
+    def test_partial_publish_record_cannot_enter_the_handoff(self):
+        write_exec(os.path.join(self.bin, "git"), GIT_MOCK)
+        self.assertNotEqual(self.publish("second-push-fails").returncode, 0)
+        result = self.verify_handoff()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("status: record says 'partial', the publisher says 'published'", result.stdout + result.stderr)
 
 
 class PublishRecordValidatorTests(unittest.TestCase):
@@ -1202,6 +1266,252 @@ class TokenCreatedPullRequestGuidanceTests(unittest.TestCase):
         self.assertIn("docs.github.com/en/actions/concepts/security/github_token", script)
         self.assertIn("Allow GitHub Actions to create and approve pull requests", script)
         self.assertNotIn("PAT", script.replace("PATH", ""))
+
+
+class DigestProposalTests(ScriptCase):
+    """Run the real proposal helper against a private bare Git remote and a mock PR service."""
+
+    entry = "deploy/kustomize/apps/dev/server/kustomization.yaml"
+    digest = "sha256:" + "a" * 64
+    repo = "phreddrick/GB"
+    branch = "bot/gb-server-digest-aaaaaaaaaaaa"
+    ref = "refs/heads/" + branch
+    url = "https://github.com/phreddrick/GB/pull/71"
+
+    def setUp(self):
+        super().setUp()
+        self.root = Path(self.tmp)
+        self.git_root = self.root / "checkout"
+        self.origin = self.root / "origin.git"
+        self.env = {
+            "PATH": self.bin + ":" + SYSTEM_PATH, "HOME": self.tmp, "GIT_CONFIG_NOSYSTEM": "1",
+            "PYTHONDONTWRITEBYTECODE": "1", "MOCK_LOG": self.log, "MOCK_DIR": self.tmp,
+            "MOCK_ORIGIN": str(self.origin), "DIGEST": self.digest, "SOURCE_SHA": SHA, "IMAGE": NS + "/gb-server",
+            "ENTRY_POINT": self.entry, "GH_TOKEN": "fixture-token", "GITHUB_REPOSITORY": self.repo,
+            "RUN_URL": "https://github.com/phreddrick/GB/actions/runs/1", "RUNNER_TEMP": self.tmp,
+            "GITHUB_STEP_SUMMARY": str(self.root / "summary"),
+        }
+        self.git("init", "-q", "--bare", "-b", "master", str(self.origin), cwd=self.root)
+        self.git("clone", "-q", str(self.origin), str(self.git_root), cwd=self.root)
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture@example.invalid")
+        entry = self.git_root / self.entry
+        entry.parent.mkdir(parents=True)
+        shutil.copyfile(Path(REPO) / self.entry, entry)
+        runner = self.git_root / "deploy/kustomize/tests/run.sh"
+        runner.parent.mkdir()
+        write_exec(str(runner), r"""#!/bin/sh
+set -eu
+test "$1" = --require-published-image
+grep -Fq "digest: $DIGEST" "$ENTRY_POINT"
+printf '%s\n' 'validate strictly' >> "$MOCK_LOG"
+if [ -n "${MOCK_COLLIDE_REF:-}" ]; then
+  git --git-dir "$MOCK_ORIGIN" update-ref "$MOCK_COLLIDE_REF" "$(git rev-parse HEAD)"
+fi
+if [ -n "${MOCK_MOVE_MASTER:-}" ]; then
+  git --git-dir "$MOCK_ORIGIN" update-ref refs/heads/master "$MOCK_MOVE_MASTER"
+fi
+""")
+        self.env["APPROVED_RUN_SH_SHA256"] = hashlib.sha256(runner.read_bytes()).hexdigest()
+        self.git("add", ".")
+        self.git("commit", "-qm", "baseline")
+        self.git("push", "-q", "origin", "HEAD:master")
+        self.base = self.git("rev-parse", "HEAD")
+        self.write("prs.json", [])
+        self.write("checks.json", [{"name": "build", "bucket": "pending"}])
+        write_exec(os.path.join(self.bin, "gh"), r"""#!/usr/bin/env python3
+import json,os,subprocess,sys
+from pathlib import Path
+root=Path(os.environ["MOCK_DIR"])
+args=sys.argv[1:]
+with open(os.environ["MOCK_LOG"],"a") as log:
+    log.write("gh "+" ".join(args[:3])+"\n")
+prs=root/"prs.json"
+if args[0]=="api" and "?" in args[-1]:
+    if os.getenv("MOCK_PR_LIST_ERROR"):
+        sys.exit(1)
+    print(prs.read_text())
+elif args[0]=="api":
+    print(json.dumps(json.loads(prs.read_text())[0]))
+elif args[:2]==["pr","checks"]:
+    values=json.loads((root/"checks.json").read_text())
+    print(json.dumps(values))
+    sys.exit(1 if any(v["bucket"]=="fail" for v in values) else
+             8 if any(v["bucket"]=="pending" for v in values) else 0)
+elif args[:2]==["pr","create"]:
+    if os.getenv("MOCK_PR_CREATE_ERROR"):
+        sys.exit(1)
+    repo=os.environ["GITHUB_REPOSITORY"]
+    branch=args[args.index("--head")+1]
+    head=subprocess.check_output(["git","--git-dir",os.environ["MOCK_ORIGIN"],
+                                  "rev-parse","refs/heads/"+branch],text=True).strip()
+    url="https://github.com/"+repo+"/pull/71"
+    prs.write_text(json.dumps([{"html_url":url,"state":"open",
+         "head":{"ref":branch,"sha":head,"repo":{"full_name":repo}},
+         "base":{"ref":"master","repo":{"full_name":repo}}}]))
+    print(url)
+else:
+    sys.exit(99)
+""")
+
+    def write(self, name, value):
+        (self.root / name).write_text(json.dumps(value))
+
+    def git(self, *args, cwd=None):
+        return subprocess.check_output(["git", *args], cwd=cwd or self.git_root, env=self.env, text=True).strip()
+
+    def proposal(self, **env):
+        self.git("switch", "-q", "master")
+        self.git("restore", "--worktree", "--", self.entry)
+        return subprocess.run(["bash", os.path.join(HERE, "digest-pr.sh")], cwd=self.git_root,
+                              env={**self.env, **env}, capture_output=True, text=True, timeout=20)
+
+    def branch_tip(self):
+        return self.git("ls-remote", "origin", self.ref).split("\t")[0]
+
+    def test_open_and_reconcile_one_exact_proposal(self):
+        result = self.proposal()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        original = self.branch_tip()
+        self.assertEqual(self.git("diff", "--numstat", self.base, original), f"1\t1\t{self.entry}")
+        self.assertEqual(self.git("rev-parse", "origin/master"), self.base)
+        self.assertIn(self.url + "/checks", result.stdout)
+        self.assertIn("Required CI is pending", result.stdout)
+
+        self.write("checks.json", [{"name": str(i), "bucket": "pass"} for i in range(7)])
+        result = self.proposal()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Seven required checks report passing", result.stdout)
+
+        self.write("checks.json", [{"name": "build", "bucket": "fail"}])
+        result = self.proposal()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Required CI failed or was cancelled", result.stdout)
+        self.assertEqual(self.branch_tip(), original)
+        self.assertEqual(self.calls().count("gh pr create "), 1)
+        self.assertEqual(self.calls().count("validate strictly"), 1)
+
+    def test_conflicting_or_unreadable_pr_list_cannot_push(self):
+        self.write("prs.json", [{"html_url": self.url, "head": {"ref": "bot/gb-server-digest-bbbbbbbbbbbb",
+                                                              "repo": {"full_name": self.repo}}}])
+        result = self.proposal()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("another gb-dev digest proposal is open", result.stderr)
+        result = self.proposal(MOCK_PR_LIST_ERROR="1")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("cannot establish", result.stderr)
+        self.assertEqual(self.branch_tip(), "")
+        self.assertNotIn("gh pr create", self.calls())
+
+    def test_remote_branch_collision_does_not_overwrite(self):
+        result = self.proposal(MOCK_COLLIDE_REF=self.ref)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(self.branch_tip(), self.base)
+        self.assertNotIn("gh pr create", self.calls())
+
+    def test_master_drift_during_validation_does_not_push(self):
+        tree = self.git("rev-parse", "HEAD^{tree}")
+        moved = self.git("commit-tree", tree, "-p", self.base, "-m", "advance")
+        self.git("push", "-q", "origin", f"{moved}:refs/heads/drift-fixture")
+        result = self.proposal(MOCK_MOVE_MASTER=moved)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("master moved during validation", result.stderr)
+        self.assertEqual(self.branch_tip(), "")
+
+    def test_orphan_from_failed_creation_is_linked_without_replacing_it(self):
+        result = self.proposal(MOCK_PR_CREATE_ERROR="1")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("/compare/master...", result.stdout)
+        orphan = self.branch_tip()
+        self.assertTrue(orphan)
+        result = self.proposal()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("verified branch has no open PR", result.stderr)
+        self.assertEqual(self.branch_tip(), orphan)
+        self.assertEqual(self.calls().count("gh pr create "), 1)
+
+    def test_refuses_stale_open_proposal_after_pin_moves(self):
+        result = self.proposal()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        original = self.branch_tip()
+        self.publish_desired_pin("b")
+        result = self.proposal()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("existing branch is stale", result.stderr)
+        self.assertEqual(self.branch_tip(), original)
+
+
+    def publish_desired_pin(self, digit):
+        candidate = "sha256:" + digit * 64
+        self.git("switch", "-q", "master")
+        subprocess.run([sys.executable, os.path.join(HERE, "set_image_digest.py"),
+                        "--file", self.entry, "--image", NS + "/gb-server", "--digest", candidate],
+                       cwd=self.git_root, check=True, capture_output=True)
+        self.git("commit", "-qam", "change desired dev pin")
+        self.git("push", "-q", "origin", "HEAD:master")
+
+    def automatic_proposal(self):
+        return self.proposal(SOURCE_SHA=self.base,
+                             PUBLICATION_RECORD_URL="https://github.com/phreddrick/GB/actions/runs/1/artifacts/42")
+
+    def test_older_automatic_release_cannot_replace_a_newer_merged_pin(self):
+        self.publish_desired_pin("b")
+        result = self.automatic_proposal()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("dev pin changed since publication source", result.stderr)
+        self.assertEqual(self.branch_tip(), "")
+        self.assertNotIn("validate strictly", self.calls())
+        # Explicitly dispatched recovery may deliberately pin the older image.
+        result = self.proposal(SOURCE_SHA=self.base)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(self.branch_tip())
+
+    def test_already_pinned_automatic_release_is_a_noop(self):
+        self.publish_desired_pin("a")
+        result = self.automatic_proposal()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("No proposal needed", result.stdout)
+        self.assertEqual(self.calls(), "")
+        self.assertEqual(self.branch_tip(), "")
+
+    def test_unrelated_master_advance_allows_automatic_release(self):
+        (self.git_root / "unrelated").write_text("unrelated change")
+        self.git("add", "unrelated")
+        self.git("commit", "-qm", "unrelated change")
+        self.git("push", "-q", "origin", "HEAD:master")
+        newer = self.git("rev-parse", "HEAD")
+        result = self.automatic_proposal()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.git("show", "-s", "--format=%P", self.branch_tip()), newer)
+
+
+class DigestReleaseWorkflowTests(unittest.TestCase):
+    def test_default_handoff_requires_successful_attested_current_build(self):
+        workflows = Path(REPO) / ".github/workflows"
+        publish = yaml.safe_load((workflows / "publish-images.yml").read_text())
+        digest = yaml.safe_load((workflows / "digest-update-pr.yml").read_text())
+        self.assertIs(publish[True]["workflow_dispatch"]["inputs"]["open_digest_pr"]["default"], True)
+        call = publish["jobs"]["digest-pr"]
+        self.assertEqual(call["needs"], "publish")
+        self.assertEqual(call["if"], "needs.publish.result == 'success' && inputs.operation == 'build-current-master' && inputs.open_digest_pr")
+        self.assertIn("steps.release-evidence.outputs.artifact-id", publish["jobs"]["publish"]["outputs"]["record_artifact_id"])
+        self.assertIn("needs.publish.outputs.record_artifact_id", call["with"]["publication_artifact_id"])
+        self.assertNotIn("publication_artifact_id", digest[True]["workflow_dispatch"]["inputs"])
+        self.assertEqual(digest["jobs"]["digest-pr"]["concurrency"], {"group": "gb-dev-digest-proposal", "cancel-in-progress": False})
+
+        admission = next(step["run"] for step in publish["jobs"]["preflight"]["steps"]
+                         if step.get("name") == "Validate operation selection")
+        for operation, confirm, propose, expected in [
+            ("build-current-master", "publish", "true", 0),
+            ("build-current-master", "publish", "false", 0),
+            ("promote-pr78", "promote-pr78-exclusive", "false", 0),
+            ("promote-pr78", "promote-pr78-exclusive", "true", 1),
+        ]:
+            with self.subTest(operation=operation, propose=propose):
+                result = subprocess.run(["bash", "-e", "-c", admission], capture_output=True,
+                                        env={"OPERATION": operation, "CONFIRM": confirm, "OPEN_DIGEST_PR": propose,
+                                             "RETAINED_RELEASE_ID": ""})
+                self.assertEqual(result.returncode, expected, result.stderr)
 
 
 if __name__ == "__main__":
