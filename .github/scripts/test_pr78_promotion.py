@@ -342,7 +342,7 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertGreaterEqual(len(legacy),4)
         for s in legacy:self.assertEqual(s.get('if'),"inputs.operation != 'promote-pr78'")
         promotion=next(s for s in steps if 'pr78_promotion.py promote' in s.get('run',''));self.assertEqual(promotion['if'],"inputs.operation == 'promote-pr78'")
-        self.assertIn("inputs.operation != 'promote-pr78'",self.doc['jobs']['digest-pr']['if'])
+        self.assertIn("inputs.operation == 'build-current-master'",self.doc['jobs']['digest-pr']['if'])
         handoff=next(s for s in steps if s.get('name')=="Download only this run's admitted candidate");self.assertNotIn('run-id',handoff['with']);self.assertNotIn('github-token',handoff['with']);self.assertIn('github.run_attempt',handoff['with']['name'])
     def test_mode_selection_no_ambiguous_or_automatic_deployment(self):
         step=next(s for s in self.doc['jobs']['preflight']['steps'] if s.get('name')=='Validate operation selection')

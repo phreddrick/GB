@@ -27,9 +27,9 @@
 #              registry, is never tagged master and never reaches the digest
 #              job (GB2C-01; operator procedure in docs/operations/
 #              bootstrap.md section 2).
-#   digest-pr  optional (input), calls digest-update-pr.yml to propose the
-#              server digest in the dev entry point as a pull request. It
-#              never merges, never deploys; Argo CD sync stays manual.
+#   digest-pr  on by default for a current build, passes the exact publish
+#              artifact to digest-update-pr.yml for the single-line dev PR.
+#              It never merges or deploys. Argo CD sync stays manual.
 #
 # PR78 promotion is an explicit second mode: exact historical ZIP/OCI identity,
 # original CI provenance plus control-code CI, fresh unchanged scan policy,
@@ -63,10 +63,10 @@ on:
         required: true
         type: string
       open_digest_pr:
-        description: "After a verified publication, open the digest-update pull request for apps/dev/server"
+        description: "Open the gb-dev digest PR after publication. Clear for registry-only or PR78 promotion."
         required: false
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -172,6 +172,7 @@ jobs:
     outputs:
       server_digest: ${{ steps.push.outputs.server_digest }}
       gbctl_digest: ${{ steps.push.outputs.gbctl_digest }}
+      record_artifact_id: ${{ steps.release-evidence.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -375,10 +376,11 @@ jobs:
           done
 
       - name: Upload the publish record, scan reports and SBOMs (90 days)
+        id: release-evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ inputs.operation == 'promote-pr78' && format('promotion-pr78-{0}-{1}', github.run_id, github.run_attempt) || format('publish-{0}', github.sha) }}
+          name: ${{ inputs.operation == 'promote-pr78' && format('promotion-pr78-{0}-{1}', github.run_id, github.run_attempt) || format('publish-{0}-attempt-{1}', github.sha, github.run_attempt) }}
           path: |
             ${{ runner.temp }}/publish-record.json
             ${{ runner.temp }}/promotion-record.json
@@ -393,7 +395,7 @@ jobs:
   digest-pr:
     name: digest-update pull request (optional, never merges)
     needs: publish
-    if: inputs.operation != 'promote-pr78' && inputs.open_digest_pr == true
+    if: needs.publish.result == 'success' && inputs.operation == 'build-current-master' && inputs.open_digest_pr
     permissions:
       contents: write
       pull-requests: write
@@ -402,3 +404,5 @@ jobs:
     with:
       digest: ${{ needs.publish.outputs.server_digest }}
       source_sha: ${{ github.sha }}
+      # A missing upload output must fail in the consumer, never select recovery mode.
+      publication_artifact_id: ${{ needs.publish.outputs.record_artifact_id || 'missing-publication-artifact' }}

@@ -79,7 +79,7 @@ On such an image a quiesced Pod is `NotReady` and the controller never replaces 
 
 ### 5.3 Other restarts
 
-- Image or config change: merge the digest or ConfigMap change (an image digest arrives as the `bot/gb-server-digest-*` pull request opened by `digest-update-pr.yml` after a publish run whose record says `published`; because the token opened it, a maintainer first selects **Approve workflows to run** on it, then its required checks must pass (`bootstrap.md` section 2); merging deploys nothing), then `argocd app sync gb-dev-server`; the StatefulSet replaces `gb-engine-0` (RollingUpdate with one replica is a stop-then-start).
+- Image or config change: merge the digest or ConfigMap change (the normal publish run links the `bot/gb-server-digest-*` pull request and its required checks after a verified publication. On a token-created PR, select **Approve workflows to run** if prompted, then review and merge once the checks pass. See [routine gb-dev release](bootstrap.md#routine-gb-dev-release). Merging changes desired state only), then `argocd app sync gb-dev-server`; the StatefulSet replaces `gb-engine-0` (RollingUpdate with one replica is a stop-then-start).
 - Plain restart: `kubectl -n gb-dev rollout restart statefulset gb-engine` (approved).
 - Secret rotation: recreate `gb-server-secrets`, update the workstation copy, then a plain restart.
 
