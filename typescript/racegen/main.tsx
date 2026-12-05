@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { isOptions, isCostResponse } from "./validators.js";
+import { isOptions, isCostResponse } from "../shared/validators.js";
 import { Layout } from "../shared/Layout";
 import { initialDraft, saveDraft, toSpec, type Options, type Cost, type Fields } from "./draft";
 

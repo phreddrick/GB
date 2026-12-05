@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { checkHomeSystem } from "./home-system.mjs";
 import { chromium } from "playwright";
 
 const goDir = fileURLToPath(new URL("../../go/", import.meta.url));
@@ -56,14 +57,14 @@ test("browser uses real Go rules and follows a disposable game through startup a
       await rm(dir, { recursive: true, force: true });
     }
   });
-  execFileSync("go", ["build", "-o", dir + "/", "./cmd/gb-server", "./cmd/gb-local-client", "./cmd/makeuniv"], { cwd: goDir });
+  execFileSync("go", ["build", "-o", dir + "/", "./cmd/gb-server", "./cmd/gb-local-client", "./cmd/makeuniv", "./cmd/gbctl"], { cwd: goDir });
   const gamePort = await freePort();
   const player = "http://127.0.0.1:" + gamePort;
   const database = join(dir, "universe.db");
-  async function startGame() {
+  async function startGame(extraEnv = {}) {
     const server = start(join(dir, "gb-server"), [], dir, {
       GB_DB_PATH: database, GB_ADDR: "127.0.0.1:" + gamePort, GB_ADMIN_ADDR: "",
-      GB_JWT_SECRET: randomBytes(48).toString("hex"),
+      GB_JWT_SECRET: randomBytes(48).toString("hex"), ...extraEnv,
     });
     children.push(server);
     await server.waitFor(player + "/readyz");
@@ -194,5 +195,6 @@ test("browser uses real Go rules and follows a disposable game through startup a
     await page.getByText("Valid design", { exact: true }).waitFor();
     assert.equal(await page.getByLabel("Name", { exact: true }).inputValue(), "Saved species");
   });
+  await checkHomeSystem({ t, dir, browser, url, startGame, freePort });
   assert.deepEqual(errors, []);
 });

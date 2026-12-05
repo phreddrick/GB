@@ -1,4 +1,4 @@
-import type { components } from "./contract";
+import type { components } from "../shared/contract";
 
 export type Options = components["schemas"]["Options"];
 export type Spec = components["schemas"]["Spec"];

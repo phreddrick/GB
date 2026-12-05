@@ -9,6 +9,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/phreddrick/GB/go/internal/engine"
 	"github.com/phreddrick/GB/go/internal/model"
 	gbnet "github.com/phreddrick/GB/go/internal/net"
 	"golang.org/x/crypto/bcrypt"
@@ -25,7 +26,7 @@ func deniedCredentials(racePassword, governorPassword string) (gbnet.AuthResult,
 	return gbnet.AuthResult{}, nil
 }
 
-var ErrSessionRevoked = errors.New("session authority is no longer valid")
+var ErrSessionRevoked = engine.ErrSessionRevoked
 
 // AuthenticateDual verifies both credentials separately on the existing actor.
 // Credential errors share one result; history corruption never becomes legacy.

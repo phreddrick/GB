@@ -26,6 +26,10 @@ type Claims struct {
 	Revision  string `json:"revision"`
 }
 
+func (c *Claims) identity() Identity {
+	return Identity{PlayerNum: c.PlayerNum, Governor: c.Governor, God: c.God, Revision: c.Revision, ExpiresAt: c.ExpiresAt.Unix()}
+}
+
 // issueToken creates a signed JWT for the given player/governor.
 func (srv *Server) issueToken(playerNum, governor int, god bool, revision string) (string, error) {
 	now := time.Now()

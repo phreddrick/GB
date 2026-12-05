@@ -641,3 +641,25 @@ func (f *fakeEngine) WelcomeSession(ctx context.Context, ident Identity) (string
 	}
 	return f.WelcomeMessage(ctx, ident.PlayerNum, ident.Governor), e
 }
+
+func (f *fakeEngine) HomeSystem(context.Context, Identity) (engine.HomeView, error) {
+	return engine.HomeView{}, engine.ErrNotServing
+}
+
+func TestHomeRouteLoopbackOnly(t *testing.T) {
+	for _, host := range []string{"0.0.0.0", "localhost", "127.0.0.1"} {
+		cfg := testCfg(t, nil)
+		cfg.Host = host
+		h := New(cfg, newFakeEngine(), Options{}).Handler()
+		r := httptest.NewRequest("GET", "/api/v1/me/home-system", nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		want := http.StatusNotFound
+		if host == "127.0.0.1" {
+			want = http.StatusUnauthorized
+		}
+		if w.Code != want {
+			t.Errorf("listener %s: status %d want %d", host, w.Code, want)
+		}
+	}
+}

@@ -1,0 +1,71 @@
+package game
+
+import (
+	"context"
+	"sort"
+
+	"github.com/phreddrick/GB/go/internal/engine"
+	"github.com/phreddrick/GB/go/internal/model"
+	gbnet "github.com/phreddrick/GB/go/internal/net"
+)
+
+// HomeSystem validates current authority and copies the view at the same actor
+// admission. Login scope and the mutable working directory are not read here.
+func (s *State) HomeSystem(ctx context.Context, ident gbnet.Identity) (engine.HomeView, error) {
+	return call(s, ctx, opHomeSystem, func() (engine.HomeView, error) {
+		if !s.validSession(ident) {
+			return engine.HomeView{}, ErrSessionRevoked
+		}
+		if s.Mode() != ModeServing {
+			return engine.HomeView{}, ErrNotServing
+		}
+		race := s.races[ident.PlayerNum-1]
+		gov := race.Governor[ident.Governor]
+		view := engine.HomeView{Race: race.Name, Governor: ident.Governor}
+		if (gov.HomeLevel != model.LevelStar && gov.HomeLevel != model.LevelPlan) || int(gov.HomeSystem) >= len(s.stars) {
+			return view, nil
+		}
+		star := s.stars[gov.HomeSystem]
+		if star == nil || star.Number != gov.HomeSystem || !star.IsExplored(ident.PlayerNum) || !controlStar(ident.PlayerNum, ident.Governor, star) {
+			return view, nil
+		}
+		system := &engine.HomeSystem{Name: star.Name, Planets: []engine.HomePlanet{}, Ships: []engine.HomeShip{}}
+		visibleOrbits := make(map[uint8]string)
+		for i, name := range star.PlanetNames {
+			if i >= int(star.NumPlanets) {
+				break
+			}
+			pl := s.planet(int(star.Number), i)
+			if pl != nil && pl.StarNum == star.Number && int(pl.PlanetNum) == i && pl.Info[ident.PlayerNum-1].Explored {
+				visibleOrbits[pl.PlanetNum] = name
+				system.Planets = append(system.Planets, engine.HomePlanet{Orbit: i + 1, Name: name,
+					Home: gov.HomeLevel == model.LevelPlan && int(gov.HomePlanetNum) == i, Sectors: pl.Info[ident.PlayerNum-1].NumSectsOwned})
+			}
+		}
+		for number, sh := range s.ships {
+			if sh == nil || number == 0 || sh.Number != number || !sh.Alive || int(sh.Owner) != ident.PlayerNum || !authorized(ident.Governor, sh) || sh.StOrbits != star.Number {
+				continue
+			}
+			location := "Stellar orbit"
+			switch sh.WhatOrbits {
+			case model.LevelStar:
+			case model.LevelPlan:
+				name, visible := visibleOrbits[sh.PNumOrbits]
+				if !visible {
+					continue
+				}
+				location = "Planet " + name
+			default:
+				continue // universe and carrier scopes are outside this exterior view
+			}
+			kind := "Unknown"
+			if int(sh.Type) < len(model.ShipNames) {
+				kind = model.ShipNames[sh.Type]
+			}
+			system.Ships = append(system.Ships, engine.HomeShip{Number: sh.Number, Name: sh.Name, Type: kind, Location: location})
+		}
+		sort.Slice(system.Ships, func(i, j int) bool { return system.Ships[i].Number < system.Ships[j].Number })
+		view.System = system
+		return view, nil
+	})
+}

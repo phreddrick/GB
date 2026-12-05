@@ -43,19 +43,23 @@ func localHandler(addr string, gamePort int, dist string, timeout time.Duration)
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport:     &http.Transport{}, // Direct loopback connection, independent of proxy environment.
 	}
-	for _, path := range []string{"/status", "/readyz"} {
-		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodGet {
-				w.Header().Set("Allow", http.MethodGet)
+	// Fixed paths and methods only. Do not forward browser cookies, query
+	// strings or headers other than the home view's bearer credential.
+	for _, route := range []struct{ method, path string }{
+		{"GET", "/status"}, {"GET", "/readyz"}, {"POST", "/auth/login"}, {"GET", "/api/v1/me/home-system"},
+	} {
+		mux.HandleFunc(route.path, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != route.method {
+				w.Header().Set("Allow", route.method)
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 				return
 			}
-			serveGameJSON(w, r, client, game+path, path == "/readyz")
+			serveGameJSON(w, r, client, route.method, game+route.path, route.path)
 		})
 	}
 	files := http.FileServer(http.Dir(dist))
 	mux.Handle("GET /assets/", files)
-	for _, app := range []string{"game", "racegen"} {
+	for _, app := range []string{"game", "game/home", "racegen"} {
 		mux.Handle("GET /"+app+"/{$}", files)
 	}
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -76,11 +80,36 @@ func localHandler(addr string, gamePort int, dist string, timeout time.Duration)
 
 const maxGameBody = 16 << 10
 
-func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, target string, readiness bool) {
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, target, nil)
+func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, method, target, path string) {
+	var payload io.Reader
+	private := path == "/auth/login" || path == "/api/v1/me/home-system"
+	if private && r.URL.RawQuery != "" {
+		http.Error(w, "unexpected query", http.StatusBadRequest)
+		return
+	}
+	if path == "/auth/login" {
+		mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if mediaType != "application/json" {
+			http.Error(w, "expected JSON", http.StatusUnsupportedMediaType)
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+		if err != nil {
+			http.Error(w, "invalid sign-in request", http.StatusBadRequest)
+			return
+		}
+		payload = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(r.Context(), method, target, payload)
 	if err != nil {
 		http.Error(w, "invalid game address", http.StatusInternalServerError)
 		return
+	}
+	if path == "/auth/login" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if path == "/api/v1/me/home-system" {
+		req.Header.Set("Authorization", r.Header.Get("Authorization"))
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -88,14 +117,22 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK && (!readiness || resp.StatusCode != http.StatusServiceUnavailable) {
+	if private && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusServiceUnavailable) {
+		http.Error(w, http.StatusText(resp.StatusCode), resp.StatusCode)
+		return
+	}
+	if resp.StatusCode != http.StatusOK && (path != "/readyz" || resp.StatusCode != http.StatusServiceUnavailable) {
 		http.Error(w, "unexpected game server response", http.StatusBadGateway)
 		return
 	}
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxGameBody+1))
+	limit := maxGameBody
+	if path == "/api/v1/me/home-system" {
+		limit = 4 << 20 // fleet lists can exceed the status payload budget
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	object := bytes.TrimSpace(body)
-	if err != nil || len(body) > maxGameBody || mediaType != "application/json" || len(object) == 0 || object[0] != '{' || !json.Valid(object) {
+	if err != nil || len(body) > limit || mediaType != "application/json" || len(object) == 0 || object[0] != '{' || !json.Valid(object) {
 		http.Error(w, "invalid game server response", http.StatusBadGateway)
 		return
 	}

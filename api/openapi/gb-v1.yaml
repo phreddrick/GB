@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Galactic Bloodshed Go-owned enrollment contract",
+    "title": "Galactic Bloodshed Go-owned browser and enrollment contract",
     "version": "1.0.0",
     "description": "JSON-form YAML 1.2. Go racegen rules are authoritative. Duplicate or unknown properties, null values, trailing JSON, malformed numbers and incorrect fixed-array lengths are rejected. The local species editor uses the loopback gb-local-client adapter. Public signup remains future work. No PENDING/ACTIVE/FAILED durable enrollment lifecycle exists."
   },
@@ -375,6 +375,38 @@
           }
         }
       }
+    },
+    "/api/v1/me/home-system": {
+      "get": {
+        "operationId": "getMyHomeSystem",
+        "description": "Read the signed-in governor’s visible home system. Available on the numeric IPv4 loopback player listener and through the local browser adapter. No selectors.",
+        "security": [
+          {
+            "playerBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current actor-owned projection. A null system represents no visible assignment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected query parameters"
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked session"
+          },
+          "503": {
+            "description": "Game unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -383,6 +415,12 @@
         "type": "http",
         "scheme": "bearer",
         "description": "Private operator service principal, not ordinary player identity."
+      },
+      "playerBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Player credential returned by /auth/login. Current authority is checked on each read."
       }
     },
     "schemas": {
@@ -1196,6 +1234,115 @@
         },
         "required": [
           "token"
+        ]
+      },
+      "HomePlanet": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orbit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "name": {
+            "type": "string"
+          },
+          "home": {
+            "type": "boolean"
+          },
+          "sectors": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          }
+        },
+        "required": [
+          "orbit",
+          "name",
+          "home",
+          "sectors"
+        ]
+      },
+      "HomeShip": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "name",
+          "type",
+          "location"
+        ]
+      },
+      "HomeSystem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "planets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomePlanet"
+            }
+          },
+          "ships": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeShip"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "planets",
+          "ships"
+        ]
+      },
+      "HomeView": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "race": {
+            "type": "string"
+          },
+          "governor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "system": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HomeSystem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "race",
+          "governor",
+          "system"
         ]
       }
     }
