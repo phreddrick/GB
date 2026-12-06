@@ -1,0 +1,56 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: gb-dev
+# Release entry point for the server Application. Private Argo patches supply
+# the host, application prefix and complete edge sourceRange before replacements.
+resources:
+  - ../../apps/dev/server
+  - server/service.yaml
+  - server/ingress.yaml
+  - server/middleware.yaml
+configMapGenerator:
+  - name: gb-browser-bundle
+    files: [release/browser.zip]
+    options:
+      immutable: true
+      annotations:
+        argocd.argoproj.io/sync-options: ServerSideApply=true
+  - name: gb-browser-policy
+    literals:
+      - GB_DEV_BROWSER_SHA256=4bd090dabf6a9242f73d7aeeb6964e00edc281501772781fbdae624434d252a0
+patches:
+  - path: release/image-guard.json
+    target: {kind: StatefulSet, name: gb-engine}
+  - path: server/engine.yaml
+  # Argo appends the operator patches after these patches. Require the operator
+  # to supply the edge list even though the standalone fixture has a sentinel.
+  - target: {group: traefik.io, version: v1alpha1, kind: Middleware, name: gb-browser-private}
+    patch: |-
+      - op: remove
+        path: /spec/ipAllowList/sourceRange
+replacements:
+  - source:
+      kind: ConfigMap
+      name: gb-browser-policy
+      fieldPath: data.GB_DEV_BROWSER_HOST
+    targets:
+      - select: {kind: Ingress, name: gb-browser}
+        fieldPaths: [spec.rules.0.host, spec.tls.0.hosts.0]
+  # Required sources check presence. Before sync, validate-browser-render.py
+  # checks their values and the rendered engine and edge wiring.
+  - source:
+      kind: ConfigMap
+      name: gb-browser-policy
+      fieldPath: data.GB_DEV_BROWSER_CLIENT_CIDR
+    targets:
+      - select: {kind: Middleware, name: gb-browser-private}
+        fieldPaths: [metadata.annotations.gb-browser-client-cidr]
+        options: {create: true}
+  - source:
+      kind: Middleware
+      name: gb-browser-private
+      fieldPath: spec.ipAllowList.sourceRange.0
+    targets:
+      - select: {kind: Middleware, name: gb-browser-private}
+        fieldPaths: [metadata.annotations.gb-browser-first-edge-range]
+        options: {create: true}
