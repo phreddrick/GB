@@ -103,7 +103,8 @@ func run() int {
 			logger.Error("dev browser requires gb-dev and a separate browser hostname")
 			return exitConfig
 		}
-		browser, err = gbnet.LoadDevBrowser(host, os.Getenv("GB_DEV_BROWSER_CLIENT_CIDR"), os.Getenv("GB_DEV_BROWSER_DIR"), os.Getenv("GB_DEV_BROWSER_SHA256"))
+		browser, err = gbnet.LoadDevBrowser(host, os.Getenv("GB_DEV_BROWSER_CLIENT_CIDR"), os.Getenv("GB_DEV_BROWSER_DIR"),
+			os.Getenv("GB_DEV_BROWSER_SHA256"), os.Getenv("GB_DEV_BROWSER_SIGN_IN_SPECIES"))
 		if err == nil {
 			addr := os.Getenv("GB_DEV_BROWSER_ADDR")
 			if addr == "" {

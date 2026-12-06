@@ -44,11 +44,19 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
   const manifestFile = join(dir, "authority.json");
   await writeFile(manifestFile, JSON.stringify(manifest), { mode: 0o600 });
   const hosted = await httpsFixture(t, dir, await freePort());
-  const game = await startGame({ ...env, ...hosted.env, GB_ENROLL_AUTHORITY_FILE: manifestFile }, ["-dev-browser"]);
+  const gameEnv = { ...env, ...hosted.env, GB_ENROLL_AUTHORITY_FILE: manifestFile };
+  const manual = await startGame(gameEnv, ["-dev-browser"]);
   const placements = players.map(p => JSON.parse(ctl("enroll", "-f", p.path)).result.placement);
   assert.notEqual(placements[0].home_star, placements[1].home_star);
 
   await t.test("private HTTPS serves real Go cost, status and two actor-scoped home and survey views", () => checkDevHTTPS(hosted, players, placements, playerURL));
+  await manual.stop();
+  // Only the regular fixture race is explicitly listed. The bootstrap account stays manual.
+  const listed = players[1].name;
+  const game = await startGame({ ...gameEnv, GB_DEV_BROWSER_SIGN_IN_SPECIES: listed }, ["-dev-browser"]);
+  await t.test("hosted picker lists only the configured label and accepts manual sign-in", () =>
+    checkDevHTTPS(hosted, players, placements, playerURL, listed));
+
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", e => errors.push(e.name));

@@ -28,7 +28,7 @@ export async function httpsFixture(t, dir, port) {
   return { url, spki, env };
 }
 
-export async function checkDevHTTPS(fixture, players, placements, playerURL) {
+export async function checkDevHTTPS(fixture, players, placements, playerURL, listed) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined,
     args: ["--ignore-certificate-errors-spki-list=" + fixture.spki] });
   try {
@@ -43,10 +43,37 @@ export async function checkDevHTTPS(fixture, players, placements, playerURL) {
     assert.equal(await page.getByLabel("Name", { exact: true }).inputValue(), "Hosted draft");
     await page.getByRole("link", { name: "Game status" }).click();
     await page.getByText("SERVING", { exact: true }).waitFor();
+    const draft = await page.evaluate(() => JSON.stringify(localStorage));
+    const path = "/api/local/sign-in-options";
+    assert.equal((await fetch(playerURL + path)).status, 404);
+    const pending = page.waitForResponse(fixture.url + path);
     await page.getByRole("link", { name: "Home system" }).click();
+    const choices = await pending;
+    assert.equal(choices.status(), 200);
+    assert.equal(choices.headers()["cache-control"], "no-store");
+    assert.deepEqual(await choices.json(), { species: listed ? [listed] : [] });
+    assert.equal(await choices.request().headerValue("authorization"), null);
+    assert.equal(await choices.request().headerValue("cookie"), null);
     for (const [i, player] of players.entries()) {
-      await page.getByRole("textbox", { name: "Race name" }).fill(player.name);
+      const select = page.getByRole("combobox", { name: "Race name", exact: true });
+      if (listed) {
+        await select.waitFor();
+        assert.deepEqual(await select.locator("option").allTextContents(), [listed, "Other race…"]);
+        await select.selectOption(player.name === listed ? listed : "");
+        if (player.name !== listed) await page.getByLabel("Other race name").fill(player.name);
+      } else {
+        assert.equal(await select.count(), 0);
+        await page.getByRole("textbox", { name: "Race name" }).fill(player.name);
+      }
       await page.getByLabel("Race password", { exact: true }).fill(player.passwords[0]);
+      if (listed && player.name === listed) {
+        await page.getByLabel("Governor password", { exact: true }).fill("incorrect");
+        const denied = page.waitForResponse(fixture.url + "/auth/login");
+        await page.getByRole("button", { name: "Sign in", exact: true }).click();
+        assert.equal((await denied).status(), 401);
+        await page.getByRole("alert").filter({ hasText: "Sign-in refused" }).waitFor();
+        await page.getByLabel("Race password", { exact: true }).fill(player.passwords[0]);
+      }
       await page.getByLabel("Governor password", { exact: true }).fill(player.passwords[1]);
       const home = page.waitForResponse(fixture.url + "/api/v1/me/home-system");
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -54,6 +81,8 @@ export async function checkDevHTTPS(fixture, players, placements, playerURL) {
       assert.equal(response.status(), 200);
       assert.equal(response.headers()["cache-control"], "no-store");
       const authorization = await response.request().headerValue("authorization");
+      assert.ok(await page.evaluate(before => JSON.stringify(localStorage) === before &&
+        sessionStorage.length === 0 && document.cookie === "", draft), "sign-in persisted browser state");
       const gameplay = await fetch(playerURL + "/ws", { headers: { Authorization: authorization } });
       assert.equal(gameplay.status, 401);
       const { race, system } = await response.json();

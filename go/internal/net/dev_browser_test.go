@@ -44,9 +44,43 @@ func TestDevBrowserBundle(t *testing.T) {
 		{"demo.test", "", sum, false}, {"demo.test", "203.0.113.7/32", sum, false},
 		{"*.test", "10.0.0.1/32", sum, false}, {"demo.test/else", "10.0.0.1/32", sum, false},
 	} {
-		_, err := LoadDevBrowser(tc.host, tc.cidr, dir, tc.sum)
+		_, err := LoadDevBrowser(tc.host, tc.cidr, dir, tc.sum, "")
 		if (err == nil) != tc.valid {
 			t.Errorf("host=%q cidr=%q valid=%v: %v", tc.host, tc.cidr, tc.valid, err)
+		}
+	}
+	for _, tc := range []struct {
+		raw  string
+		want string
+	}{
+		{"", `{"species":[]}`},
+		{"Vesper,Ember Scouts", `{"species":["Vesper","Ember Scouts"]}`},
+	} {
+		b, err := LoadDevBrowser("demo.test", "10.1.2.3/32", dir, sum, tc.raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("GET", "https://demo.test/api/local/sign-in-options", nil)
+		r.Header.Set("X-Forwarded-Proto", "https")
+		r.Header.Set("X-Real-IP", "10.1.2.3")
+		rec := httptest.NewRecorder()
+		// No game or identity store is needed to serve the configured labels.
+		b.HTTP(&Server{cfg: testCfg(t, nil)}).Handler.ServeHTTP(rec, r)
+		if rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" || strings.TrimSpace(rec.Body.String()) != tc.want {
+			t.Fatalf("unexpected sign-in options: status %d, body %q", rec.Code, rec.Body)
+		}
+	}
+	maxNames := make([]string, 16)
+	for i := range maxNames {
+		maxNames[i] = fmt.Sprintf("%032d", i)
+	}
+	if _, err := LoadDevBrowser("demo.test", "10.1.2.3/32", dir, sum, strings.Join(maxNames, ",")); err != nil {
+		t.Fatalf("maximum valid labels: %v", err)
+	}
+	for _, raw := range []string{"Vesper,", ",Vesper", "Vesper,vesper", " Vesper", "Vesper\n", "A$(ENV)",
+		strings.Repeat("A", 33), "A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q", strings.Repeat("a", 528)} {
+		if _, err := LoadDevBrowser("demo.test", "10.1.2.3/32", dir, sum, raw); err == nil {
+			t.Error("accepted invalid sign-in choices")
 		}
 	}
 	// Check through the startup loader, including its canonical network-address check.
@@ -61,7 +95,7 @@ func TestDevBrowserBundle(t *testing.T) {
 		{"10.41.255.255/32", true}, {"10.44.0.0/24", true},
 		{"10.41.255.255/24", false}, {"10.99.0.7/32", true}, {"fd23::/64", true},
 	} {
-		_, err := LoadDevBrowser("demo.test", tc.cidr, dir, sum)
+		_, err := LoadDevBrowser("demo.test", tc.cidr, dir, sum, "")
 		if (err == nil) != tc.allowed {
 			t.Errorf("client prefix %s: allowed=%v, got %v", tc.cidr, tc.allowed, err)
 		}
@@ -93,6 +127,7 @@ func TestDevBrowserBoundary(t *testing.T) {
 		serve(req("GET", path, ""), 404)
 	}
 	serve(req("GET", "/game/", ""), 200)
+	serve(req("POST", "/api/local/sign-in-options", "{}"), 405)
 	serve(req("GET", "/api/v1/me/home-system", ""), 401)
 	serve(req("POST", "/api/v1/me/home-system", "{}"), 405)
 	serve(req("POST", "/api/enroll", "{}"), 404)
@@ -105,9 +140,11 @@ func TestDevBrowserBoundary(t *testing.T) {
 		func(r *http.Request) { r.Header.Set("X-Real-IP", "10.1.2.4") },
 		func(r *http.Request) { r.Header.Add("X-Real-IP", "10.1.2.4") },
 	} {
-		r := req("GET", "/game/", "")
-		change(r)
-		serve(r, 403)
+		for _, path := range []string{"/game/", "/api/local/sign-in-options"} {
+			r := req("GET", path, "")
+			change(r)
+			serve(r, 403)
+		}
 	}
 	login := req("POST", "/auth/login", `{"race":"Testers","governor":0,"password":"pw"}`)
 	var session struct{ Token string }
@@ -126,7 +163,7 @@ func TestDevBrowserBoundary(t *testing.T) {
 	serve(r, 503) // Valid read credential reaches the unavailable fixture actor.
 	login.Header.Del("Origin")
 	serve(login, 403)
-	for _, path := range []string{"/api/v1/me/home-system", "/api/v1/me/home-system/planets/1/survey", "/game/", "/api/enroll/options"} {
+	for _, path := range []string{"/api/v1/me/home-system", "/api/v1/me/home-system/planets/1/survey", "/game/", "/api/enroll/options", "/api/local/sign-in-options"} {
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req("GET", path, ""))
 		if rec.Code != 404 {
