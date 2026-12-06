@@ -61,6 +61,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/phreddrick/GB/go/internal/model"
 	"github.com/phreddrick/GB/go/internal/net"
 )
 
@@ -127,12 +128,59 @@ func (s *State) cmdAnnounce(p, g int, args []string, sess net.Responder) {
 		return
 	}
 	race := s.raceByNum(p)
-	name := "Unknown"
-	if race != nil {
-		name = race.Name
+	star := s.announcementStar(p, g, race.God)
+	if star == nil {
+		_ = sess.Send("Choose a star scope to announce, or use broadcast for a global message.\n")
+		return
 	}
-	msg := fmt.Sprintf("[%s announces]: %s\n", name, joinArgs(args))
-	s.shout(msg)
+	if !race.God && !star.IsInhabited(p) {
+		_ = sess.Send("You do not inhabit this system.\n")
+		return
+	}
+	if s.registry == nil {
+		return
+	}
+	msg := fmt.Sprintf("[%s announces]: %s\n", race.Name, joinArgs(args))
+	for _, receiver := range s.registry.ConnectedPlayers() {
+		player, governor := receiver.PlayerNum, receiver.Governor
+		if player == p && governor == g {
+			continue
+		}
+		other := s.commandPrincipal(player, governor)
+		if other == nil || other.Governor[governor].Toggle.Gag ||
+			!other.God && !star.IsInhabited(player) ||
+			s.announcementStar(player, governor, other.God) != star {
+			continue
+		}
+		s.notify(player, governor, msg)
+	}
+}
+
+// A directly orbiting ship's current star overrides its directory cache.
+// A universe scope or a ship without a verified exterior star has no audience.
+func (s *State) announcementStar(p, g int, god bool) *model.Star {
+	dir := s.dirs[p-1][g]
+	star, planet, level := dir.StarNum, dir.PlanetNum, dir.Level
+	if level == model.LevelShip {
+		ship := s.ships[dir.ShipNo]
+		if ship == nil || !ship.Alive || !god && int(ship.Owner) != p {
+			return nil
+		}
+		star, planet, level = ship.StOrbits, ship.PNumOrbits, ship.WhatOrbits
+	}
+	switch level {
+	case model.LevelStar:
+	case model.LevelPlan:
+		if s.planet(int(star), int(planet)) == nil {
+			return nil
+		}
+	default:
+		return nil
+	}
+	if int(star) >= len(s.stars) {
+		return nil
+	}
+	return s.stars[star]
 }
 
 func (s *State) cmdBroadcast(p, g int, args []string, sess net.Responder) {
@@ -153,7 +201,11 @@ func (s *State) cmdBroadcast(p, g int, args []string, sess net.Responder) {
 }
 
 func (s *State) cmdShout(p, g int, args []string, sess net.Responder) {
-	s.cmdAnnounce(p, g, args, sess)
+	if len(args) == 0 {
+		_ = sess.Send("Usage: shout <message>\n")
+		return
+	}
+	s.shout(fmt.Sprintf("[%s shouts]: %s\n", s.raceByNum(p).Name, joinArgs(args)))
 }
 
 // cmdSurvey is implemented in commands_profile.go.
