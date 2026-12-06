@@ -1,6 +1,6 @@
 import { httpsFixture, checkDevHTTPS } from "./dev-https.mjs";
 import assert from "node:assert/strict";
-import { checkPlayerSurvey, checkSurveyRecovery } from "./planet-survey.mjs";
+import { checkPlayerSurvey, checkSurveyRecovery, checkSurveyTiles } from "./planet-survey.mjs";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { writeFile, readFile } from "node:fs/promises";
@@ -136,6 +136,8 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
     }
     assert.notEqual(systems[0], systems[1]);
   });
+  await t.test("survey tiles preserve coordinates, unknowns, contrast and keyboard scrolling", () =>
+    checkSurveyTiles(page, readURL, lastSurvey));
   await t.test("planet survey loading, empty surface, malformed reply, paused game and return",
     () => checkSurveyRecovery(page, readURL, lastSurvey, ctl));
   await t.test("loading, empty and malformed views recover with a fresh authenticated read", async () => {
