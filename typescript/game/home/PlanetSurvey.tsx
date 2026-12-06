@@ -3,6 +3,20 @@ import { isPlanetSurvey } from "../../shared/validators.js";
 
 type Survey = components["schemas"]["PlanetSurvey"];
 
+type Terrain = components["schemas"]["SurveySector"]["terrain"];
+type Tile = Terrain | "unlisted";
+
+const tileKey = {
+  sea: ["≈", "Sea"], land: ["■", "Land"], mountain: ["▲", "Mountain"],
+  gas: ["○", "Gas"], ice: ["✳", "Ice"], forest: ["♣", "Forest"],
+  desert: ["∴", "Desert"], plated: ["▦", "Plated"], wasted: ["×", "Wasted"],
+  unknown: ["?", "Controlled · terrain unknown"], unlisted: ["–", "Unknown"],
+} satisfies Record<Tile, [string, string]>;
+
+function SurfaceTile({ kind }: { kind: Tile }) {
+  return <span className={`surface-tile tile-${kind}`} aria-hidden="true">{tileKey[kind][0]}</span>;
+}
+
 export function surveyForOrbit(data: unknown, orbit: number): data is Survey {
   if (!isPlanetSurvey(data) || data.orbit !== orbit) return false;
   const cells = new Set<number>();
@@ -16,8 +30,10 @@ export function surveyForOrbit(data: unknown, orbit: number): data is Survey {
 
 export function PlanetSurvey({ survey }: { survey: Survey }) {
   const { width, height, sectors, holdings } = survey;
-  const surface = Array.from({ length: height }, () => Array<string>(width).fill("·"));
-  for (const { x, y } of sectors) surface[y][x] = "◆";
+  const surface = Array.from({ length: height }, () => Array<Tile>(width).fill("unlisted"));
+  for (const { x, y, terrain } of sectors) surface[y][x] = terrain;
+  const legend: Tile[] = [...new Set(sectors.map(s => s.terrain))].sort();
+  legend.push("unlisted");
 
   return <>
     <header className="survey-header"><p>{survey.star} · Orbit {survey.orbit}</p><h2>Planet {survey.planet}</h2></header>
@@ -25,10 +41,17 @@ export function PlanetSurvey({ survey }: { survey: Survey }) {
       <section className="panel survey-surface">
         <h2>Known surface</h2>
         <p>{width} × {height} sectors · {sectors.length} controlled</p>
-        <div className="surface-scroll" aria-hidden="true">
-          <pre>{surface.map(row => row.join(" ")).join("\n")}</pre>
+        <p id="surface-guide" className="surface-guide">X runs across, Y runs down. Unlisted coordinates are unknown.</p>
+        <div className="surface-scroll" role="region" aria-label="Surface map" aria-describedby="surface-guide" tabIndex={0}>
+          <div className="surface-chart" aria-hidden="true">
+            <div className="surface-row"><span/>{surface[0].map((_, x) => <span key={x}>{x}</span>)}</div>
+            {surface.map((row, y) => <div className="surface-row" key={y}>
+              <span>{y}</span>{row.map((kind, x) => <SurfaceTile key={x} kind={kind}/>)}
+            </div>)}
+          </div>
         </div>
-        <p className="surface-key"><span>◆ Controlled</span> · Unknown</p>
+        <ul className="surface-key" aria-label="Surface legend">{legend.map(kind =>
+          <li key={kind}><SurfaceTile kind={kind}/>{tileKey[kind][1]}</li>)}</ul>
         {sectors.length ? <table><caption>Controlled sectors</caption>
           <thead><tr><th>X</th><th>Y</th><th>Surface</th></tr></thead>
           <tbody>{sectors.map(s => <tr key={s.y * width + s.x}><td>{s.x}</td><td>{s.y}</td><td>{s.terrain}</td></tr>)}</tbody>

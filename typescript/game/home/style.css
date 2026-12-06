@@ -28,9 +28,28 @@
 .survey-header p, .survey-header h2 { margin: .25rem 0; }
 .survey-header h2 { font: 2rem Georgia, serif; overflow-wrap: anywhere; }
 .survey-surface { min-width: 0; }
-.surface-scroll { background: #122321; color: #b7ddd0; overflow-x: auto; padding: 1rem; }
-.surface-scroll pre { margin: 0; font: .85rem/1.45 ui-monospace, monospace; }
-.surface-key span { color: var(--mint); margin-right: 1rem; }
+.surface-guide { margin: -.5rem 0 .8rem; color: #b5cac2; font-size: .9rem; }
+.surface-scroll { overflow-x: auto; padding: .55rem; border: 1px solid var(--line); border-radius: .3rem; background: #101918; }
+.surface-chart { --sector-size: 1.3rem; display: grid; gap: 2px; width: max-content; }
+.surface-row { display: grid; grid-auto-flow: column; grid-auto-columns: var(--sector-size); gap: 2px;
+  text-align: center; align-items: center; color: #bfd0c9; font: .75rem/1.5 ui-monospace, monospace; }
+.surface-row > :first-child { position: sticky; left: 0; align-self: stretch; align-content: center; background: #101918; }
+.surface-tile { display: inline-grid; place-items: center; width: var(--sector-size); height: var(--sector-size); border-radius: .16rem;
+  color: #101918; background: var(--terrain); font: bold 1rem/1 ui-monospace, monospace; }
+.tile-sea { --terrain: #79b9e2; }
+.tile-land { --terrain: #c5bc8e; }
+.tile-mountain { --terrain: #b6a6c4; }
+.tile-gas { --terrain: #edb4c2; }
+.tile-ice { --terrain: #bcf0f4; }
+.tile-forest { --terrain: #86c699; }
+.tile-desert { --terrain: #f0c46e; }
+.tile-plated { --terrain: #bbc7ce; }
+.tile-wasted { --terrain: #da9981; }
+.tile-unknown { --terrain: #ddd9cd; }
+.tile-unlisted { --terrain: #263530; color: #c0cfc9; border: 1px solid #71847b; }
+.surface-key { display: flex; flex-wrap: wrap; gap: .45rem 1rem; list-style: none; padding: 0; margin: .8rem 0; }
+.surface-key li { display: flex; align-items: center; gap: .35rem; font-size: .9rem; }
+.surface-key .surface-tile { width: 1.15rem; height: 1.15rem; font-size: .8rem; }
 .survey-surface table { width: 100%; text-align: left; border-collapse: collapse; }
 .survey-surface caption { text-align: left; font-weight: bold; margin: .5rem 0; }
 .survey-surface th, .survey-surface td { padding: .4rem; border-bottom: 1px solid var(--line); }

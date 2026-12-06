@@ -47,7 +47,7 @@ The sign-in form offers those names and **Other race…** for typed entry. With 
 
 ## Planet survey
 
-In **Home system**, select an explored planet by name. The surface map marks controlled sectors with a diamond. The table lists their zero-based coordinates and current terrain. Each dot represents an unknown cell. Planetary holdings show the signed-in race’s population, troops and resources for this planet. **Refresh** reads a new snapshot. **Back to home system** reloads the governor’s current assignment in the same in-memory session.
+In **Home system**, select an explored planet by name. The surface map shows controlled sectors with terrain colors and symbols identified in its legend. All unlisted coordinates use the same Unknown tile. X increases to the right and Y increases downward. Focus the map and use the arrow keys to scroll on narrow screens. The table lists the zero-based coordinates and terrain of each controlled sector. Planetary holdings show the signed-in race’s population, troops and resources for this planet. **Refresh** reads a new snapshot. **Back to home system** reloads the governor’s current assignment in the same in-memory session.
 
 ### Visibility and Phase 4 design
 
