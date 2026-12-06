@@ -658,12 +658,14 @@ func TestStopReportsFlushFailure(t *testing.T) {
 	}
 }
 
-// TestCanonicalVerbMatchesDispatchOrder guards the metrics label table
-// against drift from the dispatch switch.
-func TestCanonicalVerbMatchesDispatchOrder(t *testing.T) {
-	for in, want := range map[string]string{"wh": "who", "s": "shout", "su": "survey", "se": "sell", "send": "telegram", "zzz": "unknown", "": "empty", "MAP x": "map"} {
-		if got := canonicalVerb(in); got != want {
-			t.Errorf("canonicalVerb(%q) = %q, want %q", in, got, want)
+// TestCanonicalVerbUsesDispatchCatalog guards metrics and actual routing together.
+func TestCanonicalVerbUsesDispatchCatalog(t *testing.T) {
+	for in, want := range map[string]string{
+		"wh": "who", "s": "ambiguous", "su": "survey", "se": "ambiguous", "send": "telegram",
+		"zzz": "unknown", "": "empty", "MAP x": "map",
+	} {
+		if got := resolvePlayerCommand(in).label; got != want {
+			t.Errorf("resolvePlayerCommand(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

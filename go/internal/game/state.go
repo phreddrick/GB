@@ -550,19 +550,30 @@ func (s *State) handlePlayerCommand(cmd *command) {
 			return
 		}
 	}
-	verb = canonicalVerb(cmd.text)
+	resolved := resolvePlayerCommand(cmd.text)
+	verb = resolved.label
 	mode := s.Mode()
 	if s.draining.Load() && mode != ModeHalted {
 		mode = ModeQuiesced
 	}
-	if !mode.AcceptsCommands() && !safeWhileNotServing[verb] {
+	if !mode.AcceptsCommands() && (resolved.spec == nil || !resolved.spec.whilePaused) {
 		_ = cmd.sess.Send(refusalMessage(mode))
+		s.metrics.Commands.Inc(verb, "refused")
+		return
+	}
+	if refusal := s.commandRefusal(resolved.spec, cmd.playerNum, cmd.governor); refusal != "" {
+		_ = cmd.sess.Send(refusal)
+		s.metrics.Commands.Inc(verb, "refused")
+		return
+	}
+	if verb == "ambiguous" {
+		_ = cmd.sess.Send(fmt.Sprintf("Ambiguous command '%s'. Type the full command name.\n", resolved.word))
 		s.metrics.Commands.Inc(verb, "refused")
 		return
 	}
 	start := s.now()
 	dispatchStarted = true
-	s.dispatchCommand(cmd)
+	s.dispatchCommand(cmd, resolved)
 	result := "ok"
 	if s.Mode() == ModeHalted {
 		result = "halted"
@@ -592,197 +603,8 @@ func refusalMessage(mode Mode) string {
 	return "\n*** The server is not accepting commands (" + mode.String() + "). ***\n"
 }
 
-// safeWhileNotServing lists verbs that read no world state and may run while
-// the engine is quiesced or halted.
-var safeWhileNotServing = map[string]bool{"who": true, "help": true, "quit": true}
-
-// commandNames is the dispatch order of dispatchCommand (prefix matching,
-// first match wins); canonicalVerb must agree with it so that the metrics
-// label is the command actually run.
-var commandNames = []string{
-	"who", "quit", "help", "announce", "broadcast", "shout", "examine", "survey",
-	"build", "upgrade", "make", "mod", "sell", "bid", "map", "move", "deploy",
-	"walk", "order", "fire", "bombard", "defend", "detonate", "cew", "land",
-	"launch", "load", "unload", "jettison", "dump", "transfer", "mount",
-	"unmount", "route", "scrap", "declare", "tech", "power", "block", "telegram",
-	"send", "read", "name", "profile", "treasury", "toggle", "capture", "cs", "dock", "orbit",
-	"zoom", "analysis", "autoreport", "max", "relation", "enslave", "capital",
-	"mobilize", "dissolve", "fuel", "victory", "rst", "explore",
-}
-
-// canonicalVerb returns the bounded command name a text would dispatch to.
-func canonicalVerb(text string) string {
-	fields := strings.Fields(text)
-	if len(fields) == 0 {
-		return "empty"
-	}
-	verb := strings.ToLower(fields[0])
-	for _, name := range commandNames {
-		if matchCmd(verb, name) {
-			if name == "send" {
-				return "telegram"
-			}
-			return name
-		}
-	}
-	return "unknown"
-}
-
-// dispatchCommand routes a command string to the appropriate handler function.
-// This replaces the 140-command switch in process_command() in GB_server.c.
-func (s *State) dispatchCommand(cmd *command) {
-	text := strings.TrimSpace(cmd.text)
-	if text == "" {
-		return
-	}
-
-	parts := strings.Fields(text)
-	verb := strings.ToLower(parts[0])
-	args := parts[1:]
-
-	// Convenience shorthands
-	p, g, sess := cmd.playerNum, cmd.governor, cmd.sess
-
-	// Test-only fault injection (set from _test.go files in this package).
-	if s.testHooks != nil && s.testHooks.panicVerb != "" && verb == s.testHooks.panicVerb {
-		panic("injected handler panic (test)")
-	}
-
-	// Command dispatch table — prefix matching (mirrors process_command).
-	// Each handler is responsible for calling sess.Send() with its output.
-	// TODO: implement each handler in its own file under internal/game/cmd/.
-	switch {
-	case matchCmd(verb, "who"):
-		s.cmdWho(p, g, args, sess)
-	case matchCmd(verb, "quit"):
-		s.cmdQuit(p, g, args, sess)
-	case matchCmd(verb, "help"):
-		s.cmdHelp(p, g, args, sess)
-	case matchCmd(verb, "announce"):
-		s.cmdAnnounce(p, g, args, sess)
-	case matchCmd(verb, "broadcast"):
-		s.cmdBroadcast(p, g, args, sess)
-	case matchCmd(verb, "shout"):
-		s.cmdShout(p, g, args, sess)
-	case matchCmd(verb, "examine"):
-		s.cmdExamine(p, g, args, sess)
-	case matchCmd(verb, "survey"):
-		s.cmdSurvey(p, g, args, sess)
-	case matchCmd(verb, "build"):
-		s.cmdBuild(p, g, args, sess)
-	case matchCmd(verb, "upgrade"):
-		s.cmdUpgrade(p, g, args, sess)
-	case matchCmd(verb, "make"):
-		s.cmdMake(p, g, args, sess)
-	case matchCmd(verb, "mod"):
-		s.cmdMod(p, g, args, sess)
-	case matchCmd(verb, "sell"):
-		s.cmdSell(p, g, args, sess)
-	case matchCmd(verb, "bid"):
-		s.cmdBid(p, g, args, sess)
-	case matchCmd(verb, "map"):
-		s.cmdMap(p, g, args, sess)
-	case matchCmd(verb, "move"):
-		s.cmdMove(p, g, args, sess)
-	case matchCmd(verb, "deploy"):
-		s.cmdDeploy(p, g, args, sess)
-	case matchCmd(verb, "walk"):
-		s.cmdWalk(p, g, args, sess)
-	case matchCmd(verb, "order"):
-		s.cmdOrder(p, g, args, sess)
-	case matchCmd(verb, "fire"):
-		s.cmdFire(p, g, args, sess)
-	case matchCmd(verb, "bombard"):
-		s.cmdBombard(p, g, args, sess)
-	case matchCmd(verb, "defend"):
-		s.cmdDefend(p, g, args, sess)
-	case matchCmd(verb, "detonate"):
-		s.cmdDetonate(p, g, args, sess)
-	case matchCmd(verb, "cew"):
-		s.cmdCEW(p, g, args, sess)
-	case matchCmd(verb, "land"):
-		s.cmdLand(p, g, args, sess)
-	case matchCmd(verb, "launch"):
-		s.cmdLaunch(p, g, args, sess)
-	case matchCmd(verb, "load"):
-		s.cmdLoad(p, g, args, sess)
-	case matchCmd(verb, "unload"):
-		s.cmdUnload(p, g, args, sess)
-	case matchCmd(verb, "jettison"):
-		s.cmdJettison(p, g, args, sess)
-	case matchCmd(verb, "dump"):
-		s.cmdDump(p, g, args, sess)
-	case matchCmd(verb, "transfer"):
-		s.cmdTransfer(p, g, args, sess)
-	case matchCmd(verb, "mount"):
-		s.cmdMount(p, g, args, sess)
-	case matchCmd(verb, "unmount"):
-		s.cmdUnmount(p, g, args, sess)
-	case matchCmd(verb, "route"):
-		s.cmdRoute(p, g, args, sess)
-	case matchCmd(verb, "scrap"):
-		s.cmdScrap(p, g, args, sess)
-	case matchCmd(verb, "declare"):
-		s.cmdDeclare(p, g, args, sess)
-	case matchCmd(verb, "tech"):
-		s.cmdTech(p, g, args, sess)
-	case matchCmd(verb, "power"):
-		s.cmdPower(p, g, args, sess)
-	case matchCmd(verb, "block"):
-		s.cmdBlock(p, g, args, sess)
-	case matchCmd(verb, "telegram"), matchCmd(verb, "send"):
-		s.cmdTelegram(p, g, args, sess)
-	case matchCmd(verb, "read"):
-		s.cmdRead(p, g, args, sess)
-	case matchCmd(verb, "name"):
-		s.cmdName(p, g, args, sess)
-	case matchCmd(verb, "profile"):
-		s.cmdProfile(p, g, args, sess)
-	case matchCmd(verb, "treasury"):
-		s.cmdTreasury(p, g, sess)
-	case matchCmd(verb, "toggle"):
-		s.cmdToggle(p, g, args, sess)
-	case matchCmd(verb, "capture"):
-		s.cmdCapture(p, g, args, sess)
-	case matchCmd(verb, "cs"):
-		s.cmdCS(p, g, args, sess)
-	case matchCmd(verb, "dock"):
-		s.cmdDock(p, g, args, sess)
-	case matchCmd(verb, "orbit"):
-		s.cmdOrbit(p, g, args, sess)
-	case matchCmd(verb, "zoom"):
-		s.cmdZoom(p, g, args, sess)
-	case matchCmd(verb, "analysis"):
-		s.cmdAnalysis(p, g, args, sess)
-	case matchCmd(verb, "autoreport"):
-		s.cmdAutoreport(p, g, args, sess)
-	case matchCmd(verb, "max"):
-		s.cmdMax(p, g, args, sess)
-	case matchCmd(verb, "relation"):
-		s.cmdRelation(p, g, args, sess)
-	case matchCmd(verb, "enslave"):
-		s.cmdEnslave(p, g, args, sess)
-	case matchCmd(verb, "capital"):
-		s.cmdCapital(p, g, args, sess)
-	case matchCmd(verb, "mobilize"):
-		s.cmdMobilize(p, g, args, sess)
-	case matchCmd(verb, "dissolve"):
-		s.cmdDissolve(p, g, args, sess)
-	case matchCmd(verb, "fuel"):
-		s.cmdFuel(p, g, args, sess)
-	case matchCmd(verb, "victory"):
-		s.cmdVictory(p, g, args, sess)
-	case matchCmd(verb, "rst"):
-		s.cmdRST(p, g, args, sess)
-	case matchCmd(verb, "explore"):
-		s.cmdExplore(p, g, args, sess)
-	default:
-		_ = sess.Send(fmt.Sprintf("Unknown command '%s'. Type 'help' for a list of commands.\n", verb))
-	}
-}
-
-// matchCmd returns true if input is a case-insensitive prefix of command.
-// Mirrors the match() prefix-matching function in GB_server.c.
+// matchCmd preserves prefix matching for arguments and handler subcommands.
+// Top-level player verbs use resolvePlayerCommand.
 func matchCmd(input, command string) bool {
 	if len(input) == 0 || len(input) > len(command) {
 		return false

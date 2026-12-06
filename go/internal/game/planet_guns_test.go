@@ -42,7 +42,20 @@ func seedPlanetGuns(t *testing.T, sectors, destruct uint16) string {
 	ship.Owner, ship.Race = 2, 2
 	ship.Guns, ship.Primary, ship.PrimType = model.GunPrimary, 1, caliberHeavy
 	ship.Destruct, ship.Retaliate = 1, 1
-	return seedTurnPhases(t, []turnPhaseFixture{f}, []*model.Ship{ship}, 0)
+	path := seedTurnPhases(t, []turnPhaseFixture{f}, []*model.Ship{ship}, 0)
+	// This fixture submits a real player-directed bombardment. Give the
+	// attacking race an active leader, as an enrolled commander would have.
+	store, err := db.Open(path)
+	requirePhaseSave(t, err)
+	defer func() { requirePhaseSave(t, store.Close()) }()
+	attacker, err := store.GetRace(2)
+	requirePhaseSave(t, err)
+	if attacker == nil {
+		t.Fatal("missing bombardment race")
+	}
+	attacker.Governor[0].Active = true
+	requirePhaseSave(t, store.PutRace(attacker))
+	return path
 }
 
 func openPlanetGunsActor(t *testing.T, path string, bombardment bool) (*State, *db.Store, func()) {

@@ -89,12 +89,12 @@ func authRevision(r *model.Race, gov int, dual bool) string {
 	return hex.EncodeToString(sum[:])
 }
 func (s *State) validSession(ident gbnet.Identity) bool {
-	if s.draining.Load() || ident.ExpiresAt <= s.now().Unix() || ident.PlayerNum < 1 || ident.PlayerNum > len(s.races) {
+	if s.draining.Load() || ident.ExpiresAt <= s.now().Unix() {
 		return false
 	}
-	race := s.races[ident.PlayerNum-1]
 	g := ident.Governor
-	if race == nil || race.Dissolved || g < 0 || g >= len(race.Governor) || g > int(race.Governors) || !race.Governor[g].Active || race.God != ident.God {
+	race := s.commandPrincipal(ident.PlayerNum, g)
+	if race == nil || race.God != ident.God {
 		return false
 	}
 	dual, e := s.store.EnrollmentRequiresDual(ident.PlayerNum)
