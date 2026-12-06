@@ -95,7 +95,18 @@ def render(path, application):
     return resources(result.stdout, application)
 
 
-def validate(platform, server):
+def sign_in_species(value):
+    # Match parseSignInSpecies in the server. The expected literal comes from
+    # the operator independently of the manifest being checked.
+    names = value.split(",")
+    if (len(value) > 527 or len(names) > 16
+            or any(not re.fullmatch("[A-Za-z0-9]([A-Za-z0-9 '-]{0,30}[A-Za-z0-9])?", name) for name in names)
+            or len({name.lower() for name in names}) != len(names)):
+        raise argparse.ArgumentTypeError("invalid dev browser sign-in labels")
+    return value
+
+
+def validate(platform, server, species):
     policy = config_map(server, "gb-browser-policy")["data"]
     host, cidr = policy["GB_DEV_BROWSER_HOST"], policy["GB_DEV_BROWSER_CLIENT_CIDR"]
     clients = validate_policy(host, cidr)
@@ -125,6 +136,10 @@ def validate(platform, server):
         (fixture / "browser.env").write_text(
             f"GB_DEV_BROWSER_HOST={host}\nGB_DEV_BROWSER_CLIENT_CIDR={cidr}\nGB_DEV_BROWSER_SHA256={digest}\n")
         expected = render(fixture, "gb-dev-server")
+    if species is not None:
+        containers = expected["StatefulSet", "gb-engine"]["spec"]["template"]["spec"]["containers"]
+        engine, = [c for c in containers if c["name"] == "gb-server"]
+        engine["env"].append({"name": "GB_DEV_BROWSER_SIGN_IN_SPECIES", "value": species})
     expected_edge = expected[EDGE]
     expected_edge["spec"]["ipAllowList"]["sourceRange"] = ranges
     expected_edge["metadata"]["annotations"] = {"gb-browser-client-cidr": cidr, "gb-browser-first-edge-range": ranges[0]}
@@ -140,10 +155,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", type=Path, required=True)
     parser.add_argument("--server", type=Path, required=True)
+    parser.add_argument("--sign-in-species", type=sign_in_species, help="independently approved comma-separated labels")
     args = parser.parse_args()
     try:
         validate(resources(args.platform.read_bytes(), "gb-dev-platform"),
-                 resources(args.server.read_bytes(), "gb-dev-server"))
+                 resources(args.server.read_bytes(), "gb-dev-server"), args.sign_in_species)
     except (OSError, KeyError, TypeError, ValueError, AttributeError, subprocess.CalledProcessError, yaml.YAMLError) as err:
         parser.exit(1, f"Browser pre-sync check failed: {err}\n")
     print("Browser platform and server renders passed the public pre-sync check.")

@@ -38,8 +38,8 @@ def check_semantics(variant, configure, host, prefix, ranges):
         command = [sys.executable, ROOT / "typescript/scripts/validate-browser-render.py",
                    "--platform", platform, "--server", server]
 
-        def check(error=None):
-            result = subprocess.run(command, capture_output=True, text=True)
+        def check(error=None, extra=()):
+            result = subprocess.run([*command, *extra], capture_output=True, text=True)
             if error is None:
                 assert result.returncode == 0, result.stderr
             else:
@@ -108,6 +108,23 @@ def check_semantics(variant, configure, host, prefix, ranges):
         ]:
             replace(key, path, value)
             check(error)
+
+        # The ordinary gate rejects every added env entry. An explicit operator
+        # expectation admits only that exact literal in the server container.
+        chosen = "Ember Scouts,Vesper"
+        configured = copy.deepcopy(objects)
+        engine, = configured["StatefulSet", "gb-engine"]["spec"]["template"]["spec"]["containers"]
+        engine["env"].append({"name": "GB_DEV_BROWSER_SIGN_IN_SPECIES", "value": chosen})
+        server.write_text(yaml.safe_dump_all(configured.values()))
+        check("StatefulSet/gb-engine")
+        check(extra=["--sign-in-species", chosen])
+        check("StatefulSet/gb-engine", ["--sign-in-species", "Vesper"])
+        for invalid in ("", "A,,B", "A,a", "$(ENV)", "A" * 33, ",".join(str(i) for i in range(17))):
+            check("invalid dev browser sign-in labels", ["--sign-in-species", invalid])
+        engine["env"][-1] = {"name": "GB_DEV_BROWSER_SIGN_IN_SPECIES", "valueFrom": {"secretKeyRef": {
+            "name": "synthetic", "key": "synthetic"}}}
+        server.write_text(yaml.safe_dump_all(configured.values()))
+        check("StatefulSet/gb-engine", ["--sign-in-species", chosen])
 
         changed = copy.deepcopy(objects)
         changed[bundle_key]["binaryData"]["browser.zip"] = "YQ=="

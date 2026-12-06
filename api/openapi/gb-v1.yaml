@@ -458,7 +458,7 @@
     "/api/local/sign-in-options": {
       "get": {
         "operationId": "getLocalSignInOptions",
-        "description": "The loopback adapter serves static display names supplied by its operator. The private dev browser always returns an empty list. An empty list enables typed sign-in. This route reads no player state.",
+        "description": "The loopback adapter and private dev browser serve only their operator-configured display names. The default empty list enables typed sign-in. Configured choices also allow manual entry. This route reads no player state.",
         "responses": {
           "200": {
             "description": "Local display choices",

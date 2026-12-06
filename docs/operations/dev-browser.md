@@ -8,11 +8,19 @@ The optional entry points in `deploy/kustomize/optional/dev-browser/{platform,se
 | Server status and readiness | Existing status and readiness snapshots. |
 | Sign-in | Existing credential checks. The read-only signing key is derived from the game secret using a distinct HMAC domain and the dedicated browser host. Gameplay verification rejects these tokens, including after rollback. |
 | Home and Survey | The existing actor checks credential revision, governor, home and exploration on each read. Unknown cells reveal no foreign sectors. |
-| Sign-in choices | An empty list enables typed sign-in. The server reads no roster. |
+| Sign-in choices | Optional operator-supplied display labels. The default empty list enables typed sign-in. |
 
 The dedicated router listens on Traefik's TLS `websecure` entry point. Its namespaced IPAllowList matches the TCP peer. Its ClusterIP Service targets only the named browser port. The extra NetworkPolicy admits only the existing Traefik pod and namespace selectors on that port. The original policies for player and admin traffic remain in effect. On the internal HTTP hop the application requires the exact Host, HTTPS scheme from Traefik and one edge-supplied client IP within the configured private prefix. POST also requires a matching HTTPS Origin and JSON. Private and error responses carry `Cache-Control: no-store`. The frontend keeps read tokens only in page memory.
 
 The network fence is part of the security boundary. Forwarded headers alone do not authenticate the proxy. Before activation the operator must confirm the CNI enforces the selector, that entry points sanitize incoming forwarded headers, and that the approved source retains its address to Traefik. Verify which node and host-network workloads can reach the pod directly, and who holds port-forward permissions. These paths can bypass the ingress and belong inside the operator trust boundary. A shared NAT, an exposed Service, an alternate ingress to 8082 or trusted headers from an untrusted proxy invalidate the client policy. Use an end-client prefix whose observed peer cannot also represent unapproved clients. [Traefik IPAllowList](https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/ipallowlist/)
+
+## Optional sign-in choices
+
+With `-dev-browser`, `gb-server` reads `GB_DEV_BROWSER_SIGN_IN_SPECIES` once at startup. For example, `GB_DEV_BROWSER_SIGN_IN_SPECIES='Ember Scouts,Vesper'` shows those two labels in order and **Other race…** for manual entry. An unset or empty value keeps the ordinary text field. Sign-in uses the same credentials in either mode.
+
+List only regular test race display names approved for disclosure to every admitted browser visitor before login. Keep privileged identities, account IDs and credentials out of this setting. The listener serves the literal labels without consulting enrollment or game state. Use up to 16 distinct labels (case-insensitive), each 1–32 ASCII characters, beginning and ending with a letter or digit. Interior spaces, apostrophes and hyphens are also allowed. Separate labels with a comma and no padding. An invalid setting fails browser startup before any listener opens.
+
+The existing browser bundle already supports the picker. An earlier server image still returns an empty list. To enable choices in a future release, first verify a compatible published server digest. In the separately reviewed private template append one literal `GB_DEV_BROWSER_SIGN_IN_SPECIES` entry to the `gb-server` container's `env` list. For the public pre-sync command below, pass the independently approved literal, for example `--sign-in-species 'Ember Scouts,Vesper'`. Without that option the checker requires the original template. The private bootstrap and image guard still require their normal review.
 
 ## Release and offline review
 

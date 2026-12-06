@@ -27,15 +27,42 @@ const maxBrowserBundle = 900 * 1024
 
 var browserAsset = regexp.MustCompile(`^assets/[A-Za-z0-9_-]+\.(js|css)$`)
 
+// Configured labels are visible to admitted browser users before login.
+var signInLabel = regexp.MustCompile("^[A-Za-z0-9]([A-Za-z0-9 '-]{0,30}[A-Za-z0-9])?$")
+
+func parseSignInSpecies(raw string) ([]string, error) {
+	const maxChoices = 16
+	if raw == "" {
+		return []string{}, nil
+	}
+	if len(raw) > maxChoices*32+maxChoices-1 {
+		return nil, errors.New("dev browser sign-in choices exceed the size limit")
+	}
+	names := strings.Split(raw, ",")
+	if len(names) > maxChoices {
+		return nil, errors.New("too many dev browser sign-in choices")
+	}
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		key := strings.ToLower(name)
+		if !signInLabel.MatchString(name) || seen[key] {
+			return nil, errors.New("invalid or duplicate dev browser sign-in label")
+		}
+		seen[key] = true
+	}
+	return names, nil
+}
+
 type DevBrowser struct {
-	host    string
-	clients netip.Prefix
-	files   map[string][]byte
+	signInSpecies []string
+	host          string
+	clients       netip.Prefix
+	files         map[string][]byte
 }
 
 // LoadDevBrowser validates the private policy and takes an immutable copy of the
 // exact mounted release. A bad input prevents this instance from serving.
-func LoadDevBrowser(host, cidr, bundleDir, digest string) (*DevBrowser, error) {
+func LoadDevBrowser(host, cidr, bundleDir, digest, signInSpecies string) (*DevBrowser, error) {
 	u, err := url.Parse("https://" + host)
 	if err != nil || host == "" || u.Host != host || u.Hostname() == "" || strings.ContainsAny(host, "*%") {
 		return nil, errors.New("invalid dev browser host")
@@ -43,6 +70,10 @@ func LoadDevBrowser(host, cidr, bundleDir, digest string) (*DevBrowser, error) {
 	clients, err := netip.ParsePrefix(cidr)
 	if err != nil || clients != clients.Masked() || !privateClientRange(clients) {
 		return nil, errors.New("expected a private dev browser client prefix outside the cluster pod and service networks")
+	}
+	names, err := parseSignInSpecies(signInSpecies)
+	if err != nil {
+		return nil, err
 	}
 	file, err := os.OpenInRoot(bundleDir, "browser.zip")
 	if err != nil {
@@ -90,7 +121,7 @@ func LoadDevBrowser(host, cidr, bundleDir, digest string) (*DevBrowser, error) {
 			return nil, fmt.Errorf("missing browser page %s", page)
 		}
 	}
-	return &DevBrowser{host: host, clients: clients, files: files}, nil
+	return &DevBrowser{host: host, clients: clients, files: files, signInSpecies: names}, nil
 }
 
 func privateClientRange(p netip.Prefix) bool {
@@ -126,8 +157,9 @@ func (b *DevBrowser) HTTP(srv *Server) *http.Server {
 	mux.HandleFunc("GET /api/enroll/options", enrollmentapi.OptionsHandler)
 	mux.HandleFunc("POST /api/enroll/cost", enrollmentapi.CostHandler)
 	mux.HandleFunc("GET /api/local/sign-in-options", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"species":[]}`)
+		writeJSON(w, http.StatusOK, struct {
+			Species []string `json:"species"`
+		}{Species: b.signInSpecies})
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/racegen/", http.StatusFound) })
 	for path, data := range b.files {
