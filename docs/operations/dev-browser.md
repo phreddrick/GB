@@ -36,9 +36,19 @@ kubectl kustomize "$variant/platform" > "$SCRATCH/platform.yaml"
 kubectl kustomize "$variant/server" > "$SCRATCH/server.yaml"
 ```
 
-The optional server directory ignores the generated `browser.zip`, `browser.env` and `image-guard.json`. Activation requires a separately reviewed way to provide those exact inputs to the GitOps renderer. A JSON Patch test makes rendering fail if the inherited dev image differs from the selected compatible digest. The variant inherits the digest without replacing it. **Activation requires a new published and pinned server built with this listener.** The 7fd1a5c publication lacks both this listener and Survey. The older PR #78 engine also cannot run this configuration. Applying the flag to either image would stop engine startup. The rollout owner must match the source and immutable digest from the publication record to the reviewed render and sequence the change after the current engine release.
+The isolated `server/` variant above is a packaging and comparison fixture. The GitOps release entry point is its parent, `optional/dev-browser/`. A reviewed release places only the reproducible ZIP and image guard under `release/` and records the ZIP SHA-256 in its Kustomization. The operator-managed server Application supplies the dedicated host and Go client prefix to the policy ConfigMap and adds the complete browser Middleware source list after the public patch removes the fixture placeholder. Kustomize checks that the host, Go prefix and first edge element are present. An empty string can satisfy a replacement source. The Middleware annotations record the Go prefix and first edge range for inspection. The edge list can exclude source addresses that are indistinguishable from cluster egress. Keep private selections and the node inventory in the operations repository. Verify the final rendered list and its Ingress attachment against a fresh inventory before sync.
+
+The release entry point uses resource-level server-side apply for the immutable bundle ConfigMap to avoid the client-side annotation size limit. The digest test requires a compatible published listener image already pinned in the inherited dev template. Enabling the listener changes the engine pod template and requires a controlled restart even when that image is already running. The original dev entry points remain available for comparison and rollback.
 
 Before switching the two Application paths, separately review the selected hostname, client prefix, bundle SHA-256, server digest and DNS/TLS plan. The proposed router uses the existing issuer and a separate `gb-browser-tls` secret. The platform fence must be effective before the server change. Certificates, DNS, Argo path changes, sync and runtime verification belong to activation. The original entry points remain the default. There is no production Kustomize entry point in this revision.
+
+Before each manual sync, run the public semantic check from the reviewed GB checkout against the **final desired manifests** for both Applications at that revision:
+
+```sh
+python3 typescript/scripts/validate-browser-render.py --platform "$SCRATCH/platform.yaml" --server "$SCRATCH/server.yaml"
+```
+
+The command runs offline with Python, PyYAML and kubectl Kustomize. It checks hostname, canonical private Go prefix and every edge subnet. Supply a sorted minimal CIDR cover contained within the Go prefix. It verifies the mounted ZIP against the reviewed release and compares the actual resources, including TLS, middleware wiring and the independent platform fence, with the public templates. It permits the matching Argo tracking annotation. A nonzero exit stops the operator sequence. The private inventory check separately verifies the exact selected deployment values and node exclusions. This is a manual pre-sync gate.
 
 After building, run `python3 tests/dev-manifests.py` from `typescript/` to check both optional renders, including rejected inputs and an inherited digest mismatch.
 
