@@ -352,7 +352,7 @@
             }
           }
         },
-        "description": "Player sign-in accepts up to 4096 bytes of JSON. The private dev listener issues a read-only token with a separate signing key. Existing inactive governors and expired/revoked tokens are refused.",
+        "description": "Player sign-in accepts up to 4096 bytes of JSON. The private dev listener issues a read-only token with a separate signing key. Existing inactive governors and expired/revoked tokens are refused. On the private browser listener or loopback adapter, a fresh same-origin sign-in with X-GB-Console: 1 can also issue an ordinary player a single-use console ticket. A read token alone cannot request one.",
         "responses": {
           "200": {
             "description": "Validated response",
@@ -360,6 +360,18 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LoginToken"
+                }
+              }
+            },
+            "headers": {
+              "X-GB-Console-Status": {
+                "description": "Optional on browser sign-in. Busy means read access succeeded but the short-lived console ticket pool is full. Sign in again after tickets expire. Ineligible means this account has read access only.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "busy",
+                    "ineligible"
+                  ]
                 }
               }
             }
@@ -472,6 +484,23 @@
           },
           "400": {
             "description": "Unexpected query parameters"
+          }
+        }
+      }
+    },
+    "/api/v1/me/console": {
+      "get": {
+        "operationId": "browserCommandConsole",
+        "description": "Same-origin WebSocket on the private browser listener or numeric loopback adapter. The first text frame redeems a fresh command_ticket. Further text frames are ordinary GB commands and ordered server output. Empty binary frames signal ready after welcome and after each command. Browser registry notices use binary frames starting with byte 1 followed by UTF-8 notice text. Notices do not complete a command.",
+        "responses": {
+          "101": {
+            "description": "Switching protocols"
+          },
+          "403": {
+            "description": "Origin refused"
+          },
+          "503": {
+            "description": "Console capacity unavailable"
           }
         }
       }
@@ -1298,6 +1327,21 @@
           "token": {
             "type": "string",
             "description": "Existing HS256 JWT with current credential/permission revision; revalidated on WebSocket admission and actor command admission. Never log."
+          },
+          "command_ticket": {
+            "type": "string",
+            "description": "Opaque, listener-local, single-use ticket for the first console frame. Expires after 30 seconds. Never log or persist.",
+            "pattern": "^[A-Za-z0-9]{1,128}$"
+          },
+          "expires_at": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Absolute browser session expiry in Unix seconds."
+          },
+          "command_max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum UTF-8 bytes per command frame on this engine."
           }
         },
         "required": [

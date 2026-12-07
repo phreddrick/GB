@@ -19,7 +19,8 @@ import (
 // the game actor never blocks on a client's TCP window (CR-23): a client
 // whose queue fills is disconnected, like the C server's MAX_OUTPUT drop.
 type Session struct {
-	authenticated Identity
+	authenticated  Identity
+	browserConsole bool // set before registry publication
 	// Identity. Set once by newSession from the verified token, before the
 	// session is published in the registry, and never written again; the
 	// registry's mutex orders those writes before every reader (GB1-02).
@@ -136,6 +137,15 @@ func (s *Session) writeLoop() {
 // ErrSessionOverflow.
 func (s *Session) Send(text string) error {
 	return s.enqueue(websocket.TextMessage, []byte(text))
+}
+
+// Registry traffic is distinct from the current command's output. A one-byte
+// tag also distinguishes an empty notice from the zero-length completion frame.
+func (s *Session) sendNotice(text string) error {
+	if s.browserConsole {
+		return s.enqueue(websocket.BinaryMessage, append([]byte{1}, text...))
+	}
+	return s.Send(text)
 }
 
 // SendJSON queues a structured JSON message for the player.
@@ -301,7 +311,7 @@ func (r *SessionRegistry) NotifyRaceExcept(playerNum int, excluded uint64, text 
 	r.mu.RUnlock()
 	for _, s := range sessions {
 		if excluded == 0 || excluded&(uint64(1)<<uint(s.Governor)) == 0 {
-			_ = s.Send(text)
+			_ = s.sendNotice(text)
 		}
 	}
 }
@@ -315,7 +325,7 @@ func (r *SessionRegistry) Notify(playerNum, governor int, text string) bool {
 	r.mu.RUnlock()
 	for _, s := range sessions {
 		if s.Governor == governor {
-			_ = s.Send(text)
+			_ = s.sendNotice(text)
 			return true
 		}
 	}
@@ -330,7 +340,7 @@ func (r *SessionRegistry) Broadcast(senderPlayerNum int, text string) {
 	r.mu.RUnlock()
 	for _, s := range all {
 		if s.PlayerNum != senderPlayerNum && s.PlayerNum > 0 {
-			_ = s.Send(text)
+			_ = s.sendNotice(text)
 		}
 	}
 }
@@ -342,7 +352,7 @@ func (r *SessionRegistry) Shout(text string) {
 	all := append([]*Session(nil), r.all...)
 	r.mu.RUnlock()
 	for _, s := range all {
-		_ = s.Send(text)
+		_ = s.sendNotice(text)
 	}
 }
 

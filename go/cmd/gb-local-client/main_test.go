@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 const browserAddr = "127.0.0.1:4173"
@@ -191,5 +193,99 @@ func TestLocalSignInOptions(t *testing.T) {
 		if w.Code != tc.want || strings.Contains(w.Body.String(), "Antares") {
 			t.Fatal("unexpected options refusal", w.Code)
 		}
+	}
+}
+
+func TestLocalTicketLoginOriginAndHost(t *testing.T) {
+	var calls atomic.Int32
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != "POST" || r.URL.Path != "/api/browser/auth/login" || r.Header.Get("Origin") != "http://"+r.Host || r.Header.Get("X-GB-Console") != "1" {
+			t.Error("unexpected backend sign-in")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-GB-Console-Status", "busy")
+		_, _ = io.WriteString(w, `{"token":"fixture"}`)
+	}))
+	defer backend.Close()
+	h := localHandler(browserAddr, backend.Listener.Addr().(*net.TCPAddr).Port, t.TempDir(), time.Second)
+	for _, tc := range []struct {
+		name, host string
+		origins    []string
+		want       int
+	}{
+		{"missing origin", browserAddr, nil, 403}, {"different origin", browserAddr, []string{"http://other.test"}, 403},
+		{"repeated origin", browserAddr, []string{"http://" + browserAddr, "http://" + browserAddr}, 403},
+		{"hostname alias", "localhost:4173", []string{"http://" + browserAddr}, 403},
+		{"numeric origin and host", browserAddr, []string{"http://" + browserAddr}, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest("POST", "/auth/login", strings.NewReader(`{"race":"Fixture","password":"fixture","governor":0}`))
+			r.Host = tc.host
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("X-GB-Console", "1")
+			for _, o := range tc.origins {
+				r.Header.Add("Origin", o)
+			}
+			before := calls.Load()
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != tc.want {
+				t.Fatalf("got HTTP %d", w.Code)
+			}
+			if tc.want == 200 {
+				if calls.Load() != before+1 || w.Header().Get("X-GB-Console-Status") != "busy" {
+					t.Fatal("lost backend busy status")
+				}
+			} else if calls.Load() != before {
+				t.Fatal("refused login reached backend")
+			}
+		})
+	}
+}
+
+func TestConsoleProxyHandshakeGuards(t *testing.T) {
+	var calls atomic.Int32
+	upgrader := websocket.Upgrader{}
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path != "/api/browser/api/v1/me/console" {
+			t.Error("unexpected console path")
+		}
+		c, err := upgrader.Upgrade(w, r, nil)
+		if err == nil {
+			_ = c.Close()
+		}
+	}))
+	defer backend.Close()
+	proxy := consoleProxy(browserAddr, backend.URL, time.Second)
+	const path = "/api/v1/me/console"
+	for _, tc := range []struct{ field, value string }{{"Origin", ""}, {"Origin", "http://other.test"}, {"Upgrade", ""}, {"Upgrade", "other"}, {"Sec-WebSocket-Version", "12"}} {
+		t.Run(tc.field+"/"+tc.value, func(t *testing.T) {
+			r := httptest.NewRequest("GET", path, nil)
+			r.Header.Set("Origin", "http://"+browserAddr)
+			r.Header.Set("Connection", "Upgrade")
+			r.Header.Set("Upgrade", "websocket")
+			r.Header.Set("Sec-WebSocket-Version", "13")
+			r.Header.Set(tc.field, tc.value)
+			w := httptest.NewRecorder()
+			proxy.ServeHTTP(w, r)
+			if w.Code != 403 || calls.Load() != 0 {
+				t.Fatal("request was not rejected by the proxy guard")
+			}
+		})
+	}
+	front := httptest.NewServer(proxy)
+	defer front.Close()
+	c, r, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(front.URL, "http")+path, http.Header{"Origin": {"http://" + browserAddr}})
+	if r != nil {
+		_ = r.Body.Close()
+	}
+	if err != nil {
+		t.Fatal("valid handshake refused", err)
+	}
+	_ = c.Close()
+	if calls.Load() != 1 {
+		t.Fatal("valid handshake did not reach backend exactly once")
 	}
 }

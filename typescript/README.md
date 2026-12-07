@@ -55,7 +55,17 @@ The Go text survey in `go/internal/game/commands_profile.go` requires exploratio
 
 `GET /api/v1/me/home-system/planets/{orbit}/survey` accepts only a one-based home orbit (1–10). The game actor revalidates the signed credential revision, serving mode, governor’s home and star authority, and race’s exploration of the star and planet together. Governor zero and delegated governors use the same home boundary. Sectors and stockpiles belong to the race, with delegated access gated by the current star assignment. Unknown and inaccessible orbits return the same 404. Revoked credentials return 401. A paused or unavailable game returns no survey. The client discards old results while loading, on failure and on sign-out.
 
-This implements the planet-with-sectors read in the Phase 4c browser design. Go owns the projection and OpenAPI schema. The adapter uses fixed GET paths to the numeric loopback player listener. The response contains planet and star names, orbit, map dimensions, owned sector coordinates and terrain, and the caller’s three holdings. Ship data, identities of other owners and governors, and global totals stay outside the projection. The map uses local text and CSS. Gameplay commands, event delivery and the broader mutable-read audit remain separate work. [Phase 4 migration plan](../docs/architecture/microservices-migration-plan.md)
+This implements the planet-with-sectors read in the Phase 4c browser design. Go owns the projection and OpenAPI schema. The adapter uses fixed GET paths to the numeric loopback player listener. The response contains planet and star names, orbit, map dimensions, owned sector coordinates and terrain, and the caller’s three holdings. Ship data, identities of other owners and governors, and global totals stay outside the projection. The map uses local text and CSS. The command console uses the game’s separate player-command authorization. The broader mutable-read audit remains separate work. [Phase 4 migration plan](../docs/architecture/microservices-migration-plan.md)
+
+## Command console
+
+Build the adapter, engine and client from the same checkout. Start a disposable local game and the adapter as above, then sign in at `/game/home/` with an enrolled ordinary race and governor. In **Command console**, type `who` and press Enter or **Send**. The reply starts with the player and governor columns. Try `cs /`, open a planet in Survey and enter `survey`: the game reports that the current command scope must be a planet. The Home/Survey page selection and the game command scope are independent. Gameplay commands can change the disposable world.
+
+The console accepts one command at a time. Server replies keep their spacing and line order. Game notices appear separately, including while a command is pending. A screen reader announces new notices and each completed reply without moving focus. The transcript keeps the latest 65,536 UTF-16 code units of replies. The notice list keeps the eight most recent notices, each limited to the latest 8,192 units.
+
+If the console is busy at sign-in, Home stays available. Wait 30 seconds and sign in again for a fresh ticket. If the connection drops while a command is outstanding, check game state before reissuing it. Leaving, reloading or signing out clears both replies and notices. God accounts retain their Home and Survey access.
+
+For a self-contained check, run `CHROME_BIN=/usr/bin/google-chrome npm test` from `typescript/` after `npm ci`. The suite creates its own ordinary player, world and ephemeral loopback/HTTPS listeners.
 
 ## Browser check
 
@@ -63,4 +73,4 @@ From `typescript/`, run `npm ci`, then `npx playwright install chromium` and `np
 
 ## Private dev hosting
 
-The optional Kubernetes variant serves the same three pages on a dedicated HTTPS origin. Hosted sign-in always uses typed entry. Its token can read Home and Survey on that origin only. The release archive, private ingress inputs and offline checks are documented in the [dev browser hosting guide](../docs/operations/dev-browser.md).
+The optional Kubernetes variant serves the same three pages on a dedicated HTTPS origin. Hosted sign-in supports typed entry and optional operator-configured labels. Its bearer token reads Home and Survey. A fresh ordinary-player sign-in can also open the separate command console. The release archive, private ingress inputs and offline checks are documented in the [dev browser hosting guide](../docs/operations/dev-browser.md).

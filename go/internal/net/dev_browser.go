@@ -5,7 +5,6 @@ package net
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -144,16 +143,10 @@ func privateClientRange(p netip.Prefix) bool {
 func (b *DevBrowser) HTTP(srv *Server) *http.Server {
 	// Domain separation keeps hosted read credentials unusable at /ws,
 	// including on older binaries after a rollback using the same game secret.
-	mac := hmac.New(sha256.New, []byte(srv.cfg.JWTSecret))
-	_, _ = io.WriteString(mac, "gb/dev-browser/read-only/v1\x00"+b.host)
-	key := mac.Sum(nil)
-	home := func(w http.ResponseWriter, r *http.Request) { srv.homeRead(w, r, key) }
 	mux := http.NewServeMux()
+	srv.registerBrowserGame(mux, "https://"+b.host, "gb/dev-browser/read-only/v1\x00"+b.host)
 	mux.HandleFunc("GET /status", srv.handleStatus)
 	mux.HandleFunc("GET /readyz", srv.HandleReadyz)
-	mux.HandleFunc("POST /auth/login", func(w http.ResponseWriter, r *http.Request) { srv.login(w, r, key) })
-	mux.HandleFunc("GET /api/v1/me/home-system", home)
-	mux.HandleFunc("GET "+surveyPattern, home)
 	mux.HandleFunc("GET /api/enroll/options", enrollmentapi.OptionsHandler)
 	mux.HandleFunc("POST /api/enroll/cost", enrollmentapi.CostHandler)
 	mux.HandleFunc("GET /api/local/sign-in-options", func(w http.ResponseWriter, _ *http.Request) {

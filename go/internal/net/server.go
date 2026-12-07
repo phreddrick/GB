@@ -129,6 +129,7 @@ func New(cfg *config.Config, g GameIface, opts Options) *Server {
 	mux.HandleFunc("/ws", srv.handleWS)
 	mux.HandleFunc("/auth/login", srv.handleLogin)
 	if cfg.Host == "127.0.0.1" {
+		mux.Handle("/api/browser/", http.StripPrefix("/api/browser", srv.loopbackBrowser(fmt.Sprintf("127.0.0.1:%d", cfg.Port))))
 		mux.HandleFunc("/api/v1/me/home-system", srv.handleHomeRead)
 		mux.HandleFunc(surveyPattern, srv.handleHomeRead)
 	}
