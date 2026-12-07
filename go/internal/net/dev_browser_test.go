@@ -127,6 +127,40 @@ func TestDevBrowserBoundary(t *testing.T) {
 		serve(req("GET", path, ""), 404)
 	}
 	serve(req("GET", "/game/", ""), 200)
+	t.Run("forwarded console protocol", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, method, path, connection, upgrade string
+			protos                                  []string
+			want                                    int
+		}{
+			// Leave out Sec-WebSocket-Version. Only the real upgrader returns
+			// 400 here, so these two controls distinguish it from the 403 fence.
+			{"secure websocket", "GET", consolePath, "keep-alive, Upgrade", "websocket", []string{"wss"}, 400},
+			{"https websocket", "GET", consolePath, "Upgrade", "websocket", []string{"https"}, 400},
+			{"cleartext websocket", "GET", consolePath, "Upgrade", "websocket", []string{"ws"}, 403},
+			{"cleartext http", "GET", consolePath, "Upgrade", "websocket", []string{"http"}, 403},
+			{"missing proto", "GET", consolePath, "Upgrade", "websocket", nil, 403},
+			{"duplicate proto", "GET", consolePath, "Upgrade", "websocket", []string{"wss", "wss"}, 403},
+			{"joined proto", "GET", consolePath, "Upgrade", "websocket", []string{"wss, https"}, 403},
+			{"other route", "GET", "/game/", "Upgrade", "websocket", []string{"wss"}, 403},
+			{"query", "GET", consolePath + "?x=1", "Upgrade", "websocket", []string{"wss"}, 403},
+			{"wrong method", "POST", consolePath, "Upgrade", "websocket", []string{"wss"}, 403},
+			{"missing connection upgrade", "GET", consolePath, "keep-alive", "websocket", []string{"wss"}, 403},
+			{"other upgrade", "GET", consolePath, "Upgrade", "other", []string{"wss"}, 403},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r := req(tc.method, tc.path, "")
+				r.Header["X-Forwarded-Proto"] = tc.protos
+				r.Header.Set("Connection", tc.connection)
+				r.Header.Set("Upgrade", tc.upgrade)
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, r)
+				if rec.Code != tc.want {
+					t.Fatalf("status %d, want %d: %s", rec.Code, tc.want, rec.Body)
+				}
+			})
+		}
+	})
 	serve(req("POST", "/api/local/sign-in-options", "{}"), 405)
 	serve(req("GET", "/api/v1/me/home-system", ""), 401)
 	serve(req("POST", "/api/v1/me/home-system", "{}"), 405)

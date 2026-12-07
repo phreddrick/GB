@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 )
 
 func main() {
@@ -24,7 +25,13 @@ func main() {
 	edge := httptest.NewTLSServer(&httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(target)
 		r.Out.Host = r.In.Host
-		r.Out.Header.Set("X-Forwarded-Proto", "https")
+		// Traefik v3 forwards TLS WebSocket upgrades as wss. ReverseProxy
+		// has already restored the negotiated Upgrade on the outgoing request.
+		proto := "https"
+		if strings.EqualFold(r.Out.Header.Get("Upgrade"), "websocket") {
+			proto = "wss"
+		}
+		r.Out.Header.Set("X-Forwarded-Proto", proto)
 		// A single simulated admitted client. Never take this value from the request.
 		r.Out.Header.Set("X-Real-IP", "10.23.45.67")
 	}})
