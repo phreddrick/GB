@@ -117,10 +117,15 @@ func (srv *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	srv.runPlayerSocket(conn, ident, false)
+}
+
+func (srv *Server) runPlayerSocket(conn *websocket.Conn, ident Identity, browser bool) {
 	tm := srv.timing
 	sess := newSession(conn, newSessionID(), ident, srv.cfg.WSOutboundQueue,
 		time.Duration(srv.cfg.WSWriteTimeoutSeconds)*time.Second, tm.pingInterval)
-	log := srv.logger.With(slog.String("session_id", sess.ID), slog.Int("player", claims.PlayerNum), slog.Int("governor", claims.Governor))
+	sess.browserConsole = browser
+	log := srv.logger.With(slog.String("session_id", sess.ID), slog.Int("player", ident.PlayerNum), slog.Int("governor", ident.Governor))
 	if err := srv.registry.register(sess); err != nil {
 		// Shutdown closed the registry after this upgrade began: close with
 		// 1012 like every other session instead of serving it.
@@ -140,7 +145,7 @@ func (srv *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	workerCtx, cancelWorker := context.WithCancel(context.Background())
 	cmds := make(chan string, tm.commandQueue)
 	workerDone := make(chan struct{})
-	go srv.commandWorker(workerCtx, sess, claims.PlayerNum, claims.Governor, cmds, workerDone)
+	go srv.commandWorker(workerCtx, sess, cmds, workerDone, browser)
 
 	defer func() {
 		// Order matters (GB1-04 disconnect race): cancel the worker FIRST,
@@ -161,7 +166,7 @@ func (srv *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			srv.metrics.WSDropped.Inc("overflow")
 		}
 		log.Info("session closed", slog.String("op", "ws.close"), slog.String("reason", reason))
-		srv.game.PlayerDisconnect(claims.PlayerNum, claims.Governor)
+		srv.game.PlayerDisconnect(ident.PlayerNum, ident.Governor)
 	}()
 
 	// Read-side limits: frame size, and a deadline refreshed by pongs and
@@ -185,7 +190,7 @@ func (srv *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		text := strings.TrimSpace(string(raw))
-		if text == "" {
+		if text == "" && !browser {
 			continue
 		}
 		if !sess.IsActive() {
@@ -204,7 +209,7 @@ func (srv *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 // order until ctx ends (session closed). It never writes to the WebSocket
 // itself: output goes through sess, whose writer goroutine owns the
 // connection.
-func (srv *Server) commandWorker(ctx context.Context, sess *Session, playerNum, governor int, cmds <-chan string, done chan<- struct{}) {
+func (srv *Server) commandWorker(ctx context.Context, sess *Session, cmds <-chan string, done chan<- struct{}, browser bool) {
 	defer close(done)
 	wctx, cancel := context.WithTimeout(ctx, welcomeWait)
 	welcome, e := srv.game.WelcomeSession(wctx, sess.AuthenticatedIdentity())
@@ -215,6 +220,14 @@ func (srv *Server) commandWorker(ctx context.Context, sess *Session, playerNum, 
 	}
 	_ = sess.Send(welcome)
 	cancel()
+	// Player text frames may include asynchronous notices or multiple replies.
+	// An empty binary frame marks readiness/completion only on browser sockets.
+	ready := func() {
+		if browser {
+			_ = sess.enqueue(websocket.BinaryMessage, nil)
+		}
+	}
+	ready()
 	for {
 		select {
 		case <-ctx.Done():
@@ -225,12 +238,19 @@ func (srv *Server) commandWorker(ctx context.Context, sess *Session, playerNum, 
 				// never starts another command.
 				return
 			}
+			// A browser can submit whitespace that Go trims. Acknowledge
+			// this frame in order, without dispatching an empty command.
+			if text == "" {
+				ready()
+				continue
+			}
 			cctx, cancel := context.WithTimeout(ctx, srv.timing.commandWait)
-			err := srv.game.HandleCommand(cctx, playerNum, governor, text, sess)
+			err := srv.game.HandleCommand(cctx, sess.PlayerNum, sess.Governor, text, sess)
 			cancel()
 			if err != nil && ctx.Err() == nil {
 				_ = sess.Send(commandFailureLine(err))
 			}
+			ready()
 		}
 	}
 }

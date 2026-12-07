@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { Layout } from "../../shared/Layout";
 import type { components } from "../../shared/contract";
 import { isHomeView, isLoginToken, isLocalSignInOptions } from "../../shared/validators.js";
 import { PlanetSurvey, surveyForOrbit } from "./PlanetSurvey";
+import { CommandConsole, type ConsoleUnavailable } from "./CommandConsole";
 import "./style.css";
 
 type Login = components["schemas"]["Login"];
@@ -99,6 +100,10 @@ function SystemView({ view, select }: { view: View; select: (orbit: number) => v
 
 function Home() {
   const token = useRef("");
+  const ticket = useRef("");
+  const [consoleUnavailable, setConsoleUnavailable] = useState<ConsoleUnavailable>("unavailable");
+  const [maxBytes, setMaxBytes] = useState(0);
+  const expiryTimer = useRef<number | undefined>(undefined);
   const pending = useRef<AbortController | null>(null);
   const [signedIn, setSignedIn] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -106,11 +111,13 @@ function Home() {
   const [view, setView] = useState<View>();
   const [orbit, setOrbit] = useState<number>();
   const [survey, setSurvey] = useState<components["schemas"]["PlanetSurvey"]>();
-  function clearSession(reason = "") {
+  const clearSession = useCallback((reason = "") => {
+    window.clearTimeout(expiryTimer.current);
+    ticket.current = "";
     pending.current?.abort();
     token.current = "";
     setSignedIn(false); setView(undefined); setSurvey(undefined); setOrbit(undefined); setMessage(reason); setBusy(false);
-  }
+  }, []);
   useEffect(() => {
     // Clear the view and credentials before the browser can cache a page for Back.
     const leave = () => flushSync(() => clearSession());
@@ -127,7 +134,7 @@ function Home() {
     try {
       if (login) {
         const response = await fetch("/auth/login", { ...options, method: "POST",
-          headers: { "Content-Type": "application/json" }, body: JSON.stringify(login) });
+          headers: { "Content-Type": "application/json", "X-GB-Console": "1" }, body: JSON.stringify(login) });
         if (controller.signal.aborted) return;
         if (!response.ok) {
           if (response.status === 401 || response.status === 400) { setMessage("Sign-in refused. Check your credentials."); return; }
@@ -137,6 +144,14 @@ function Home() {
         if (!isLoginToken(session) || !session.token) throw new Error();
         if (controller.signal.aborted) return;
         token.current = session.token;
+        ticket.current = session.command_ticket ?? "";
+        const access = response.headers.get("X-GB-Console-Status");
+        setConsoleUnavailable(access === "busy" || access === "ineligible" ? access : "unavailable");
+        setMaxBytes(session.command_max_bytes ?? 0);
+        if (session.expires_at) {
+          expiryTimer.current = window.setTimeout(() => clearSession("Session expired. Sign in again."),
+            Math.max(0, session.expires_at * 1000 - Date.now()));
+        }
         setSignedIn(true);
       }
       const home = "/api/v1/me/home-system";
@@ -172,6 +187,7 @@ function Home() {
     {message && <p role="alert" className="problem">{message}</p>}
     {view && <SystemView view={view} select={n => void request(n)} />}
     {survey && <PlanetSurvey survey={survey} />}
+    <CommandConsole ticket={ticket} unavailable={consoleUnavailable} maxBytes={maxBytes} endSession={clearSession} />
   </> : <SignIn busy={busy} message={message} submit={login => void request(undefined, login)} />}</Layout>;
 }
 createRoot(document.getElementById("root")!).render(<Home />);

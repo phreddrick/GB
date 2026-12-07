@@ -1,3 +1,4 @@
+import { checkConsoleLifecycle, checkConsoleFeedback } from "./command-console.mjs";
 import { httpsFixture, checkDevHTTPS } from "./dev-https.mjs";
 import assert from "node:assert/strict";
 import { checkPlayerSurvey, checkSurveyRecovery, checkSurveyTiles } from "./planet-survey.mjs";
@@ -156,6 +157,9 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
     await page.getByRole("button", { name: "Retry" }).click();
     await page.getByText("Homeworld", { exact: true }).waitFor();
   });
+  await checkConsoleFeedback(t, browser, defaultURL, players[1]);
+  await t.test("loopback console clears on expiry and never resends after a lost reply", () =>
+    checkConsoleLifecycle(browser, defaultURL, players[1]));
   await t.test("server loss clears the view; replacement server rejects the old session", async () => {
     await game.stop();
     await page.getByRole("button", { name: "Refresh" }).click();

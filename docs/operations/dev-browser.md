@@ -8,11 +8,20 @@ The optional entry points in `deploy/kustomize/optional/dev-browser/{platform,se
 | Server status and readiness | Existing status and readiness snapshots. |
 | Sign-in | Existing credential checks. The read-only signing key is derived from the game secret using a distinct HMAC domain and the dedicated browser host. Gameplay verification rejects these tokens, including after rollback. |
 | Home and Survey | The existing actor checks credential revision, governor, home and exploration on each read. Unknown cells reveal no foreign sectors. |
+| Command console | A fresh password sign-in with `X-GB-Console: 1` may receive an ordinary-player ticket. It opens one same-origin `/api/v1/me/console` WebSocket. Commands use the regular game dispatcher and can mutate the world. |
 | Sign-in choices | Optional operator-supplied display labels. The default empty list enables typed sign-in. |
 
 The dedicated router listens on Traefik's TLS `websecure` entry point. Its namespaced IPAllowList matches the TCP peer. Its ClusterIP Service targets only the named browser port. The extra NetworkPolicy admits only the existing Traefik pod and namespace selectors on that port. The original policies for player and admin traffic remain in effect. On the internal HTTP hop the application requires the exact Host, HTTPS scheme from Traefik and one edge-supplied client IP within the configured private prefix. POST also requires a matching HTTPS Origin and JSON. Private and error responses carry `Cache-Control: no-store`. The frontend keeps read tokens only in page memory.
 
 The network fence is part of the security boundary. Forwarded headers alone do not authenticate the proxy. Before activation the operator must confirm the CNI enforces the selector, that entry points sanitize incoming forwarded headers, and that the approved source retains its address to Traefik. Verify which node and host-network workloads can reach the pod directly, and who holds port-forward permissions. These paths can bypass the ingress and belong inside the operator trust boundary. A shared NAT, an exposed Service, an alternate ingress to 8082 or trusted headers from an untrusted proxy invalidate the client policy. Use an end-client prefix whose observed peer cannot also represent unapproved clients. [Traefik IPAllowList](https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/ipallowlist/)
+
+## Command transport
+
+The browser sends its opaque ticket in the first text frame. Each listener keeps up to 128 unredeemed tickets for 30 seconds and admits up to eight console sockets. Admission consumes the ticket once and checks the stored identity against the game actor. A ticket cannot authenticate player `/ws` or read Home. The read bearer cannot open a console. When tickets are temporarily exhausted, sign-in still returns the read credential and the optional response header `X-GB-Console-Status: busy`. God accounts receive `ineligible` and keep their read access. Clients can accept the original login body without interpreting either header value. The original player listener and administrative authority retain their existing authentication.
+
+After admission, each text frame carries one player command or one unmodified server output frame. An empty binary frame follows the welcome and each completed command. On browser sockets the registry sends asynchronous notices as binary frames with a leading byte of 1 and UTF-8 text. The player WebSocket continues delivering notices as text. The actor owns scope and checks the player, governor and current credential revision. The game socket’s frame size, queue, expiry and shutdown behavior apply. The loopback adapter tunnels only this upgrade to its fixed numeric loopback backend, which has its own read-signing domain and ticket pool.
+
+The console requires an engine built with this transport and the matching browser ZIP. The existing ingress, peer policy and image guard apply. A previous hosted engine can serve the existing read views but cannot issue a console ticket.
 
 ## Optional sign-in choices
 

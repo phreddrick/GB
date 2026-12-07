@@ -55,3 +55,13 @@
 .survey-surface th, .survey-surface td { padding: .4rem; border-bottom: 1px solid var(--line); }
 .survey-holdings { display: grid; grid-template-columns: 1fr auto; gap: .6rem; }
 .survey-holdings dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+.command-console form { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; }
+.command-console label { flex: 1 1 14rem; min-width: 0; }
+.command-console pre { max-height: 14rem; overflow: auto; white-space: pre; padding: .7rem; background: #101918; }
+.command-console input, .command-console pre { font: .95rem/1.4 ui-monospace, monospace; }
+.command-console [role=status] { color: #b5cac2; }
+
+.console-announcer { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.console-notices { margin: 0; padding: 0; list-style: none; max-height: 9rem; overflow: auto; }
+.console-notices li { white-space: pre-wrap; overflow-wrap: anywhere; border-left: 2px solid var(--mint); padding-left: .6rem; margin-bottom: .5rem; }

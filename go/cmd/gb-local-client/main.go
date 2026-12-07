@@ -1,4 +1,4 @@
-// Command gb-local-client serves the browser clients and their local read-only APIs.
+// Command gb-local-client serves the browser clients and their loopback game adapter.
 package main
 
 import (
@@ -11,6 +11,8 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -78,6 +80,7 @@ func localHandler(addr string, gamePort int, dist string, timeout time.Duration,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport:     &http.Transport{}, // Direct loopback connection, independent of proxy environment.
 	}
+	mux.Handle("GET /api/v1/me/console", consoleProxy(addr, game, timeout))
 	// Fixed paths and methods only. Do not forward browser cookies, query
 	// strings or headers other than the home view's bearer credential.
 	type gameRoute struct{ method, path string }
@@ -94,7 +97,15 @@ func localHandler(addr string, gamePort int, dist string, timeout time.Duration,
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 				return
 			}
-			serveGameJSON(w, r, client, route.method, game+route.path, route.path)
+			target := game
+			if route.path == "/auth/login" || strings.HasPrefix(route.path, "/api/v1/me/") {
+				target += "/api/browser"
+			}
+			if route.path == "/auth/login" && r.Header.Get("X-GB-Console") == "1" && r.Header.Get("Origin") != "http://"+addr {
+				http.Error(w, "same origin required", http.StatusForbidden)
+				return
+			}
+			serveGameJSON(w, r, client, route.method, target+route.path, route.path)
 		})
 	}
 	files := http.FileServer(http.Dir(dist))
@@ -149,6 +160,10 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 	}
 	if path == "/auth/login" {
 		req.Header.Set("Content-Type", "application/json")
+		if r.Header.Get("X-GB-Console") == "1" {
+			req.Header.Set("X-GB-Console", "1")
+			req.Header.Set("Origin", "http://"+req.URL.Host)
+		}
 	}
 	if playerRead {
 		if len(r.Header.Values("Authorization")) > 1 {
@@ -184,7 +199,47 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 		http.Error(w, "invalid game server response", http.StatusBadGateway)
 		return
 	}
+	if status := resp.Header.Get("X-GB-Console-Status"); path == "/auth/login" && (status == "busy" || status == "ineligible") {
+		w.Header().Set("X-GB-Console-Status", status)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(body)
+}
+
+// Tunnel only this WebSocket upgrade to the fixed numeric loopback backend.
+// Rebuild the handshake without forwarding cookies or Authorization headers.
+func consoleProxy(addr, game string, timeout time.Duration) http.Handler {
+	const path = "/api/v1/me/console"
+	target, _ := url.Parse(game)
+	proxy := &httputil.ReverseProxy{
+		Transport: &http.Transport{ResponseHeaderTimeout: timeout},
+		Rewrite: func(p *httputil.ProxyRequest) {
+			p.Out.URL = &url.URL{Scheme: target.Scheme, Host: target.Host, Path: "/api/browser" + path}
+			p.Out.Host = target.Host
+			p.Out.Header = make(http.Header)
+			p.Out.Header.Set("Origin", game)
+			p.Out.Header.Set("Upgrade", "websocket")
+			p.Out.Header.Set("Connection", "Upgrade")
+			p.Out.Header.Set("Sec-WebSocket-Key", p.In.Header.Get("Sec-WebSocket-Key"))
+			p.Out.Header.Set("Sec-WebSocket-Version", p.In.Header.Get("Sec-WebSocket-Version"))
+		},
+		ModifyResponse: func(resp *http.Response) error {
+			if resp.StatusCode != http.StatusSwitchingProtocols {
+				return errors.New("console unavailable")
+			}
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+			http.Error(w, "console unavailable", http.StatusBadGateway)
+		},
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.RequestURI() != path || r.Header.Get("Origin") != "http://"+addr ||
+			!strings.EqualFold(r.Header.Get("Upgrade"), "websocket") || r.Header.Get("Sec-WebSocket-Version") != "13" {
+			http.Error(w, "same-origin WebSocket required", http.StatusForbidden)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	})
 }

@@ -1,3 +1,4 @@
+import { checkConsoleHome, checkConsoleSurvey } from "./command-console.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -34,6 +35,11 @@ export async function checkDevHTTPS(fixture, players, placements, playerURL, lis
   try {
     const page = await browser.newPage();
     const errors = [];
+    let sockets = 0;
+    page.on("websocket", ws => {
+      assert.equal(ws.url(), fixture.url.replace("https:", "wss:") + "/api/v1/me/console");
+      sockets++;
+    });
     page.on("pageerror", error => errors.push(error.name));
     await page.goto(fixture.url + "/racegen/");
     await page.getByText("Valid design", { exact: true }).waitFor();
@@ -88,6 +94,13 @@ export async function checkDevHTTPS(fixture, players, placements, playerURL, lis
       const { race, system } = await response.json();
       assert.equal(race, player.name);
       assert.deepEqual(system.ships.map(s => s.number), [placements[i].government_ship]);
+      let prior;
+      if (i === 0) {
+        await page.getByText("This account is not eligible for the command console.").waitFor();
+        assert.equal(sockets, 0); // The bootstrap God race can still read Home.
+      } else {
+        prior = await checkConsoleHome(page, player.name, placements[i].player_num);
+      }
       const planet = system.planets.find(p => p.home);
       const survey = page.waitForResponse(fixture.url + "/api/v1/me/home-system/planets/" + planet.orbit + "/survey");
       await page.getByRole("button", {name: `Survey ${planet.name}, orbit ${planet.orbit}`, exact:true}).click();
@@ -107,7 +120,12 @@ export async function checkDevHTTPS(fixture, players, placements, playerURL, lis
       }, { hidden, authorization });
       assert.deepEqual(refused, [404, "no-store"]);
       await page.getByRole("heading", { name: "Planetary holdings" }).waitFor();
+      if (prior) {
+        await checkConsoleSurvey(page, prior);
+        assert.equal(sockets, 1);
+      }
       await page.getByRole("button", { name: "Sign out" }).click();
+      assert.equal(await page.getByRole("region", {name:"Command console"}).count(), 0);
     }
     for (const [path, expected] of [["/api/v1/me/home-system",401],["/ws",404],["/admin/v1/status",404],["/api/enroll",404]]) {
       assert.deepEqual(await page.evaluate(async path => {
