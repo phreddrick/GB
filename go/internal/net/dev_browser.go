@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/phreddrick/GB/go/internal/enrollmentapi"
 )
 
@@ -137,6 +138,17 @@ func privateClientRange(p netip.Prefix) bool {
 	return false
 }
 
+// Traefik reports TLS WebSocket upgrades as wss. Only the console route
+// accepts that scheme; its handler validates the handshake, Origin and ticket.
+func secureBrowserForward(r *http.Request) bool {
+	proto := r.Header.Values("X-Forwarded-Proto")
+	if len(proto) != 1 {
+		return false
+	}
+	return proto[0] == "https" || (proto[0] == "wss" && r.Method == http.MethodGet &&
+		r.URL.RequestURI() == consolePath && websocket.IsWebSocketUpgrade(r))
+}
+
 // HTTP runs behind the dev-only websecure router. NetworkPolicy restricts
 // which workloads can connect to this listener. The router checks the TCP peer
 // and overwrites the forwarded scheme and client IP before forwarding.
@@ -178,7 +190,7 @@ func (b *DevBrowser) HTTP(srv *Server) *http.Server {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		ip, err := netip.ParseAddr(r.Header.Get("X-Real-IP"))
 		origins := r.Header.Values("Origin")
-		if r.Host != b.host || len(r.Header.Values("X-Forwarded-Proto")) != 1 || r.Header.Get("X-Forwarded-Proto") != "https" ||
+		if r.Host != b.host || !secureBrowserForward(r) ||
 			err != nil || len(r.Header.Values("X-Real-IP")) != 1 || !b.clients.Contains(ip) ||
 			len(origins) > 1 || (len(origins) == 1 && origins[0] != "https://"+b.host) ||
 			(r.Method == http.MethodPost && len(origins) != 1) {
