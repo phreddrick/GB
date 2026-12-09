@@ -37,6 +37,10 @@ func TestCommandAdmissionAuthenticatedTransport(t *testing.T) {
 		}
 	}
 
+	write(player, "cs Fixture")
+	write(player, "name planet Restricted")
+	readUntil(t, player, "Renaming a planet requires God privilege", 2*time.Second)
+	write(player, "cs")
 	write(player, "sho restricted message")
 	readUntil(t, player, "God privilege", 2*time.Second)
 	write(player, "b ambiguous message")
@@ -61,6 +65,16 @@ func TestCommandAdmissionAuthenticatedTransport(t *testing.T) {
 		t.Fatal("scoped announcement reached the sender or a different star")
 	}
 
+	write(guest, "toggle gag")
+	readUntil(t, guest, "gag is now ON", 2*time.Second)
+	write(player, "broadcast gagged recipient")
+	readUntil(t, god, "gagged recipient", 2*time.Second)
+	write(god, "shout audible despite gag")
+	if got := readUntil(t, guest, "audible despite gag", 2*time.Second); strings.Contains(got, "gagged recipient") {
+		t.Fatal("broadcast crossed the gag boundary")
+	}
+	write(guest, "toggle gag")
+	readUntil(t, guest, "gag is now OFF", 2*time.Second)
 	write(player, "broadcast explicit broadcast")
 	readUntil(t, guest, "explicit broadcast", 2*time.Second)
 	readUntil(t, god, "explicit broadcast", 2*time.Second)
@@ -130,5 +144,52 @@ func seedCommandAdmission(t *testing.T, path string) {
 		if err = store.PutStar(system); err != nil {
 			t.Fatal(err)
 		}
+		if i == 0 {
+			planet, err := store.GetPlanet(star, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			planet.Info[0].Explored = true
+			system.PlanetNames[0] = "Fixture"
+			if err = store.PutStar(system); err != nil {
+				t.Fatal(err)
+			}
+			if err = store.PutPlanet(planet); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestPlayerHelpTerminalWithoutDocs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "help.db")
+	seedCommandAdmission(t, path)
+	s := startServer(t, path, map[string]string{"GB_DOCS_DIR": filepath.Join(t.TempDir(), "absent")})
+	for _, tc := range []struct {
+		name, command, want, forbidden string
+	}{
+		{"Player", "help", "Available commands:\n", "shout"},
+		{"Player", "h c", "Usage: cs [place]", "No help available"},
+		{"Player", "help su", "planet your race has explored", "No help available"},
+		{"Player", "help la", "Ambiguous help topic", "Usage: land"},
+		{"Player", "help assault", "Unknown help topic", "Usage: assault"},
+		{"Guest", "help fir", "Guest races", "Usage: fire"},
+		{"Steward", "help sho", "Usage: shout", "unavailable"},
+	} {
+		t.Run(tc.name+"/"+tc.command, func(t *testing.T) {
+			conn := s.connect(s.login(tc.name, "fixture-password"))
+			defer func() { _ = conn.Close() }()
+			readUntil(t, conn, "Welcome back", 2*time.Second)
+			if err := conn.WriteMessage(websocket.TextMessage, []byte(tc.command)); err != nil {
+				t.Fatal(err)
+			}
+			if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			kind, raw, err := conn.ReadMessage()
+			if got := string(raw); err != nil || kind != websocket.TextMessage || !strings.Contains(got, tc.want) || strings.Contains(got, tc.forbidden) {
+				t.Fatalf("terminal help frame type=%d payload=%q err=%v", kind, got, err)
+			}
+		})
 	}
 }

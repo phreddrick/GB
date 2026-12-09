@@ -449,14 +449,14 @@ func TestCR17CHabitatValidationAndSelectors(t *testing.T) {
 				case "unauthorized governor":
 					g = 1
 					sh.Governor = 2
-					f.state.races[0].Governor[1].Active = true
+					activateFixtureGovernor(f.state.races[0], 1)
 					f.state.dirs[0][1] = f.state.dirs[0][0]
 					wantText = "not authorized"
 				case "inactive governor":
 					g = 1
 					sh.Governor = 1
 					f.state.dirs[0][1] = f.state.dirs[0][0]
-					wantText = "not authorized"
+					wantText = "Invalid command authority"
 				case "transported by non-habitat":
 					car.Type = model.StypeCargo
 					wantText = "currently being transported"
@@ -1267,7 +1267,7 @@ func TestCR17CHabitatLegacyBypassAndSelectors(t *testing.T) {
 		onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
 			sh := f.state.ships[f.factory]
 			sh.Governor = 1
-			f.state.races[0].Governor[1].Active = true
+			activateFixtureGovernor(f.state.races[0], 1)
 			f.state.dirs[0][1] = f.state.dirs[0][0]
 			if e := f.store.PutShip(sh); e != nil {
 				t.Error(e)

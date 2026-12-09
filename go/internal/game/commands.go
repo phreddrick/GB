@@ -58,8 +58,6 @@ package game
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/phreddrick/GB/go/internal/model"
 	"github.com/phreddrick/GB/go/internal/net"
@@ -99,29 +97,6 @@ func (s *State) cmdQuit(p, g int, args []string, sess net.Responder) {
 	}
 }
 
-func (s *State) cmdHelp(p, g int, args []string, sess net.Responder) {
-	// With an argument, look for <arg>.txt; otherwise fall back to help.txt.
-	filename := "help.txt"
-	if len(args) > 0 {
-		// Sanitise to prevent path traversal — only allow plain names.
-		base := filepath.Base(args[0])
-		if base != "." && base != ".." {
-			filename = base + ".txt"
-		}
-	}
-	path := filepath.Join(s.cfg.DocsDir, filename)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if len(args) > 0 {
-			sess.Send(fmt.Sprintf("No help available for '%s'.\n", args[0]))
-		} else {
-			sess.Send("Help file not found.\n")
-		}
-		return
-	}
-	sess.Send(string(data))
-}
-
 func (s *State) cmdAnnounce(p, g int, args []string, sess net.Responder) {
 	if len(args) == 0 {
 		sess.Send("Usage: announce <message>\n")
@@ -137,23 +112,8 @@ func (s *State) cmdAnnounce(p, g int, args []string, sess net.Responder) {
 		_ = sess.Send("You do not inhabit this system.\n")
 		return
 	}
-	if s.registry == nil {
-		return
-	}
 	msg := fmt.Sprintf("[%s announces]: %s\n", race.Name, joinArgs(args))
-	for _, receiver := range s.registry.ConnectedPlayers() {
-		player, governor := receiver.PlayerNum, receiver.Governor
-		if player == p && governor == g {
-			continue
-		}
-		other := s.commandPrincipal(player, governor)
-		if other == nil || other.Governor[governor].Toggle.Gag ||
-			!other.God && !star.IsInhabited(player) ||
-			s.announcementStar(player, governor, other.God) != star {
-			continue
-		}
-		s.notify(player, governor, msg)
-	}
+	s.deliverPlayerMessage(p, g, msg, false, star)
 }
 
 // A directly orbiting ship's current star overrides its directory cache.
@@ -188,16 +148,9 @@ func (s *State) cmdBroadcast(p, g int, args []string, sess net.Responder) {
 		sess.Send("Usage: broadcast <message>\n")
 		return
 	}
-	race := s.raceByNum(p)
-	name := "Unknown"
-	if race != nil {
-		name = race.Name
-	}
-	msg := fmt.Sprintf("[%s broadcasts]: %s\n", name, joinArgs(args))
-	if s.registry != nil {
-		s.registry.Broadcast(p, msg)
-	}
-	sess.Send(msg)
+	msg := fmt.Sprintf("[%s broadcasts]: %s\n", s.raceByNum(p).Name, joinArgs(args))
+	s.deliverPlayerMessage(p, g, msg, false, nil)
+	_ = sess.Send(msg)
 }
 
 func (s *State) cmdShout(p, g int, args []string, sess net.Responder) {
@@ -205,7 +158,43 @@ func (s *State) cmdShout(p, g int, args []string, sess net.Responder) {
 		_ = sess.Send("Usage: shout <message>\n")
 		return
 	}
-	s.shout(fmt.Sprintf("[%s shouts]: %s\n", s.raceByNum(p).Name, joinArgs(args)))
+	msg := fmt.Sprintf("[%s shouts]: %s\n", s.raceByNum(p).Name, joinArgs(args))
+	s.deliverPlayerMessage(p, g, msg, true, nil)
+	_ = sess.Send(msg)
+}
+
+// Player chat selects current actor principals. System announcements use their
+// own delivery paths and remain independent of player gag and scope.
+func (s *State) deliverPlayerMessage(p, g int, msg string, ignoreGag bool, star *model.Star) {
+	if s.registry == nil {
+		return
+	}
+	accept := func(player, governor int) bool {
+		if player == p && governor == g {
+			return false
+		}
+		other := s.commandPrincipal(player, governor)
+		return other != nil && (ignoreGag || !other.Governor[governor].Toggle.Gag) &&
+			(star == nil || (other.God || star.IsInhabited(player)) &&
+				s.announcementStar(player, governor, other.God) == star)
+	}
+	if registry, ok := s.registry.(interface {
+		DeliverPlayerMessage(string, func(net.Identity) bool)
+	}); ok {
+		registry.DeliverPlayerMessage(msg, func(ident net.Identity) bool {
+			return accept(ident.PlayerNum, ident.Governor) && s.validSession(ident)
+		})
+		return
+	}
+	// Registries without per-session identity can deliver only by governor.
+	seen := make(map[[2]int]bool)
+	for _, receiver := range s.registry.ConnectedPlayers() {
+		pair := [2]int{receiver.PlayerNum, receiver.Governor}
+		if !seen[pair] && accept(pair[0], pair[1]) {
+			seen[pair] = true
+			s.notify(pair[0], pair[1], msg)
+		}
+	}
 }
 
 // cmdSurvey is implemented in commands_profile.go.

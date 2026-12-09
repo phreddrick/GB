@@ -336,6 +336,10 @@ func TestCR12VictoryAndReports(t *testing.T) {
 			requirePhaseSave(t, err)
 			defer func() { _ = store.Close() }()
 			seedCensusRecords(t, store, [2]uint16{}, [2]uint64{}, [2]uint8{19, 17}, 4)
+			issuer, err := store.GetRace(1)
+			requirePhaseSave(t, err)
+			activateFixtureGovernor(issuer, 0)
+			requirePhaseSave(t, store.PutRace(issuer))
 			second, err := store.GetRace(2)
 			requirePhaseSave(t, err)
 			second.VictoryTurns = 0

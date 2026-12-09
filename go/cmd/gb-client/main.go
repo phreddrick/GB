@@ -25,6 +25,7 @@ import (
 	"unsafe"
 
 	"github.com/gorilla/websocket"
+	gbnet "github.com/phreddrick/GB/go/internal/net"
 )
 
 func main() {
@@ -60,7 +61,9 @@ func main() {
 		RawQuery: "token=" + url.QueryEscape(token),
 	}
 
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL.String(), nil)
+	dialer := *websocket.DefaultDialer
+	dialer.Subprotocols = []string{gbnet.ScopeStatusProtocol}
+	conn, _, err := dialer.Dial(wsURL.String(), nil)
 	if err != nil {
 		log.Fatalf("connect: %v", err)
 	}

@@ -314,7 +314,7 @@ func TestTelescopeActorValidationSelectorsAndAuthority(t *testing.T) {
 					sh.Owner = 2
 				case "governor":
 					g = 1
-					f.state.races[0].Governor[1].Active = true
+					activateFixtureGovernor(f.state.races[0], 1)
 					sh.Governor = 2
 				case "inactivegovernor":
 					g = 1
@@ -627,7 +627,7 @@ func TestTelescopeActorFuelGovernorAndNoNewRestrictions(t *testing.T) {
 				case "governor":
 					g = 1
 					sh.Governor = 1
-					f.state.races[0].Governor[1].Active = true
+					activateFixtureGovernor(f.state.races[0], 1)
 				case "configuredRates":
 					f.state.cfg.FuelManeuver = .7
 					f.state.cfg.MassFuel = .125

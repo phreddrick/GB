@@ -106,9 +106,9 @@ func configureCarrierBatchGovernor(t *testing.T, f *factoryFixture, issuer, assi
 		b, r := f.state.ships[77], f.state.races[0]
 		b.Governor = assigned
 		r.Governor[0].Toggle.AutoLoad = !load
-		r.Governor[assigned].Active = true
+		activateFixtureGovernor(r, int(assigned))
 		r.Governor[assigned].Toggle.AutoLoad = !load
-		r.Governor[issuer].Active = true
+		activateFixtureGovernor(r, int(issuer))
 		r.Governor[issuer].Toggle.AutoLoad = load
 		f.state.dirs[0][issuer] = f.state.dirs[0][0]
 		st := f.state.stars[f.star]

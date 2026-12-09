@@ -75,7 +75,7 @@ func (s *State) doLoad(p, g int, args []string, sess net.Responder, unloadMode b
 	ships := s.shipsBySpec(p, g, args[0])
 
 	for _, ship := range ships {
-		if ship.Owner != uint8(p) || !ship.Alive {
+		if int(ship.Owner) != p || !ship.Alive || !authorized(g, ship) {
 			continue
 		}
 		if !ship.Active {
@@ -485,7 +485,7 @@ func (s *State) cmdJettison(p, g int, args []string, sess net.Responder) {
 
 	ships := s.shipsBySpec(p, g, args[0])
 	for _, ship := range ships {
-		if ship.Owner != uint8(p) || !ship.Alive {
+		if int(ship.Owner) != p || !ship.Alive || !authorized(g, ship) {
 			continue
 		}
 		if landed(ship) {
@@ -713,7 +713,7 @@ func (s *State) doMount(p, g int, args []string, sess net.Responder, mnt bool) {
 
 	ships := s.shipsBySpec(p, g, args[0])
 	for _, ship := range ships {
-		if !ship.Alive || int(ship.Owner) != p {
+		if !ship.Alive || int(ship.Owner) != p || !authorized(g, ship) {
 			continue
 		}
 		if ship.Mount == 0 {

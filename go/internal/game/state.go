@@ -587,6 +587,9 @@ func (s *State) handlePlayerCommand(cmd *command) {
 		}
 	})
 	s.metrics.Commands.Inc(verb, result)
+	if session, ok := cmd.sess.(*net.Session); ok && s.Mode() != ModeHalted {
+		s.sendScopeStatus(session, "command")
+	}
 }
 
 func refusalMessage(mode Mode) string {

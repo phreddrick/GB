@@ -363,7 +363,7 @@ func TestCR17StarCargoExteriorIssuingGovernor(t *testing.T) {
 	onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
 		b, r := f.state.ships[77], f.state.races[0]
 		b.Governor = 2
-		r.Governor[1].Active = true
+		activateFixtureGovernor(r, 1)
 		r.Governor[1].Toggle.AutoLoad = true
 		f.state.dirs[0][1] = f.state.dirs[0][0]
 		st := f.state.stars[f.star]

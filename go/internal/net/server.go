@@ -30,6 +30,8 @@ type GameIface interface {
 	WelcomeSession(ctx context.Context, ident Identity) (string, error)
 
 	HomeSystem(ctx context.Context, ident Identity) (engine.HomeView, error)
+	UniverseView(ctx context.Context, ident Identity) (engine.UniverseView, error)
+	RaceProfile(ctx context.Context, ident Identity) (engine.RaceProfile, error)
 	PlanetSurvey(ctx context.Context, ident Identity, orbit int) (engine.PlanetSurvey, error)
 
 	// Command dispatch (replaces process_command in GB_server.c).

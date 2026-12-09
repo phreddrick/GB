@@ -351,6 +351,12 @@ func testCR22Admission(t *testing.T, phase string) {
 func testCR22LegacyPartial(t *testing.T) {
 	t.Helper()
 	f := newPlanetCommandFixture(t)
+	// In the real command path, only God can rename a planet.
+	onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
+		race := f.state.races[0]
+		race.God = true
+		requirePhaseSave(t, f.store.PutRace(race))
+	})
 	before := stockpileStar(t, f)
 	const name = "PanicBoundary"
 	// Legacy planet rename writes the changed name first, then spends AP

@@ -204,6 +204,10 @@ func (s *State) cmdName(p, g int, args []string, sess net.Responder) {
 		sess.Send("Change scope to a planet first, or use #shipno for ships.\n")
 		return
 	}
+	if race := s.commandPrincipal(p, g); race == nil || !race.God {
+		_ = sess.Send("Renaming a planet requires God privilege.\n")
+		return
+	}
 	if int(dir.StarNum) >= len(s.stars) || s.stars[dir.StarNum] == nil {
 		return
 	}

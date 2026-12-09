@@ -3,13 +3,19 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { Layout } from "../../shared/Layout";
 import type { components } from "../../shared/contract";
-import { isHomeView, isLoginToken, isLocalSignInOptions } from "../../shared/validators.js";
+import { isHomeView, isUniverseView, isRaceProfile, isLoginToken, isLocalSignInOptions } from "../../shared/validators.js";
 import { PlanetSurvey, surveyForOrbit } from "./PlanetSurvey";
 import { CommandConsole, type ConsoleUnavailable } from "./CommandConsole";
+import { UniverseMap, RaceProfile } from "./PlayerDisplays";
 import "./style.css";
 
 type Login = components["schemas"]["Login"];
 type View = components["schemas"]["HomeView"];
+type Destination = "home" | "universe" | "profile" | number;
+function titleFor(page: Destination) {
+  if (typeof page === "number") return "Planet survey";
+  return { home: "Home system", universe: "Universe", profile: "Race profile" }[page];
+}
 const privateRequest: RequestInit = { credentials: "omit", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer" };
 
 function RaceName() {
@@ -109,14 +115,16 @@ function Home() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [view, setView] = useState<View>();
-  const [orbit, setOrbit] = useState<number>();
+  const [destination, setDestination] = useState<Destination>("home");
+  const [chart, setChart] = useState<components["schemas"]["UniverseView"]>();
+  const [profile, setProfile] = useState<components["schemas"]["RaceProfile"]>();
   const [survey, setSurvey] = useState<components["schemas"]["PlanetSurvey"]>();
   const clearSession = useCallback((reason = "") => {
     window.clearTimeout(expiryTimer.current);
     ticket.current = "";
     pending.current?.abort();
     token.current = "";
-    setSignedIn(false); setView(undefined); setSurvey(undefined); setOrbit(undefined); setMessage(reason); setBusy(false);
+    setSignedIn(false); setView(undefined); setSurvey(undefined); setDestination("home"); setChart(undefined); setProfile(undefined); setMessage(reason); setBusy(false);
   }, []);
   useEffect(() => {
     // Clear the view and credentials before the browser can cache a page for Back.
@@ -125,12 +133,12 @@ function Home() {
     return () => { window.removeEventListener("pagehide", leave); pending.current?.abort(); };
   }, []);
 
-  async function request(selected?: number, login?: Login) {
+  async function request(selected: Destination = "home", login?: Login) {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
     const options = { ...privateRequest, signal: controller.signal };
-    setOrbit(selected); setSurvey(undefined); setView(undefined); setMessage(""); setBusy(true);
+    setDestination(selected); setChart(undefined); setProfile(undefined); setSurvey(undefined); setView(undefined); setMessage(""); setBusy(true);
     try {
       if (login) {
         const response = await fetch("/auth/login", { ...options, method: "POST",
@@ -155,14 +163,22 @@ function Home() {
         setSignedIn(true);
       }
       const home = "/api/v1/me/home-system";
-      const response = await fetch(selected === undefined ? home : `${home}/planets/${selected}/survey`, { ...options, headers: { Authorization: "Bearer " + token.current } });
+      const path = typeof selected === "number" ? `${home}/planets/${selected}/survey` :
+        { home, universe: "/api/v1/me/universe", profile: "/api/v1/me/race-profile" }[selected];
+      const response = await fetch(path, { ...options, headers: { Authorization: "Bearer " + token.current } });
       if (controller.signal.aborted) return;
       if (response.status === 401) { clearSession("Session expired or revoked. Sign in again."); return; }
-      if (selected !== undefined && response.status === 404) { setMessage("This planet is no longer visible."); return; }
+      if (typeof selected === "number" && response.status === 404) { setMessage("This planet is no longer visible."); return; }
       if (!response.ok) throw new Error();
       const data: unknown = await response.json();
       if (controller.signal.aborted) return;
-      if (selected !== undefined) {
+      if (selected === "universe") {
+        if (!isUniverseView(data)) throw new Error();
+        setChart(data);
+      } else if (selected === "profile") {
+        if (!isRaceProfile(data)) throw new Error();
+        setProfile(data);
+      } else if (typeof selected === "number") {
         if (!surveyForOrbit(data, selected)) throw new Error();
         setSurvey(data);
       } else {
@@ -171,23 +187,28 @@ function Home() {
       }
     } catch {
       if (!controller.signal.aborted) {
-        if (selected !== undefined) setMessage("Survey unavailable. Retry to load a fresh view.");
-        else setMessage(token.current ? "Home system unavailable. Retry to load a fresh view." : "Sign-in service unavailable. Try again.");
+        if (typeof selected === "number") setMessage("Survey unavailable. Retry to load a fresh view.");
+        else setMessage(token.current ? titleFor(selected) + " unavailable. Retry to load a fresh view." : "Sign-in service unavailable. Try again.");
       }
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
   }
-  return <Layout title={orbit === undefined ? "Home system" : "Planet survey"}>{signedIn ? <>
-    <div className="session-bar"><span>{orbit !== undefined && <button className="planet-link" onClick={() => void request()}>Back to home system</button>}{view && <>{view.race} · Governor {view.governor}</>}</span><div>
-      <button disabled={busy} onClick={() => void request(orbit)}>{message ? "Retry" : "Refresh"}</button>
+  return <Layout title={titleFor(destination)} onHome={signedIn ? () => void request() : undefined}>{signedIn ? <>
+    <div className="session-bar"><nav className="player-views" aria-label="Signed-in views">{(["home", "universe", "profile"] as const).map(page =>
+      <button key={page} aria-current={destination === page ? "page" : undefined} onClick={() => void request(page)}>{titleFor(page)}</button>
+    )}</nav>
+    <span>{typeof destination === "number" && <button className="planet-link" onClick={() => void request()}>Back to home system</button>}{view && <>{view.race} · Governor {view.governor}</>}</span><div>
+      <button disabled={busy} onClick={() => void request(destination)}>{message ? "Retry" : "Refresh"}</button>
       <button className="secondary" onClick={() => clearSession()}>Sign out</button>
     </div></div>
-    {busy && <p role="status">{orbit === undefined ? "Reading home system…" : "Reading planet survey…"}</p>}
+    {busy && <p role="status">{`Reading ${titleFor(destination).toLowerCase()}…`}</p>}
     {message && <p role="alert" className="problem">{message}</p>}
     {view && <SystemView view={view} select={n => void request(n)} />}
     {survey && <PlanetSurvey survey={survey} />}
+    {chart && <UniverseMap chart={chart} />}
+    {profile && <RaceProfile profile={profile} />}
     <CommandConsole ticket={ticket} unavailable={consoleUnavailable} maxBytes={maxBytes} endSession={clearSession} />
-  </> : <SignIn busy={busy} message={message} submit={login => void request(undefined, login)} />}</Layout>;
+  </> : <SignIn busy={busy} message={message} submit={login => void request("home", login)} />}</Layout>;
 }
 createRoot(document.getElementById("root")!).render(<Home />);

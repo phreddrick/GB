@@ -57,6 +57,14 @@ The Go text survey in `go/internal/game/commands_profile.go` requires exploratio
 
 This implements the planet-with-sectors read in the Phase 4c browser design. Go owns the projection and OpenAPI schema. The adapter uses fixed GET paths to the numeric loopback player listener. The response contains planet and star names, orbit, map dimensions, owned sector coordinates and terrain, and the caller’s three holdings. Ship data, identities of other owners and governors, and global totals stay outside the projection. The map uses local text and CSS. The command console uses the game’s separate player-command authorization. The broader mutable-read audit remains separate work. [Phase 4 migration plan](../docs/architecture/microservices-migration-plan.md)
 
+## Universe and race profile
+
+After signing in, open **Universe** to chart the systems explored by your race. Select a star on the map or use the **Selected system** list with the keyboard. X increases to the right and Y increases upward. The chart fits the explored coordinates and centers a lone system.
+
+**Race profile** shows the signed-in race’s current standing and species attributes. Its emblem is generated from the player number and stays the same as statistics change. Moving between these views, Home and Survey keeps the console connection, scope and transcript.
+
+The loopback browser adapter and private browser listener serve `GET /api/v1/me/universe` and `GET /api/v1/me/race-profile` with a browser read token. The actor rechecks the session and serving state before each read. Exploration is race-wide, including for delegated governors; the map exposes only names and coordinates of explored stars. The profile endpoint always selects the authenticated player.
+
 ## Command console
 
 Build the adapter, engine and client from the same checkout. Start a disposable local game and the adapter as above, then sign in at `/game/home/` with an enrolled ordinary race and governor. In **Command console**, type `who` and press Enter or **Send**. The reply starts with the player and governor columns. Try `cs /`, open a planet in Survey and enter `survey`: the game reports that the current command scope must be a planet. The Home/Survey page selection and the game command scope are independent. Gameplay commands can change the disposable world.
@@ -73,4 +81,4 @@ From `typescript/`, run `npm ci`, then `npx playwright install chromium` and `np
 
 ## Private dev hosting
 
-The optional Kubernetes variant serves the same three pages on a dedicated HTTPS origin. Hosted sign-in supports typed entry and optional operator-configured labels. Its bearer token reads Home and Survey. A fresh ordinary-player sign-in can also open the separate command console. The release archive, private ingress inputs and offline checks are documented in the [dev browser hosting guide](../docs/operations/dev-browser.md).
+The optional Kubernetes variant serves the same three pages on a dedicated HTTPS origin. Hosted sign-in supports typed entry and optional operator-configured labels. Its bearer token reads Home, Survey, Universe and Race profile. A fresh ordinary-player sign-in can also open the separate command console. The release archive, private ingress inputs and offline checks are documented in the [dev browser hosting guide](../docs/operations/dev-browser.md).

@@ -163,6 +163,18 @@ func TestDevBrowserBoundary(t *testing.T) {
 	})
 	serve(req("POST", "/api/local/sign-in-options", "{}"), 405)
 	serve(req("GET", "/api/v1/me/home-system", ""), 401)
+	for _, path := range []string{universePath, profilePath} {
+		serve(req("GET", path, ""), 401)
+		serve(req("POST", path, "{}"), 405)
+		serve(req("GET", path+"/2", ""), 404)
+		serve(req("GET", path+"?player=2", ""), 404)
+		r := req("GET", path, "")
+		r.Header.Set("Origin", "https://elsewhere.test")
+		serve(r, 403)
+		r = req("GET", path, "")
+		r.Header.Set("X-Real-IP", "10.1.2.4")
+		serve(r, 403)
+	}
 	serve(req("POST", "/api/v1/me/home-system", "{}"), 405)
 	serve(req("POST", "/api/enroll", "{}"), 404)
 	for _, change := range []func(*http.Request){
@@ -197,7 +209,7 @@ func TestDevBrowserBoundary(t *testing.T) {
 	serve(r, 503) // Valid read credential reaches the unavailable fixture actor.
 	login.Header.Del("Origin")
 	serve(login, 403)
-	for _, path := range []string{"/api/v1/me/home-system", "/api/v1/me/home-system/planets/1/survey", "/game/", "/api/enroll/options", "/api/local/sign-in-options"} {
+	for _, path := range []string{"/api/v1/me/home-system", "/api/v1/me/home-system/planets/1/survey", universePath, profilePath, "/game/", "/api/enroll/options", "/api/local/sign-in-options"} {
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req("GET", path, ""))
 		if rec.Code != 404 {

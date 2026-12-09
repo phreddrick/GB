@@ -12,7 +12,6 @@ type commandAccess uint8
 
 const (
 	standardCommand commandAccess = iota
-	activeGovernor
 	godOnly
 	noGuest
 	leaderNoGuest
@@ -26,69 +25,75 @@ type commandSpec struct {
 	whilePaused bool
 }
 
-var playerCommands = []commandSpec{
-	{name: "who", run: (*State).cmdWho, whilePaused: true},
-	{name: "quit", run: (*State).cmdQuit, whilePaused: true},
-	{name: "help", run: (*State).cmdHelp, whilePaused: true},
-	{name: "announce", run: (*State).cmdAnnounce, access: activeGovernor},
-	{name: "broadcast", run: (*State).cmdBroadcast, access: activeGovernor},
-	{name: "shout", run: (*State).cmdShout, access: godOnly},
-	{name: "examine", run: (*State).cmdExamine},
-	{name: "survey", run: (*State).cmdSurvey},
-	{name: "build", run: (*State).cmdBuild},
-	{name: "upgrade", run: (*State).cmdUpgrade},
-	{name: "make", run: (*State).cmdMake},
-	{name: "mod", run: (*State).cmdMod, alias: "modify"},
-	{name: "sell", run: (*State).cmdSell},
-	{name: "bid", run: (*State).cmdBid},
-	{name: "map", run: (*State).cmdMap},
-	{name: "move", run: (*State).cmdMove},
-	{name: "deploy", run: (*State).cmdDeploy},
-	{name: "walk", run: (*State).cmdWalk},
-	{name: "order", run: (*State).cmdOrder},
-	{name: "fire", run: (*State).cmdFire, access: noGuest},
-	{name: "bombard", run: (*State).cmdBombard, access: noGuest},
-	{name: "defend", run: (*State).cmdDefend},
-	{name: "detonate", run: (*State).cmdDetonate, access: noGuest},
-	{name: "cew", run: (*State).cmdCEW},
-	{name: "land", run: (*State).cmdLand},
-	{name: "launch", run: (*State).cmdLaunch},
-	{name: "load", run: (*State).cmdLoad},
-	{name: "unload", run: (*State).cmdUnload},
-	{name: "jettison", run: (*State).cmdJettison},
-	{name: "dump", run: (*State).cmdDump, access: noGuest},
-	{name: "transfer", run: (*State).cmdTransfer, access: noGuest},
-	{name: "mount", run: (*State).cmdMount},
-	{name: "unmount", run: (*State).cmdUnmount},
-	{name: "route", run: (*State).cmdRoute},
-	{name: "scrap", run: (*State).cmdScrap},
-	{name: "declare", run: (*State).cmdDeclare},
-	{name: "tech", run: (*State).cmdTech},
-	{name: "power", run: (*State).cmdPower},
-	{name: "block", run: (*State).cmdBlock},
-	{name: "telegram", run: (*State).cmdTelegram, alias: "send"},
-	{name: "read", run: (*State).cmdRead},
-	{name: "name", run: (*State).cmdName},
-	{name: "profile", run: (*State).cmdProfile},
-	{name: "treasury", run: dispatchTreasury},
-	{name: "toggle", run: (*State).cmdToggle},
-	{name: "capture", run: (*State).cmdCapture},
-	{name: "cs", run: (*State).cmdCS},
-	{name: "dock", run: (*State).cmdDock},
-	{name: "orbit", run: (*State).cmdOrbit},
-	{name: "zoom", run: (*State).cmdZoom},
-	{name: "analysis", run: (*State).cmdAnalysis},
-	{name: "autoreport", run: (*State).cmdAutoreport},
-	{name: "max", run: (*State).cmdMax},
-	{name: "relation", run: (*State).cmdRelation},
-	{name: "enslave", run: (*State).cmdEnslave},
-	{name: "capital", run: (*State).cmdCapital},
-	{name: "mobilize", run: (*State).cmdMobilize},
-	{name: "dissolve", run: (*State).cmdDissolve, access: leaderNoGuest},
-	{name: "fuel", run: (*State).cmdFuel},
-	{name: "victory", run: (*State).cmdVictory},
-	{name: "rst", run: (*State).cmdRST},
-	{name: "explore", run: (*State).cmdExplore},
+var playerCommands []commandSpec
+
+func init() {
+	// Help reads this catalog when invoked. Initialize the handler table
+	// here to keep that runtime dependency out of package initialization.
+	playerCommands = []commandSpec{
+		{name: "who", run: (*State).cmdWho, whilePaused: true},
+		{name: "quit", run: (*State).cmdQuit, whilePaused: true},
+		{name: "help", run: (*State).cmdHelp, whilePaused: true},
+		{name: "announce", run: (*State).cmdAnnounce},
+		{name: "broadcast", run: (*State).cmdBroadcast},
+		{name: "shout", run: (*State).cmdShout, access: godOnly},
+		{name: "examine", run: (*State).cmdExamine},
+		{name: "survey", run: (*State).cmdSurvey},
+		{name: "build", run: (*State).cmdBuild},
+		{name: "upgrade", run: (*State).cmdUpgrade},
+		{name: "make", run: (*State).cmdMake},
+		{name: "mod", run: (*State).cmdMod, alias: "modify"},
+		{name: "sell", run: (*State).cmdSell},
+		{name: "bid", run: (*State).cmdBid},
+		{name: "map", run: (*State).cmdMap},
+		{name: "move", run: (*State).cmdMove},
+		{name: "deploy", run: (*State).cmdDeploy},
+		{name: "walk", run: (*State).cmdWalk},
+		{name: "order", run: (*State).cmdOrder},
+		{name: "fire", run: (*State).cmdFire, access: noGuest},
+		{name: "bombard", run: (*State).cmdBombard, access: noGuest},
+		{name: "defend", run: (*State).cmdDefend},
+		{name: "detonate", run: (*State).cmdDetonate, access: noGuest},
+		{name: "cew", run: (*State).cmdCEW},
+		{name: "land", run: (*State).cmdLand},
+		{name: "launch", run: (*State).cmdLaunch},
+		{name: "load", run: (*State).cmdLoad},
+		{name: "unload", run: (*State).cmdUnload},
+		{name: "jettison", run: (*State).cmdJettison},
+		{name: "dump", run: (*State).cmdDump, access: noGuest},
+		{name: "transfer", run: (*State).cmdTransfer, access: noGuest},
+		{name: "mount", run: (*State).cmdMount},
+		{name: "unmount", run: (*State).cmdUnmount},
+		{name: "route", run: (*State).cmdRoute},
+		{name: "scrap", run: (*State).cmdScrap},
+		{name: "declare", run: (*State).cmdDeclare},
+		{name: "tech", run: (*State).cmdTech},
+		{name: "power", run: (*State).cmdPower},
+		{name: "block", run: (*State).cmdBlock},
+		{name: "telegram", run: (*State).cmdTelegram, alias: "send"},
+		{name: "read", run: (*State).cmdRead},
+		{name: "name", run: (*State).cmdName},
+		{name: "profile", run: (*State).cmdProfile},
+		{name: "treasury", run: dispatchTreasury},
+		{name: "toggle", run: (*State).cmdToggle},
+		{name: "capture", run: (*State).cmdCapture},
+		{name: "cs", run: (*State).cmdCS},
+		{name: "dock", run: (*State).cmdDock},
+		{name: "orbit", run: (*State).cmdOrbit},
+		{name: "zoom", run: (*State).cmdZoom},
+		{name: "analysis", run: (*State).cmdAnalysis},
+		{name: "autoreport", run: (*State).cmdAutoreport},
+		{name: "max", run: (*State).cmdMax},
+		{name: "relation", run: (*State).cmdRelation},
+		{name: "enslave", run: (*State).cmdEnslave},
+		{name: "capital", run: (*State).cmdCapital},
+		{name: "mobilize", run: (*State).cmdMobilize},
+		{name: "dissolve", run: (*State).cmdDissolve, access: leaderNoGuest},
+		{name: "fuel", run: (*State).cmdFuel},
+		{name: "victory", run: (*State).cmdVictory},
+		{name: "rst", run: (*State).cmdRST},
+		{name: "explore", run: (*State).cmdExplore},
+	}
 }
 
 // These original C spellings have no independent Go dispatch entry. They
@@ -98,12 +103,18 @@ var playerCommands = []commandSpec{
 var legacyOnlyVerbs = [...]string{
 	"allocate", "arm", "disarm", "assault", "bless", "'", "think", "center",
 	"distance", "dismount", "governors", "appoint", "revoke", "grant", "give",
-	"highlight", "identify", "whois", "insurgency", "invite", "memcheck", "memreset",
+	"highlight", "identify", "whois", "insurgency", "invite", "memcheck", "memreset", "emulate",
 	"motto", "page", "pay", "colonies", "personal", "pledge", "post", "production",
 	"purge", "fix", "@@reset", "report", "factories", "repair", "@@shutdown",
 	"@@update", "@@segment", "stock", "stats", "ship", "client_survey", "stars",
 	"status", "tactical", "tax", "technology", "toxicity", "undock", "uninvite",
 	"unpledge", "weapons", "time", "schedule", "vote",
+}
+
+// Explicit safe aliases preserve C precedence and Go terminal shortcuts.
+// Unlike a catalog alias, a shortcut is an exact match only.
+var playerCommandShortcuts = [...]struct{ word, target string }{
+	{"c", "cs"}, {"m", "map"}, {"o", "orbit"}, {"h", "help"}, {"wh", "who"},
 }
 
 type resolvedCommand struct {
@@ -120,19 +131,12 @@ func resolvePlayerCommand(text string) resolvedCommand {
 	}
 	word := strings.ToLower(fields[0])
 	resolved := resolvedCommand{word: word, args: fields[1:], label: "unknown"}
-	// Explicit safe aliases preserve C precedence and Go terminal shortcuts.
 	target := word
-	switch word {
-	case "c":
-		target = "cs"
-	case "m":
-		target = "map"
-	case "o":
-		target = "orbit"
-	case "h":
-		target = "help"
-	case "wh":
-		target = "who"
+	for _, shortcut := range playerCommandShortcuts {
+		if word == shortcut.word {
+			target = shortcut.target
+			break
+		}
 	}
 	for i := range playerCommands {
 		spec := &playerCommands[i]
@@ -180,18 +184,12 @@ func (s *State) commandRefusal(spec *commandSpec, player, governor int) string {
 	if spec == nil {
 		return ""
 	}
-	if !spec.whilePaused && (player < 1 || player > model.MaxPlayers || governor < 0 || governor > model.MaxGovernors) {
-		return "Invalid command authority.\n"
-	}
-	if spec.access == standardCommand {
-		return ""
-	}
 	race := s.commandPrincipal(player, governor)
 	if race == nil {
 		return "Invalid command authority.\n"
 	}
 	switch spec.access {
-	case activeGovernor:
+	case standardCommand:
 	case godOnly:
 		if !race.God {
 			return "This command requires God privilege.\n"

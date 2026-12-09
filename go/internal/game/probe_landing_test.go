@@ -98,7 +98,7 @@ func TestCR17ProbeLandingDispatch(t *testing.T) {
 				onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
 					c, b, r := f.state.ships[78], f.state.ships[77], f.state.races[0]
 					c.Governor, b.Governor = 1, 1
-					r.Governor[1].Active = true
+					activateFixtureGovernor(r, 1)
 					for _, err := range []error{f.store.PutShip(c), f.store.PutShip(b), f.store.PutRace(r)} {
 						if err != nil {
 							t.Fatal(err)
@@ -316,7 +316,7 @@ func TestCR17ProbeLandingAdmission(t *testing.T) {
 		{"full", "hanger space", ModeServing}, {"no fuel", "Not enough fuel", ModeServing},
 		{"too far", "or closer", ModeServing}, {"overloaded", "overloaded", ModeServing},
 		{"probe governor", "not authorized", ModeServing}, {"carrier governor", "not authorized", ModeServing},
-		{"foreign carrier", "not authorized", ModeServing}, {"inactive governor", "not authorized", ModeServing},
+		{"foreign carrier", "not authorized", ModeServing}, {"inactive governor", "Invalid command authority", ModeServing},
 		{"pending", "deferred", ModeServing}, {"old occupancy", "unsettled", ModeServing},
 		{"legacy held probe", "unsettled", ModeServing}, {"other historical hold", "another hold", ModeServing},
 		{"historically held carrier", "another hold", ModeServing},
@@ -342,11 +342,11 @@ func TestCR17ProbeLandingAdmission(t *testing.T) {
 					c.Resource = c.MaxResource + 1
 				case "probe governor":
 					g = 1
-					r.Governor[1].Active = true
+					activateFixtureGovernor(r, 1)
 					b.Governor = 1
 				case "carrier governor":
 					g = 1
-					r.Governor[1].Active = true
+					activateFixtureGovernor(r, 1)
 					c.Governor = 1
 				case "foreign carrier":
 					b.Owner = 2

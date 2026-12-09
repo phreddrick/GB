@@ -13,7 +13,7 @@ async function run(page, command, click = false) {
   return panel.getByRole("log").textContent();
 }
 
-export async function checkConsoleHome(page, player, number) {
+export async function checkConsoleHome(page, player, number, frames) {
   const panel = consoleRegion(page);
   await panel.getByText("Ready for a command.").waitFor();
   const welcome = "\nWelcome back, " + player + ".\n";
@@ -25,6 +25,16 @@ export async function checkConsoleHome(page, player, number) {
   const text = await run(page, "<b>probe</b>");
   assert.equal(text, refused + "Unknown command '<b>probe</b>'. Type 'help' for a list of commands.\n");
   assert.equal(await panel.getByRole("log").locator("b").count(), 0);
+  const beforeHelp = frames.length;
+  const index = await run(page, "help");
+  assert.ok(index.startsWith(text + "Available commands:\n"));
+  const listed = index.slice(text.length).split("\n\n")[0].split(/\s+/);
+  for (const verb of ["cs", "orbit", "map", "profile", "treasury", "survey"]) assert.ok(listed.includes(verb));
+  for (const verb of ["shout", "assault", "zoom"]) assert.ok(!listed.includes(verb));
+  const topic = await run(page, "h su");
+  assert.ok(topic.startsWith(index + "Usage: survey\n"));
+  assert.match(topic.slice(index.length), /planet your race has explored/);
+  assert.deepEqual(frames.slice(beforeHelp), [[1, index.slice(text.length)], [2, ""], [1, topic.slice(index.length)], [2, ""]]);
   const input = panel.getByLabel("GB command");
   await input.fill("é".repeat(2049));
   await panel.getByText("Command exceeds the 4096-byte server limit.").waitFor();

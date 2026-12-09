@@ -75,6 +75,15 @@ func fixtureRace(t *testing.T, num int, name, password string) *model.Race {
 	return r
 }
 
+// Keep an explicitly active fixture slot within the recorded governor count.
+func activateFixtureGovernor(r *model.Race, governor int) {
+	if governor < 0 || governor > model.MaxGovernors {
+		panic("fixture governor out of range")
+	}
+	r.Governors = max(r.Governors, int8(governor))
+	r.Governor[governor].Active = true
+}
+
 type recordingResponder struct {
 	mu    sync.Mutex
 	lines []string

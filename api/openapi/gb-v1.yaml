@@ -504,6 +504,70 @@
           }
         }
       }
+    },
+    "/api/v1/me/universe": {
+      "get": {
+        "operationId": "getMyUniverse",
+        "description": "Star names and coordinates explored by the authenticated race. Available through the local browser adapter and the private dev browser listener. No selectors.",
+        "security": [
+          {
+            "playerBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Star names and coordinates explored by the authenticated race.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UniverseView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected query parameters"
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked session"
+          },
+          "503": {
+            "description": "Game unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/me/race-profile": {
+      "get": {
+        "operationId": "getMyRaceProfile",
+        "description": "Selected statistics for the authenticated race only. Available through the local browser adapter and the private dev browser listener. No selectors.",
+        "security": [
+          {
+            "playerBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Selected statistics for the authenticated race only.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RaceProfile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected query parameters"
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked session"
+          },
+          "503": {
+            "description": "Game unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1580,6 +1644,85 @@
         },
         "required": [
           "species"
+        ]
+      },
+      "KnownStar": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "x",
+          "y"
+        ]
+      },
+      "UniverseView": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "stars": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "$ref": "#/components/schemas/KnownStar"
+            }
+          }
+        },
+        "required": [
+          "stars"
+        ]
+      },
+      "RaceProfile": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "player": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64
+          },
+          "name": {
+            "type": "string"
+          },
+          "tech": {
+            "type": "number"
+          },
+          "morale": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$"
+          },
+          "controlled_planets": {
+            "type": "integer"
+          },
+          "fighters": {
+            "type": "integer"
+          },
+          "metabolism": {
+            "type": "number"
+          },
+          "mass": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "player",
+          "name",
+          "tech",
+          "morale",
+          "controlled_planets",
+          "fighters",
+          "metabolism",
+          "mass"
         ]
       }
     }

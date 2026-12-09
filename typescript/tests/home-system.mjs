@@ -1,4 +1,5 @@
 import { checkConsoleLifecycle, checkConsoleFeedback } from "./command-console.mjs";
+import { checkPlayerDisplays, checkChartInteraction } from "./player-displays.mjs";
 import { httpsFixture, checkDevHTTPS } from "./dev-https.mjs";
 import assert from "node:assert/strict";
 import { checkPlayerSurvey, checkSurveyRecovery, checkSurveyTiles } from "./planet-survey.mjs";
@@ -40,7 +41,7 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
         sector_compat: options.sectors.map(s => ["Land", "Plated"].includes(s.name) ? 100 : 0) } };
     const path = join(dir, "place-" + account + ".json");
     await writeFile(path, JSON.stringify(request), { mode: 0o600 });
-    players.push({ name, passwords, path });
+    players.push({ name, passwords, path, attributes: request.spec.attributes });
   }
   const manifestFile = join(dir, "authority.json");
   await writeFile(manifestFile, JSON.stringify(manifest), { mode: 0o600 });
@@ -111,7 +112,7 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
     assert.equal((await fetch(readURL)).status, 401);
     await signIn(players[0], false);
     await page.getByRole("alert").filter({ hasText: "Sign-in refused" }).waitFor();
-    const systems = [];
+    const systems = [], emblems = [];
     for (const [i, player] of players.entries()) {
       const view = page.waitForResponse(readURL);
       await signIn(player);
@@ -127,6 +128,7 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
       assert.equal(await page.getByText("#" + placements[1-i].government_ship, { exact: true }).count(), 0);
       assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie]), [0, 0, ""]);
       assert.equal(page.url(), url + "/game/home/");
+      emblems.push(await checkPlayerDisplays(page, url, player, placements[i], data.system.name));
       lastSurvey = await checkPlayerSurvey(page, readURL, data.system, await response.request().headerValue("authorization"));
       if (i === 0) {
         if (process.env.GB_HOME_SCREENSHOT) await page.screenshot({ path: process.env.GB_HOME_SCREENSHOT, fullPage: true });
@@ -136,7 +138,9 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
       }
     }
     assert.notEqual(systems[0], systems[1]);
+    assert.notEqual(emblems[0], emblems[1]);
   });
+  await t.test("exploration chart loading, empty, retry, pointer and keyboard selection on mobile", () => checkChartInteraction(page, url));
   await t.test("survey tiles preserve coordinates, unknowns, contrast and keyboard scrolling", () =>
     checkSurveyTiles(page, readURL, lastSurvey));
   await t.test("planet survey loading, empty surface, malformed reply, paused game and return",
