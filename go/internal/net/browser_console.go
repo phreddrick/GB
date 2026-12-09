@@ -70,9 +70,11 @@ func (srv *Server) registerBrowserGame(mux *http.ServeMux, origin, readDomain st
 		}
 		srv.login(w, r, key, nil)
 	})
-	home := func(w http.ResponseWriter, r *http.Request) { srv.homeRead(w, r, key) }
-	mux.HandleFunc("GET /api/v1/me/home-system", home)
-	mux.HandleFunc("GET "+surveyPattern, home)
+	read := func(w http.ResponseWriter, r *http.Request) { srv.playerViewRead(w, r, key) }
+	mux.HandleFunc("GET /api/v1/me/home-system", read)
+	mux.HandleFunc("GET "+universePath, read)
+	mux.HandleFunc("GET "+profilePath, read)
+	mux.HandleFunc("GET "+surveyPattern, read)
 
 	// Leave capacity for Home, Survey and other short requests.
 	slots := make(chan struct{}, 8)

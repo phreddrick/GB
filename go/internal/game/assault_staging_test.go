@@ -283,7 +283,7 @@ func TestGroundAssaultActorOutcomesAndRefusals(t *testing.T) {
 					a.Governor[0].Active = false
 				case "governor":
 					f.state.dirs[0][1] = f.state.dirs[0][0]
-					a.Governor[1].Active = true
+					activateFixtureGovernor(a, 1)
 					f.state.stars[f.star].Governor[0] = 2
 				case "wrongorigin":
 					p.Sectors[0].Owner = 2
@@ -765,7 +765,7 @@ func TestGroundAssaultAliasesDefaultAndGovernor(t *testing.T) {
 				}
 				*p.SectorAt(x, y) = to
 				populationTotals(p)
-				f.state.races[0].Governor[1].Active = true
+				activateFixtureGovernor(f.state.races[0], 1)
 				f.state.stars[f.star].Governor[0] = 1
 				f.state.dirs[0][1] = f.state.dirs[0][0]
 				for _, r := range []*model.Race{f.state.races[0]} {

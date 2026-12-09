@@ -130,6 +130,10 @@ func TestPrivateRoutes(t *testing.T) {
 		want         int
 	}{
 		{"POST", "/api/v1/me/home-system", 405},
+		{"POST", "/api/v1/me/universe", 405},
+		{"GET", "/api/v1/me/universe?player=2", 400},
+		{"GET", "/api/v1/me/race-profile?player=2", 400},
+		{"GET", "/api/v1/me/race-profile/2", 404},
 		{"GET", "/api/v1/me/home-system?player=2", 400},
 		{"GET", "/api/v1/players/2/home-system", 404},
 		{"GET", "/api/v1/me/home-system/1", 404},

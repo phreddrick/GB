@@ -387,49 +387,20 @@ func (s *State) dispShipLocFull(ship *model.Ship) string {
 
 // ---- Prompt building -----------------------------------------------------
 
-// buildPrompt constructs the shell prompt string for a player/governor.
-// Mirrors do_prompt() in cs.c.
+// buildPrompt records the current prompt for the directory's login sentinel.
 func (s *State) buildPrompt(playerNum, governor int) string {
-	dir := s.dirs[playerNum-1][governor]
-	var ap int
-	switch dir.Level {
-	case model.LevelUniv:
-		ap = int(s.sdata.AP[playerNum-1])
-		return fmt.Sprintf(" ( [%d] / )\n", ap)
-	case model.LevelStar:
-		if int(dir.StarNum) < len(s.stars) && s.stars[dir.StarNum] != nil {
-			ap = int(s.stars[dir.StarNum].AP[playerNum-1])
-			return fmt.Sprintf(" ( [%d] /%s )\n", ap, s.starName(int(dir.StarNum)))
-		}
-	case model.LevelPlan:
-		if int(dir.StarNum) < len(s.stars) && s.stars[dir.StarNum] != nil {
-			ap = int(s.stars[dir.StarNum].AP[playerNum-1])
-			return fmt.Sprintf(" ( [%d] /%s/%s )\n", ap,
-				s.starName(int(dir.StarNum)),
-				s.planetName(int(dir.StarNum), int(dir.PlanetNum)))
-		}
-	case model.LevelShip:
-		sh, ok := s.ships[dir.ShipNo]
-		if !ok {
-			break
-		}
-		switch sh.WhatOrbits {
-		case model.LevelUniv:
-			ap = int(s.sdata.AP[playerNum-1])
-			return fmt.Sprintf(" ( [%d] /#%d )\n", ap, dir.ShipNo)
-		case model.LevelStar:
-			ap = int(s.stars[sh.StOrbits].AP[playerNum-1])
-			return fmt.Sprintf(" ( [%d] /%s/#%d )\n", ap,
-				s.starName(int(sh.StOrbits)), dir.ShipNo)
-		case model.LevelPlan:
-			ap = int(s.stars[sh.StOrbits].AP[playerNum-1])
-			return fmt.Sprintf(" ( [%d] /%s/%s/#%d )\n", ap,
-				s.starName(int(sh.StOrbits)),
-				s.planetName(int(sh.StOrbits), int(sh.PNumOrbits)),
-				dir.ShipNo)
-		}
+	r := s.races[playerNum-1]
+	location := s.scopeLocation(playerNum, governor, r != nil && r.God)
+	if !location.valid {
+		return " ( [?] / )\n"
 	}
-	return " ( [?] / )\n"
+	var ap uint8
+	if location.star == nil {
+		ap = s.sdata.AP[playerNum-1]
+	} else {
+		ap = location.star.AP[playerNum-1]
+	}
+	return fmt.Sprintf(" ( [%d] %s )\n", ap, location.path)
 }
 
 // ---- DB save helpers used by navigation commands -------------------------

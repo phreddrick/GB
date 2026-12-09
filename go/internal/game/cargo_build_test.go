@@ -401,7 +401,7 @@ func TestCargoBuildAuthorityAndLocation(t *testing.T) {
 				b := s.ships[77]
 				b.Governor = 1
 				r := s.races[0]
-				r.Governor[1].Active = true
+				activateFixtureGovernor(r, 1)
 				switch scenario {
 				case "foreign owner":
 					b.Owner = 2

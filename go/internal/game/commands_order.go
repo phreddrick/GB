@@ -54,7 +54,7 @@ func (s *State) cmdOrder(p, g int, args []string, sess net.Responder) {
 
 	ships := s.shipsBySpec(p, g, args[0])
 	for _, ship := range ships {
-		if !ship.Alive || int(ship.Owner) != p {
+		if !ship.Alive || int(ship.Owner) != p || !authorized(g, ship) {
 			continue
 		}
 		if len(args) > 1 {

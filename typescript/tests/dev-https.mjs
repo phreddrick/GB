@@ -1,3 +1,4 @@
+import { checkPlayerDisplays } from "./player-displays.mjs";
 import { checkConsoleHome, checkConsoleSurvey } from "./command-console.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
@@ -23,6 +24,7 @@ export async function httpsFixture(t, dir, port) {
   const env = {
     GB_DEV_BROWSER_NAMESPACE: "gb-dev", GB_DEV_BROWSER_HOST: new URL(url).host,
     GB_DEV_BROWSER_ADDR: "127.0.0.1:" + port, GB_DEV_BROWSER_DIR: dir,
+    GB_DOCS_DIR: join(dir, "absent-help-files"),
     GB_DEV_BROWSER_SHA256: createHash("sha256").update(await readFile(bundle)).digest("hex"),
     GB_DEV_BROWSER_CLIENT_CIDR: "10.23.45.67/32",
   };
@@ -35,10 +37,22 @@ export async function checkDevHTTPS(fixture, players, placements, playerURL, lis
   try {
     const page = await browser.newPage();
     const errors = [];
-    let sockets = 0;
-    page.on("websocket", ws => {
-      assert.equal(ws.url(), fixture.url.replace("https:", "wss:") + "/api/v1/me/console");
+    let sockets = 0, consoleRequest;
+    const consoleFrames = [];
+    const consoleURL = fixture.url.replace("https:", "wss:") + "/api/v1/me/console";
+    // Playwright's WebSocket frame event drops empty frames. Observe the
+    // browser's CDP events so the zero-byte completion markers are tested too.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Network.enable");
+    cdp.on("Network.webSocketCreated", ({ requestId, url }) => {
+      assert.equal(url, consoleURL);
+      consoleRequest = requestId;
       sockets++;
+    });
+    cdp.on("Network.webSocketFrameReceived", ({ requestId, response }) => {
+      if (requestId === consoleRequest && (response.opcode === 1 || response.opcode === 2)) {
+        consoleFrames.push([response.opcode, response.payloadData]);
+      }
     });
     page.on("pageerror", error => errors.push(error.name));
     await page.goto(fixture.url + "/racegen/");
@@ -99,8 +113,9 @@ export async function checkDevHTTPS(fixture, players, placements, playerURL, lis
         await page.getByText("This account is not eligible for the command console.").waitFor();
         assert.equal(sockets, 0); // The bootstrap God race can still read Home.
       } else {
-        prior = await checkConsoleHome(page, player.name, placements[i].player_num);
+        prior = await checkConsoleHome(page, player.name, placements[i].player_num, consoleFrames);
       }
+      await checkPlayerDisplays(page, fixture.url, player, placements[i], system.name);
       const planet = system.planets.find(p => p.home);
       const survey = page.waitForResponse(fixture.url + "/api/v1/me/home-system/planets/" + planet.orbit + "/survey");
       await page.getByRole("button", {name: `Survey ${planet.name}, orbit ${planet.orbit}`, exact:true}).click();
@@ -127,7 +142,7 @@ export async function checkDevHTTPS(fixture, players, placements, playerURL, lis
       await page.getByRole("button", { name: "Sign out" }).click();
       assert.equal(await page.getByRole("region", {name:"Command console"}).count(), 0);
     }
-    for (const [path, expected] of [["/api/v1/me/home-system",401],["/ws",404],["/admin/v1/status",404],["/api/enroll",404]]) {
+    for (const [path, expected] of [["/api/v1/me/universe",401],["/api/v1/me/race-profile",401],["/api/v1/me/home-system",401],["/ws",404],["/admin/v1/status",404],["/api/enroll",404]]) {
       assert.deepEqual(await page.evaluate(async path => {
         const r = await fetch(path); return [r.status, r.headers.get("cache-control")];
       }, path), [expected,"no-store"]);

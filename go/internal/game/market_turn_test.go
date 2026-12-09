@@ -414,6 +414,10 @@ func TestCR14DisabledMarketDoesNotSettleOrBill(t *testing.T) {
 	store, err := db.Open(path)
 	requirePhaseSave(t, err)
 	defer func() { _ = store.Close() }()
+	r, err := store.GetRace(1)
+	requirePhaseSave(t, err)
+	activateFixtureGovernor(r, 1)
+	requirePhaseSave(t, store.PutRace(r))
 	cfg := testConfig(t, path)
 	cfg.Market = false
 	state, err := New(cfg, store, Options{Now: func() time.Time { return mirrorTurnClock }})
@@ -465,7 +469,8 @@ func TestCR14OwnLotMinimumPrice(t *testing.T) {
 				r, err := store.GetRace(p)
 				requirePhaseSave(t, err)
 				r.Governor[0] = model.Governor{Active: true, Money: 200}
-				r.Governor[p] = model.Governor{Active: true, Money: 200}
+				activateFixtureGovernor(r, p)
+				r.Governor[p].Money = 200
 				requirePhaseSave(t, store.PutRace(r))
 			}
 			state, err := New(testConfig(t, path), store, Options{Now: func() time.Time { return mirrorTurnClock }})
@@ -606,7 +611,8 @@ func TestCR14MarketListingDispatcher(t *testing.T) {
 	for p := 1; p <= 2; p++ {
 		r, err := store.GetRace(p)
 		requirePhaseSave(t, err)
-		r.Governor[p] = model.Governor{Active: true, Money: 200}
+		activateFixtureGovernor(r, p)
+		r.Governor[p].Money = 200
 		requirePhaseSave(t, store.PutRace(r))
 	}
 	for _, n := range []uint32{7, 12} {

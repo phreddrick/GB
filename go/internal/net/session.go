@@ -19,8 +19,10 @@ import (
 // the game actor never blocks on a client's TCP window (CR-23): a client
 // whose queue fills is disconnected, like the C server's MAX_OUTPUT drop.
 type Session struct {
-	authenticated  Identity
-	browserConsole bool // set before registry publication
+	authenticated   Identity
+	browserConsole  bool // set before registry publication
+	scopeStatus     bool // set before registry publication
+	scopeSubscribed atomic.Bool
 	// Identity. Set once by newSession from the verified token, before the
 	// session is published in the registry, and never written again; the
 	// registry's mutex orders those writes before every reader (GB1-02).
@@ -340,6 +342,19 @@ func (r *SessionRegistry) Broadcast(senderPlayerNum int, text string) {
 	r.mu.RUnlock()
 	for _, s := range all {
 		if s.PlayerNum != senderPlayerNum && s.PlayerNum > 0 {
+			_ = s.sendNotice(text)
+		}
+	}
+}
+
+// DeliverPlayerMessage lets the actor validate and select the actual session,
+// including its credential revision, before queuing one notice per connection.
+func (r *SessionRegistry) DeliverPlayerMessage(text string, accept func(Identity) bool) {
+	r.mu.RLock()
+	all := append([]*Session(nil), r.all...)
+	r.mu.RUnlock()
+	for _, s := range all {
+		if s.IsActive() && accept(s.AuthenticatedIdentity()) {
 			_ = s.sendNotice(text)
 		}
 	}

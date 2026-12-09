@@ -108,7 +108,7 @@ func TestCommandAdmissionScopeAndSender(t *testing.T) {
 		t.Errorf("universe announcement escaped: %q", registry.all())
 	}
 	runAdmissionCommand(t, s, 5, 0, "shout explicit God fixture")
-	if got := registry.all(); !strings.Contains(got, "shout:[Fixture shouts]: explicit God fixture") {
+	if got := registry.all(); !strings.Contains(got, "gov:4/0:[Fixture shouts]: explicit God fixture") {
 		t.Errorf("God shout was not delivered: %q", got)
 	}
 }

@@ -114,9 +114,14 @@ func (s *State) WelcomeSession(ctx context.Context, ident gbnet.Identity) (strin
 		if !s.validSession(ident) {
 			return "", ErrSessionRevoked
 		}
-		return "\nWelcome back, " + s.races[ident.PlayerNum-1].Name + ".\n", nil
+		return s.welcomeLine(ident.PlayerNum), nil
 	})
 }
+
+func (s *State) welcomeLine(player int) string {
+	return "\nWelcome back, " + s.races[player-1].Name + ".\n"
+}
+
 func (s *State) initializeLoginScope(r *model.Race, g int) {
 	if s.dirs[r.PlayerNum-1][g].Prompt != "" {
 		return

@@ -11,13 +11,15 @@ import (
 	"github.com/phreddrick/GB/go/internal/model"
 )
 
+const universePath = "/api/v1/me/universe"
+const profilePath = "/api/v1/me/race-profile"
 const surveyPattern = "/api/v1/me/home-system/planets/{orbit}/survey"
 
 func (srv *Server) handleHomeRead(w http.ResponseWriter, r *http.Request) {
-	srv.homeRead(w, r, []byte(srv.cfg.JWTSecret))
+	srv.playerViewRead(w, r, []byte(srv.cfg.JWTSecret))
 }
 
-func (srv *Server) homeRead(w http.ResponseWriter, r *http.Request, key []byte) {
+func (srv *Server) playerViewRead(w http.ResponseWriter, r *http.Request, key []byte) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
@@ -41,15 +43,24 @@ func (srv *Server) homeRead(w http.ResponseWriter, r *http.Request, key []byte) 
 	ctx, cancel := context.WithTimeout(r.Context(), welcomeWait)
 	defer cancel()
 	var view any
-	if selected := r.PathValue("orbit"); selected != "" {
+	selected := r.PathValue("orbit")
+	switch {
+	case r.URL.Path == universePath:
+		view, err = srv.game.UniverseView(ctx, claims.identity())
+	case r.URL.Path == profilePath:
+		view, err = srv.game.RaceProfile(ctx, claims.identity())
+	case selected != "":
 		orbit, parseErr := strconv.Atoi(selected)
 		if parseErr != nil || orbit < 1 || orbit > model.MaxPlanets || strconv.Itoa(orbit) != selected {
 			http.NotFound(w, r)
 			return
 		}
 		view, err = srv.game.PlanetSurvey(ctx, claims.identity(), orbit)
-	} else {
+	case r.URL.Path == "/api/v1/me/home-system":
 		view, err = srv.game.HomeSystem(ctx, claims.identity())
+	default:
+		http.NotFound(w, r)
+		return
 	}
 	if errors.Is(err, engine.ErrSurveyNotFound) {
 		http.NotFound(w, r)
@@ -60,7 +71,7 @@ func (srv *Server) homeRead(w http.ResponseWriter, r *http.Request, key []byte) 
 		return
 	}
 	if err != nil || srv.draining.Load() {
-		http.Error(w, "home system unavailable", http.StatusServiceUnavailable)
+		http.Error(w, "game view unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	writeJSON(w, http.StatusOK, view)

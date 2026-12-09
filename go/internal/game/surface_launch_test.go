@@ -137,7 +137,8 @@ func TestCR17SurfaceLaunchDispatch(t *testing.T) {
 				// Witness exact issuing-governor routing and the absence of
 				// any new current-directory or star assignment restriction.
 				r := s.races[0]
-				r.Governor[tc.issuer].Active, r.Governor[tc.assigned].Active = true, true
+				activateFixtureGovernor(r, int(tc.issuer))
+				activateFixtureGovernor(r, int(tc.assigned))
 				s.dirs[0][tc.issuer] = model.Directory{Level: model.LevelUniv}
 				actors.star.Governor[0] = 2
 				actors.planet.Info[1].NumSectsOwned = 1
@@ -218,7 +219,7 @@ func TestCR17SurfaceLaunchRefusalOrder(t *testing.T) {
 			onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
 				sh, r := f.state.ships[77], f.state.races[0]
 				sh.Governor = 2
-				r.Governor[1].Active = true
+				activateFixtureGovernor(r, 1)
 				if overload {
 					sh.Resource = sh.MaxResource + 1
 				}
@@ -758,6 +759,13 @@ func TestCR17SurfaceLaunchExistingRoutes(t *testing.T) {
 func TestCR17SurfaceLaunchForeignSelector(t *testing.T) {
 	t.Parallel()
 	f := surfaceLaunchFixture(t, false, false, false, 5)
+	other := fixtureRace(t, 2, "Foreign", "fixture-password")
+	onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
+		f.state.races[1] = other
+		if err := f.store.PutRace(other); err != nil {
+			t.Error(err)
+		}
+	})
 	before := commandFixtureImage(t, f.actorEnrollmentFixture)
 	r := &recordingResponder{}
 	if err := f.state.HandleCommand(ctxT(t, 10*time.Second), 2, 0, "launch #77", r); err != nil || r.text() != "" {

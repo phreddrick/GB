@@ -125,6 +125,13 @@ func TestPlanetGunsFullUpdateAndDefend(t *testing.T) {
 	}{{9, 0}, {10, 1}} {
 		t.Run(fmt.Sprint(tc.sectors), func(t *testing.T) {
 			path := seedPlanetGuns(t, tc.sectors, 30)
+			seed, err := db.Open(path)
+			requirePhaseSave(t, err)
+			issuer, err := seed.GetRace(1)
+			requirePhaseSave(t, err)
+			activateFixtureGovernor(issuer, 0)
+			requirePhaseSave(t, seed.PutRace(issuer))
+			requirePhaseSave(t, seed.Close())
 			s, store, stop := openPlanetGunsActor(t, path, false)
 			initial := commitRecord(t, store)
 			requirePhaseSave(t, s.TriggerUpdate(ctxT(t, 10*time.Second)))

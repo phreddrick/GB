@@ -64,6 +64,22 @@ The seed is recorded; the same seed regenerates the same universe. Initialisatio
 
 The client connects to the server via WebSocket and provides the game interface.
 
+Type `help` in the terminal or browser console for commands available to your
+role and the server's enabled features. `help <command>` shows Go syntax,
+prerequisites and examples. It accepts the same aliases and safe prefixes as
+gameplay commands. For a first tour, start with `help cs`, `help orbit`,
+`help map`, `help profile`, `help treasury` and `help survey`.
+
+Help ships in the server binary. Operators can add a UTF-8 note of up to 2 KiB
+in the configured `GB_DOCS_DIR` (default `./Docs`) as `<canonical-command>.txt`.
+For an available topic, a regular file adds a **Local notes** section after the
+built-in usage. A file for a known exact alias is used if there is no valid
+canonical note. For example, `cs.txt` works for both `help cs` and `help c`,
+and `send.txt` can supply the note for `telegram` if `telegram.txt` is absent.
+`help.txt` adds a note to `help help`. The bare index comes from the dispatch
+catalog. Help skips symlinks, nonregular files, control sequences, and notes for
+unknown, limited, or unavailable topics.
+
 #### Register New Players
 
 ```bash

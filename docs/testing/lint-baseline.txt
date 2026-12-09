@@ -254,16 +254,11 @@ go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint8	
 go/internal/game/combat.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).shootShipToPlanet	sec.Mobilization = uint8(max1(0, int(sec.Mobilization)-int(fac)))
 go/internal/game/commands.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdAnnounce	sess.Send("Usage: announce <message>\n")
 go/internal/game/commands.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBroadcast	sess.Send("Usage: broadcast <message>\n")
-go/internal/game/commands.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdBroadcast	sess.Send(msg)
-go/internal/game/commands.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdHelp	sess.Send("Help file not found.\n")
-go/internal/game/commands.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdHelp	sess.Send(fmt.Sprintf("No help available for '%s'.\n", args[0]))
-go/internal/game/commands.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdHelp	sess.Send(string(data))
 go/internal/game/commands.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdQuit	sess.Send("\n*** Thank you for playing Galactic Bloodshed ***\n")
 go/internal/game/commands.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdWho	sess.Send(" # Name Governor\n")
 go/internal/game/commands.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdWho	sess.Send("No other players connected.\n")
 go/internal/game/commands.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdWho	sess.Send("No other players connected.\n")
 go/internal/game/commands.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdWho	sess.Send(fmt.Sprintf("%2d %-20s %d%s\n", info.PlayerNum, name, info.Governor, godStr))
-go/internal/game/commands.go	gosec	G304: Potential file inclusion via variable	func (*State).cmdHelp	data, err := os.ReadFile(path)
 go/internal/game/commands_cs.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdCS	sess.Send("cs: bad home system.\n")
 go/internal/game/commands_cs.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdCS	sess.Send("cs: bad scope.\n")
 go/internal/game/commands_cs.go	errcheck	Error return value of `sess.Send` is not checked	func (*State).cmdCS	sess.Send("cs: unknown player.\n")
@@ -396,8 +391,6 @@ go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int ->
 go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int -> uint32	func (*State).doLoad	planet.Info[p-1].Troops -= uint32(amt)
 go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int -> uint64	func (*State).doLoad	planet.Popn -= uint64(amt)
 go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int -> uint64	func (*State).doLoad	planet.Troops -= uint64(amt)
-go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).cmdJettison	if ship.Owner != uint8(p) || !ship.Alive {
-go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doLoad	if ship.Owner != uint8(p) || !ship.Alive {
 go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doLoad	sect.Owner = uint8(p)
 go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).doLoad	sect.Owner = uint8(p)
 go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int -> uint8	func (*State).unloadOntoAlienSector	if sect.Owner == uint8(p) {

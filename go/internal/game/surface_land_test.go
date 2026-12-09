@@ -22,7 +22,8 @@ func surfaceLandFixture(t *testing.T, ap uint8, governor int) *factoryFixture {
 		s.cfg.Defense = true
 		sh, r := s.ships[77], s.races[0]
 		sh.Docked, sh.WhatDest, sh.Damage, sh.Governor = false, model.LevelUniv, 0, 2
-		r.Governor[governor].Active, r.Governor[2].Active = true, true
+		activateFixtureGovernor(r, governor)
+		activateFixtureGovernor(r, 2)
 		s.dirs[0][governor] = s.dirs[0][0]
 		for _, err := range []error{f.store.PutShip(sh), f.store.PutRace(r)} {
 			if err != nil {

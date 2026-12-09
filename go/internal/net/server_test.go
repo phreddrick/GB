@@ -646,6 +646,14 @@ func (f *fakeEngine) HomeSystem(context.Context, Identity) (engine.HomeView, err
 	return engine.HomeView{}, engine.ErrNotServing
 }
 
+func (f *fakeEngine) UniverseView(context.Context, Identity) (engine.UniverseView, error) {
+	return engine.UniverseView{}, engine.ErrNotServing
+}
+
+func (f *fakeEngine) RaceProfile(context.Context, Identity) (engine.RaceProfile, error) {
+	return engine.RaceProfile{}, engine.ErrNotServing
+}
+
 func (f *fakeEngine) PlanetSurvey(context.Context, Identity, int) (engine.PlanetSurvey, error) {
 	return engine.PlanetSurvey{}, engine.ErrNotServing
 }

@@ -67,11 +67,8 @@ func (s *State) HomeSystem(ctx context.Context, ident gbnet.Identity) (engine.Ho
 // Actor-only. Home and survey reads check current credentials, mode and
 // governor assignment in the same admission that copies the projection.
 func (s *State) visibleHomeStar(ident gbnet.Identity) (*model.Star, error) {
-	if !s.validSession(ident) {
-		return nil, ErrSessionRevoked
-	}
-	if s.Mode() != ModeServing {
-		return nil, ErrNotServing
+	if err := s.authorizeBrowserRead(ident); err != nil {
+		return nil, err
 	}
 	gov := s.races[ident.PlayerNum-1].Governor[ident.Governor]
 	if (gov.HomeLevel != model.LevelStar && gov.HomeLevel != model.LevelPlan) || int(gov.HomeSystem) >= len(s.stars) {

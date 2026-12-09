@@ -105,7 +105,7 @@ func TestCR17ProbeLaunchDispatch(t *testing.T) {
 						b.Owner = 2
 						probe, race := f.state.ships[78], f.state.races[0]
 						probe.Governor = 1
-						race.Governor[1].Active = true
+						activateFixtureGovernor(race, 1)
 						for _, err := range []error{f.store.PutShip(b), f.store.PutShip(probe), f.store.PutRace(race)} {
 							if err != nil {
 								t.Fatal(err)
@@ -395,6 +395,7 @@ func TestCR17ProbeLaunchAdmission(t *testing.T) {
 					}
 					return
 				case "wrong governor":
+					activateFixtureGovernor(f.state.races[0], 1)
 					g = 1
 				case "overflow":
 					spec = "launch #4294967374"

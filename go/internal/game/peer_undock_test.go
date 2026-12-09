@@ -113,7 +113,7 @@ func TestCR17PeerUndockAdmission(t *testing.T) {
 		name, want string
 		mode       Mode
 	}{
-		{"wrong governor", "not authorized", ModeServing}, {"inactive", "not authorized", ModeServing}, {"dissolved", "not authorized", ModeServing},
+		{"wrong governor", "not authorized", ModeServing}, {"inactive", "Invalid command authority", ModeServing}, {"dissolved", "Invalid command authority", ModeServing},
 		{"pending star", "deferred", ModeServing}, {"pending sibling", "deferred", ModeServing}, {"stored-only tail", "deferred", ModeServing},
 		{"historical star hold", "unsettled", ModeServing}, {"overlap", "halted", ModeHalted}, {"broken hold", "halted", ModeHalted}, {"stored-only broken tail", "halted", ModeHalted},
 		{"cycle", "halted", ModeHalted}, {"coherent detached member", "unsettled", ModeServing}, {"missing peer row", "halted", ModeHalted}, {"wrong orbit", "halted", ModeHalted}, {"wrong partner star", "halted", ModeHalted},

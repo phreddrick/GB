@@ -123,7 +123,7 @@ func TestCR17ProbeScrapAdmission(t *testing.T) {
 		mode        Mode
 	}{
 		{"pending", "deferred", ModeServing}, {"historic hold", "unsettled", ModeServing}, {"cycle", "halted", ModeHalted},
-		{"interior tail", "unsettled", ModeServing}, {"wrong physical root", "halted", ModeHalted}, {"broken stored tail", "halted", ModeHalted}, {"revoked", "not authorized", ModeServing}, {"wide alias", "Invalid ship number", ModeServing},
+		{"interior tail", "unsettled", ModeServing}, {"wrong physical root", "halted", ModeHalted}, {"broken stored tail", "halted", ModeHalted}, {"revoked", "Invalid command authority", ModeServing}, {"wide alias", "Invalid ship number", ModeServing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := scrapProbeFixture(t, 10)

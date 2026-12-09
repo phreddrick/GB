@@ -89,7 +89,7 @@ func TestCR17FriendlyDockAdmission(t *testing.T) {
 		mode        Mode
 	}{
 		{"self", "yourself", ModeServing}, {"occupied", "already docked", ModeServing}, {"source occupied", "already docked", ModeServing},
-		{"range", "must be within", ModeServing}, {"inactive governor", "not authorized", ModeServing},
+		{"range", "must be within", ModeServing}, {"inactive governor", "Invalid command authority", ModeServing},
 		{"wide source", "Invalid ship number", ModeServing}, {"wide target", "Invalid ship number", ModeServing}, {"negative target alias", "Invalid ship number", ModeServing},
 		{"pending", "deferred", ModeServing}, {"held source", "unsettled", ModeServing}, {"held target", "unsettled", ModeServing},
 		{"detached interior join", "unsettled", ModeServing}, {"missing linked row", "halted", ModeHalted}, {"broken stored", "halted", ModeHalted}, {"wrong star", "halted", ModeHalted},

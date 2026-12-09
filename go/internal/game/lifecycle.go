@@ -266,6 +266,7 @@ func (s *State) runTurn(kind turnKind, trigger string) (err error) {
 	} else {
 		s.setMode(ModeServing)
 	}
+	s.publishTurnScopeStatus()
 	return nil
 }
 

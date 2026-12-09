@@ -13,13 +13,17 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/gorilla/websocket"
+
 	"github.com/phreddrick/GB/go/internal/enrollmentapi"
 	"github.com/phreddrick/GB/go/internal/model"
+	gbnet "github.com/phreddrick/GB/go/internal/net"
 )
 
 func main() {
@@ -86,6 +90,7 @@ func localHandler(addr string, gamePort int, dist string, timeout time.Duration,
 	type gameRoute struct{ method, path string }
 	routes := []gameRoute{
 		{"GET", "/status"}, {"GET", "/readyz"}, {"POST", "/auth/login"}, {"GET", "/api/v1/me/home-system"},
+		{"GET", "/api/v1/me/universe"}, {"GET", "/api/v1/me/race-profile"},
 	}
 	for orbit := 1; orbit <= model.MaxPlanets; orbit++ {
 		routes = append(routes, gameRoute{"GET", "/api/v1/me/home-system/planets/" + strconv.Itoa(orbit) + "/survey"})
@@ -134,7 +139,7 @@ const maxGameBody = 16 << 10
 func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, method, target, path string) {
 	var payload io.Reader
 	survey := strings.HasPrefix(path, "/api/v1/me/home-system/planets/")
-	playerRead := path == "/api/v1/me/home-system" || survey
+	playerRead := path == "/api/v1/me/home-system" || survey || path == "/api/v1/me/universe" || path == "/api/v1/me/race-profile"
 	private := path == "/auth/login" || playerRead
 	if private && r.URL.RawQuery != "" {
 		http.Error(w, "unexpected query", http.StatusBadRequest)
@@ -190,7 +195,9 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 	limit := maxGameBody
 	if survey {
 		limit = 64 << 10 // at most one projected sector per surface cell
-	} else if playerRead {
+	} else if path == "/api/v1/me/universe" {
+		limit = 64 << 10 // bounded chart of explored stars
+	} else if path == "/api/v1/me/home-system" {
 		limit = 4 << 20 // fleet lists can exceed the status payload budget
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
@@ -223,6 +230,9 @@ func consoleProxy(addr, game string, timeout time.Duration) http.Handler {
 			p.Out.Header.Set("Connection", "Upgrade")
 			p.Out.Header.Set("Sec-WebSocket-Key", p.In.Header.Get("Sec-WebSocket-Key"))
 			p.Out.Header.Set("Sec-WebSocket-Version", p.In.Header.Get("Sec-WebSocket-Version"))
+			if slices.Contains(websocket.Subprotocols(p.In), gbnet.ScopeStatusProtocol) {
+				p.Out.Header.Set("Sec-WebSocket-Protocol", gbnet.ScopeStatusProtocol)
+			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			if resp.StatusCode != http.StatusSwitchingProtocols {

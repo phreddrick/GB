@@ -52,7 +52,12 @@ func (srv *Server) newUpgrader() websocket.Upgrader {
 	for _, o := range srv.cfg.WSAllowedOrigins {
 		allowed[strings.ToLower(strings.TrimRight(o, "/"))] = true
 	}
+	var subprotocols []string
+	if _, ok := srv.game.(scopeWelcomer); ok {
+		subprotocols = []string{ScopeStatusProtocol}
+	}
 	return websocket.Upgrader{
+		Subprotocols:    subprotocols,
 		ReadBufferSize:  4096,
 		WriteBufferSize: 4096,
 		CheckOrigin: func(r *http.Request) bool {
@@ -125,6 +130,7 @@ func (srv *Server) runPlayerSocket(conn *websocket.Conn, ident Identity, browser
 	sess := newSession(conn, newSessionID(), ident, srv.cfg.WSOutboundQueue,
 		time.Duration(srv.cfg.WSWriteTimeoutSeconds)*time.Second, tm.pingInterval)
 	sess.browserConsole = browser
+	sess.scopeStatus = conn.Subprotocol() == ScopeStatusProtocol
 	log := srv.logger.With(slog.String("session_id", sess.ID), slog.Int("player", ident.PlayerNum), slog.Int("governor", ident.Governor))
 	if err := srv.registry.register(sess); err != nil {
 		// Shutdown closed the registry after this upgrade began: close with
@@ -212,14 +218,22 @@ func (srv *Server) runPlayerSocket(conn *websocket.Conn, ident Identity, browser
 func (srv *Server) commandWorker(ctx context.Context, sess *Session, cmds <-chan string, done chan<- struct{}, browser bool) {
 	defer close(done)
 	wctx, cancel := context.WithTimeout(ctx, welcomeWait)
-	welcome, e := srv.game.WelcomeSession(wctx, sess.AuthenticatedIdentity())
-	if e != nil {
-		cancel()
+	var err error
+	if sess.ScopeStatusRequested() {
+		welcomer := srv.game.(scopeWelcomer) // The upgrader only offers it with support.
+		err = welcomer.WelcomeScopeSession(wctx, sess)
+	} else {
+		var welcome string
+		welcome, err = srv.game.WelcomeSession(wctx, sess.AuthenticatedIdentity())
+		if err == nil {
+			err = sess.Send(welcome)
+		}
+	}
+	cancel()
+	if err != nil {
 		sess.Close()
 		return
 	}
-	_ = sess.Send(welcome)
-	cancel()
 	// Player text frames may include asynchronous notices or multiple replies.
 	// An empty binary frame marks readiness/completion only on browser sockets.
 	ready := func() {

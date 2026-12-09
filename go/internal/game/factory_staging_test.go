@@ -919,7 +919,7 @@ func TestCR17CFactoryAuthorizedGovernorAndMixedPrefix(t *testing.T) {
 		onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
 			sh := f.state.ships[f.factory]
 			sh.Governor = 1
-			f.state.races[0].Governor[1].Active = true
+			activateFixtureGovernor(f.state.races[0], 1)
 			f.state.dirs[0][1] = f.state.dirs[0][0]
 			if e := f.store.PutShip(sh); e != nil {
 				t.Error(e)

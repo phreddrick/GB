@@ -474,7 +474,7 @@ func TestCarrierProbeStoreContract(t *testing.T) {
 				in.Input.Race.God = true
 			case "wrong governor":
 				in.Input.Governor = 1
-				in.Input.Race.Governor[1].Active = true
+				activateFixtureGovernor(in.Input.Race, 1)
 			case "insufficient capacity":
 				in.Input.Orbit[0].MaxHanger = in.Input.Orbit[0].Hanger
 			case "allocator changed":
@@ -539,7 +539,7 @@ func TestCarrierProbeGovernorDispatch(t *testing.T) {
 			f := newProbeFixture(t, false)
 			onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
 				r := f.state.races[0]
-				r.Governor[1].Active = true
+				activateFixtureGovernor(r, 1)
 				r.Governor[1].Toggle.AutoLoad = which == "assigned autoload"
 				b := f.state.ships[77]
 				b.Governor = 1
