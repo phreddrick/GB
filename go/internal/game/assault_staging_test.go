@@ -136,8 +136,12 @@ func assertAssaultActorAndEffects(t *testing.T, f *factoryFixture, want db.Groun
 		}
 	})
 	lines, _, e := f.store.ReadNewsFrom(model.NewsCombat, 0)
-	if e != nil || len(lines) != 1 {
-		t.Fatal("missing/duplicate news", len(lines), e)
+	wantNews := 1
+	if want.Proposed.Outcome == commandrules.AssaultIntercepted {
+		wantNews = 0
+	}
+	if e != nil || len(lines) != wantNews {
+		t.Fatal("unexpected combat news count", len(lines), e)
 	}
 	has, e := f.store.HasTelegrams(2, 0)
 	if e != nil || !has {

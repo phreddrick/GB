@@ -16,8 +16,9 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-// GroundAssault is a closed actor-only one-step nonmechanical sector assault.
-// Required news/inbox writes are derived by this operation, never optional.
+// GroundAssault is a closed actor-only one-step sector assault.
+// The operation derives the defender inbox and, for ordinary combat, public
+// news. An intercepted party produces only the private defender message.
 // No allocator, turn/commit metadata, counter, schema or retry record changes.
 type GroundAssault struct {
 	Input    commandrules.AssaultInput
@@ -29,6 +30,7 @@ type preparedAssault struct {
 	checks, writes []commandRecord
 	news           NewsEntry
 	telegram       TelegramEntry
+	location       *surfaceLocationCheck
 }
 
 // AssaultMessages returns the exact existing-format durable effects and live
@@ -43,7 +45,11 @@ func AssaultMessages(in GroundAssault) (NewsEntry, TelegramEntry, error) {
 	if len(news) > 4000 || len(tele) > 4000 || strings.ContainsRune(news, 0) || strings.ContainsRune(tele, 0) {
 		return NewsEntry{}, TelegramEntry{}, commandError(CommandInvalid)
 	}
-	return NewsEntry{Type: model.NewsCombat, Text: prefix + news}, TelegramEntry{Player: in.Input.Defender.PlayerNum, Governor: int(in.Input.Star.Governor[in.Input.Defender.PlayerNum-1]), Text: prefix + tele}, nil
+	var public NewsEntry
+	if news != "" {
+		public = NewsEntry{Type: model.NewsCombat, Text: prefix + news}
+	}
+	return public, TelegramEntry{Player: in.Input.Defender.PlayerNum, Governor: int(in.Input.Star.Governor[in.Input.Defender.PlayerNum-1]), Text: prefix + tele}, nil
 }
 func prepareAssault(in GroundAssault) (preparedAssault, error) {
 	var out preparedAssault
@@ -77,6 +83,9 @@ func prepareAssault(in GroundAssault) (preparedAssault, error) {
 	p := in.Input.Planet
 	st := in.Input.Star
 	a, d := in.Input.Attacker, in.Input.Defender
+	if want.Interceptor != nil {
+		out.location = &surfaceLocationCheck{selected: want.Interceptor.Number, star: p.StarNum, planet: p.PlanetNum}
+	}
 	for _, record := range []struct {
 		bucket, key   []byte
 		before, after any
@@ -86,7 +95,8 @@ func prepareAssault(in GroundAssault) (preparedAssault, error) {
 		{BucketRaces, RaceKey(d.PlayerNum), d, want.Defender},
 		{BucketStars, StarKey(st.Number), st, want.Star},
 	} {
-		if e := add(record.bucket, record.key, record.before, record.after, true); e != nil {
+		if e := add(record.bucket, record.key, record.before, record.after,
+			want.Interceptor == nil || bytes.Equal(record.bucket, BucketPlanets)); e != nil {
 			return preparedAssault{}, commandError(CommandInvalid)
 		}
 	}
@@ -96,7 +106,11 @@ func prepareAssault(in GroundAssault) (preparedAssault, error) {
 		}
 	}
 	for _, sh := range in.Input.Ships {
-		if e := add(BucketShips, ShipKey(sh.Number), sh, sh, false); e != nil {
+		after := sh
+		if want.Interceptor != nil && sh.Number == want.Interceptor.Number {
+			after = want.Interceptor
+		}
+		if e := add(BucketShips, ShipKey(sh.Number), sh, after, sh.Destruct != after.Destruct); e != nil {
 			return preparedAssault{}, commandError(CommandInvalid)
 		}
 	}
@@ -106,11 +120,8 @@ func prepareAssault(in GroundAssault) (preparedAssault, error) {
 // Existing sequence mechanisms are transaction-local; check exhausted/stale
 // sequence state before invoking them, rather than permitting wrap/overwrite.
 func (s *Store) writeAssaultEffects(tx *bolt.Tx, p *preparedAssault) error {
-	news, tele := tx.Bucket(BucketNews), tx.Bucket(BucketTelegrams)
-	if news == nil || tele == nil {
-		return commandError(CommandCorrupt)
-	}
-	if news.Get(NewsKey(p.news.Type, math.MaxUint64)) != nil || tele.Sequence() == math.MaxUint64 {
+	tele := tx.Bucket(BucketTelegrams)
+	if tele == nil || tele.Sequence() == math.MaxUint64 {
 		return commandError(CommandCorrupt)
 	}
 	next := tele.Sequence() + 1
@@ -129,6 +140,26 @@ func (s *Store) writeAssaultEffects(tx *bolt.Tx, p *preparedAssault) error {
 		return nil
 	}); e != nil {
 		return e
+	}
+	if p.news.Text != "" {
+		if e := s.writeAssaultNews(tx, p); e != nil {
+			return e
+		}
+	}
+	if e := pushTelegramTx(tele, p.telegram.Player, p.telegram.Governor, p.telegram.Text); e != nil {
+		return commandError(CommandIO)
+	}
+	p.checks = append(p.checks, commandRecord{BucketTelegrams, key, nil, []byte(p.telegram.Text)})
+	if e := s.metaFault("assault.telegram"); e != nil {
+		return commandError(CommandIO)
+	}
+	return nil
+}
+
+func (s *Store) writeAssaultNews(tx *bolt.Tx, p *preparedAssault) error {
+	news := tx.Bucket(BucketNews)
+	if news == nil {
+		return commandError(CommandCorrupt)
 	}
 	// appendNewsTx's legacy cursor assumes well-formed keys. Prove that
 	// assumption for this stream and the exact next key before calling it.
@@ -157,13 +188,6 @@ func (s *Store) writeAssaultEffects(tx *bolt.Tx, p *preparedAssault) error {
 	}
 	p.checks = append(p.checks, commandRecord{BucketNews, NewsKey(p.news.Type, seq), nil, []byte(p.news.Text)})
 	if e := s.metaFault("assault.news"); e != nil {
-		return commandError(CommandIO)
-	}
-	if e := pushTelegramTx(tele, p.telegram.Player, p.telegram.Governor, p.telegram.Text); e != nil {
-		return commandError(CommandIO)
-	}
-	p.checks = append(p.checks, commandRecord{BucketTelegrams, key, nil, []byte(p.telegram.Text)})
-	if e := s.metaFault("assault.telegram"); e != nil {
 		return commandError(CommandIO)
 	}
 	return nil
@@ -233,6 +257,11 @@ func (s *Store) CommitGroundAssault(in GroundAssault) (outcome CommandOutcome, e
 			}
 			if e := s.metaFault(fmt.Sprintf("assault.check:%d", i+1)); e != nil {
 				return commandError(CommandIO)
+			}
+		}
+		if prepared.location != nil {
+			if e := prepared.location.verify(tx); e != nil {
+				return e
 			}
 		}
 		// Revalidate under this transaction after all complete preimages matched.

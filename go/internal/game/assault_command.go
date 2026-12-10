@@ -133,7 +133,7 @@ func (s *State) groundAssaultStage(p, g int, r commandrules.AssaultRequest) (*co
 	if e != nil {
 		return nil, in, "", e
 	}
-	input := commandrules.AssaultInput{Player: p, Governor: g, Scope: w.scope.before, Request: r, Planet: w.planets[[2]uint8{planet.StarNum, planet.PlanetNum}].before, Star: w.stars[star.Number].before, Attacker: a, Defender: d}
+	input := commandrules.AssaultInput{Player: p, Governor: g, Scope: w.scope.before, Request: r, Planet: w.planets[[2]uint8{planet.StarNum, planet.PlanetNum}].before, Star: w.stars[star.Number].before, Attacker: a, Defender: d, MechAttack: s.cfg.MechAttack, MassDestruct: s.cfg.MassDestruct}
 	seen := map[uint32]bool{}
 	for n := planet.Ships; n != 0; {
 		if seen[n] {
@@ -157,11 +157,23 @@ func (s *State) groundAssaultStage(p, g int, r commandrules.AssaultRequest) (*co
 		}
 		n = sh.NextShip
 	}
-	if e := commandrules.ValidateAssault(input); e != nil {
-		if errors.Is(e, commandrules.ErrAssaultMechanical) {
-			return nil, in, "Mechanical ground assaults are deferred; no changes made.\n", nil
-		}
+	const mechanicalDeferred = "Mechanical ground assaults are deferred; no changes made.\n"
+	interceptor, e := commandrules.ValidateAssault(input)
+	switch {
+	case errors.Is(e, commandrules.ErrAssaultTopology):
+		return nil, in, "", e
+	case errors.Is(e, commandrules.ErrAssaultMechanical):
+		return nil, in, mechanicalDeferred, nil
+	case e != nil:
 		return nil, in, "Invalid/unauthorized assault, inconsistent accounting, or insufficient AP; no changes made.\n", nil
+	case interceptor != nil:
+		pending, e := s.assaultInterceptionAdmission(w, interceptor)
+		if e != nil {
+			return nil, in, "", e
+		}
+		if pending {
+			return nil, in, "AFV interception deferred: assault records are unsettled; retry after a persisted turn. No changes made.\n", nil
+		}
 	}
 	in.Input = input
 	in.At = s.now()
@@ -178,6 +190,9 @@ func (s *State) groundAssaultStage(p, g int, r commandrules.AssaultRequest) (*co
 			in.Proposed = change
 			break
 		}
+		if errors.Is(e, commandrules.ErrAssaultMechanical) {
+			return nil, in, mechanicalDeferred, nil
+		}
 		var need *commandrules.AssaultNeedDraw
 		if !errors.As(e, &need) {
 			return nil, in, "Assault arithmetic/outcome is invalid; no changes made.\n", nil
@@ -192,19 +207,24 @@ func (s *State) groundAssaultStage(p, g int, r commandrules.AssaultRequest) (*co
 		in.Draws = append(in.Draws, value)
 	}
 	c := in.Proposed
-	text := "The invasion was repulsed; try again.\n"
-	if c.Outcome == "VICTORY" {
-		text = "VICTORY! The sector is yours!\n"
-	} else if c.Outcome == "MUTUAL DESTRUCTION" {
-		text = "Mutual destruction; neither side wins.\n"
-	} else if c.Outcome != "REPULSE" {
-		text = "Unopposed occupation; the sector is yours.\n"
+	if c.Outcome == commandrules.AssaultIntercepted {
+		_, report := commandrules.AssaultText(input, c)
+		_ = w.effects.Send(report)
+	} else {
+		text := "The invasion was repulsed; try again.\n"
+		if c.Outcome == "VICTORY" {
+			text = "VICTORY! The sector is yours!\n"
+		} else if c.Outcome == "MUTUAL DESTRUCTION" {
+			text = "Mutual destruction; neither side wins.\n"
+		} else if c.Outcome != "REPULSE" {
+			text = "Unopposed occupation; the sector is yours.\n"
+		}
+		if c.AttackStrength > 0 {
+			_ = w.effects.Send(fmt.Sprintf("Attack: %.2f   Defense: %.2f.\n", c.AttackStrength, c.DefenseStrength))
+		}
+		_ = w.effects.Send(text)
+		_ = w.effects.Send(fmt.Sprintf("Casualties: You: %d; Them: %d civ/%d mil. Absorbed: %d. AP: %d.\n", c.AttackerLoss, c.CivilianLoss, c.MilitaryLoss, c.Absorbed, c.APCost))
 	}
-	if c.AttackStrength > 0 {
-		_ = w.effects.Send(fmt.Sprintf("Attack: %.2f   Defense: %.2f.\n", c.AttackStrength, c.DefenseStrength))
-	}
-	_ = w.effects.Send(text)
-	_ = w.effects.Send(fmt.Sprintf("Casualties: You: %d; Them: %d civ/%d mil. Absorbed: %d. AP: %d.\n", c.AttackerLoss, c.CivilianLoss, c.MilitaryLoss, c.Absorbed, c.APCost))
 	if w.effects.failed {
 		return nil, in, "Assault response exceeds staging limit; no changes made.\n", nil
 	}
@@ -270,6 +290,9 @@ func (s *State) runGroundAssault(p, g int, r commandrules.AssaultRequest, sess n
 		*w.races[p].actor = *in.Proposed.Attacker
 		*w.races[in.Input.Defender.PlayerNum].actor = *in.Proposed.Defender
 		*w.stars[in.Input.Star.Number].actor = *in.Proposed.Star
+		if afv := in.Proposed.Interceptor; afv != nil {
+			*w.ships[afv.Number].actor = *afv
+		}
 		if s.testHooks != nil && s.testHooks.afterCommandInstall != nil {
 			s.testHooks.afterCommandInstall()
 		}

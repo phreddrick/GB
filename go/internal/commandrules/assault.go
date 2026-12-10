@@ -10,6 +10,9 @@ import (
 
 var ErrAssaultInput = errors.New("invalid assault state or request")
 var ErrAssaultMechanical = errors.New("mechanical assault is deferred")
+var ErrAssaultTopology = errors.New("inconsistent assault ship topology")
+
+const AssaultIntercepted = "INTERCEPTED"
 
 // AssaultDraw is an exact bounded transcript, not a seed or an RNG callback.
 // Round uses Fraction; integer uses Bound (inclusive) and Integer. Unused fields
@@ -39,11 +42,15 @@ type AssaultInput struct {
 	Attacker, Defender *model.Race
 	Ships              []*model.Ship
 	Races              []*model.Race // immutable third-party mechanical/alliance witnesses
+	// Server settings used only for the bounded AFV volley.
+	MechAttack, MassDestruct float64
 }
 type AssaultChange struct {
 	Planet                                                     *model.Planet
 	Star                                                       *model.Star
 	Attacker, Defender                                         *model.Race
+	Interceptor                                                *model.Ship // nil for nonmechanical combat
+	InterceptGuns                                              int
 	Outcome                                                    string
 	AttackerLoss, CivilianLoss, MilitaryLoss, Absorbed, APCost int
 	AttackStrength, DefenseStrength                            float64
@@ -115,87 +122,114 @@ func assaultTotals(p *model.Planet) ([model.MaxPlayers]model.PlInfo, uint64, uin
 	return infos, pop, troops, nil
 }
 
-func ValidateAssault(in AssaultInput) error {
+// ValidateAssault returns the single admitted firing AFV, if any. The whole
+// chain is checked even when a mechanical candidate is outside this slice.
+func ValidateAssault(in AssaultInput) (*model.Ship, error) {
 	p, st, a, d, r := in.Planet, in.Star, in.Attacker, in.Defender, in.Request
 	if p == nil || st == nil || a == nil || d == nil || in.Player < 1 || in.Player >= model.MaxPlayers || in.Governor < 0 || in.Governor > model.MaxGovernors || a.PlayerNum != in.Player || d.PlayerNum < 1 || d.PlayerNum >= model.MaxPlayers || d.PlayerNum == in.Player || a.Dissolved || d.Dissolved || !a.Governor[in.Governor].Active || (in.Governor != 0 && int(st.Governor[in.Player-1]) != in.Governor) || in.Scope.Level != model.LevelPlan || in.Scope.StarNum != p.StarNum || in.Scope.PlanetNum != p.PlanetNum || st.Number != p.StarNum || p.PlanetNum >= st.NumPlanets || int(st.NumPlanets) > model.MaxPlanets || (p.SlavedTo != 0 && int(p.SlavedTo) != in.Player) || r.Quantity == 0 || r.Quantity > math.MaxUint16 || !finite(r.MoveFactor) || r.MoveFactor < 0 || r.MoveFactor > math.MaxInt32 {
-		return ErrAssaultInput
+		return nil, ErrAssaultInput
 	}
 	x, y, ok := AssaultDestination(p, r)
 	if !ok {
-		return ErrAssaultInput
+		return nil, ErrAssaultInput
 	}
 	infos, pop, troops, e := assaultTotals(p)
 	if e != nil {
-		return e
+		return nil, e
 	}
 	if p.Popn != pop || p.Troops != troops {
-		return ErrAssaultInput
+		return nil, ErrAssaultInput
 	}
 	for i, v := range infos {
 		b := p.Info[i]
 		if v.Popn != b.Popn || v.Troops != b.Troops || v.NumSectsOwned != b.NumSectsOwned || v.MobPoints != b.MobPoints {
-			return ErrAssaultInput
+			return nil, ErrAssaultInput
 		}
 	}
 	from, to := p.SectorAt(r.X, r.Y), p.SectorAt(x, y)
 	if int(from.Owner) != in.Player || int(to.Owner) != d.PlayerNum || int(from.Condition) >= 9 || int(to.Condition) >= 9 || int(st.Governor[d.PlayerNum-1]) > model.MaxGovernors {
-		return ErrAssaultInput
+		return nil, ErrAssaultInput
 	}
 	available := from.Popn
 	if r.Military {
 		available = from.Troops
 	}
 	if r.Quantity > uint32(available) {
-		return ErrAssaultInput
+		return nil, ErrAssaultInput
 	}
 	for _, like := range []float64{a.Likes[from.Condition], d.Likes[to.Condition]} {
 		if !finite(like) || like < 0 || like > 1 {
-			return ErrAssaultInput
+			return nil, ErrAssaultInput
 		}
 	}
 	if int(to.Popn)+int(to.Troops) > 0 && (a.Fighters == 0 || d.Fighters == 0) {
-		return ErrAssaultInput
+		return nil, ErrAssaultInput
 	}
 	ap := assaultAP(r)
 	if ap < 1 || ap > 255 || ap > int(st.AP[in.Player-1]) {
-		return ErrAssaultInput
+		return nil, ErrAssaultInput
 	}
 	races := map[int]*model.Race{a.PlayerNum: a, d.PlayerNum: d}
 	for _, race := range in.Races {
 		if race == nil || race.PlayerNum < 1 || race.PlayerNum > model.MaxPlayers || races[race.PlayerNum] != nil {
-			return ErrAssaultInput
+			return nil, ErrAssaultInput
 		}
 		races[race.PlayerNum] = race
 	}
 	ships := map[uint32]*model.Ship{}
 	for _, sh := range in.Ships {
-		if sh == nil || sh.Number == 0 || ships[sh.Number] != nil || !sh.Alive || int(sh.Type) >= len(model.Shipdata) || sh.WhatOrbits != model.LevelPlan || sh.StOrbits != p.StarNum || sh.PNumOrbits != p.PlanetNum || sh.Owner == 0 || int(sh.Owner) > model.MaxPlayers {
-			return ErrAssaultInput
+		if sh == nil || sh.Number == 0 || ships[sh.Number] != nil || int(sh.Type) >= len(model.Shipdata) || sh.WhatOrbits != model.LevelPlan || sh.StOrbits != p.StarNum || sh.PNumOrbits != p.PlanetNum || sh.Owner == 0 || int(sh.Owner) > model.MaxPlayers {
+			return nil, ErrAssaultInput
+		}
+		// Dead rows can remain linked until the turn rebuild. Retain the
+		// existing no-write refusal for that unsettled shape.
+		if !sh.Alive {
+			return nil, ErrAssaultInput
 		}
 		ships[sh.Number] = sh
 	}
 	seen := map[uint32]bool{}
+	var interceptor *model.Ship
+	firing := 0
 	for n := p.Ships; n != 0; {
 		sh := ships[n]
 		if sh == nil || seen[n] {
-			return ErrAssaultInput
+			return nil, ErrAssaultInput
 		}
 		seen[n] = true
 		race := races[int(sh.Owner)]
 		if race == nil {
-			return ErrAssaultInput
+			return nil, ErrAssaultInput
 		}
-		// Exactly the AFV predicates used by mechDefend/retalStrength; no volley,
-		// alliance inference, automatic undock or random draw can escape staging.
-		if sh.Type == model.OtypeAFV && int(sh.Owner) != in.Player && sh.Docked && int(sh.LandX) == x && int(sh.LandY) == y && sh.Popn > 0 && sh.Retaliate > 0 && sh.Destruct > 0 && ((sh.Guns == model.GunPrimary && sh.Primary > 0) || (sh.Guns == model.GunSecondary && sh.Secondary > 0)) && (!a.IsAllied(int(sh.Owner)) || !race.IsAllied(in.Player)) {
-			return ErrAssaultMechanical
+		// Keep the old deferral predicate as a guard even for AFVs whose
+		// landing or authority is outside the newly admitted case.
+		if sh.Type == model.OtypeAFV && int(sh.Owner) != in.Player && sh.Docked &&
+			int(sh.LandX) == x && int(sh.LandY) == y && assaultAFVStrength(sh) > 0 &&
+			(!a.IsAllied(int(sh.Owner)) || !race.IsAllied(in.Player)) {
+			firing++
+			interceptor = sh
 		}
 		n = sh.NextShip
 	}
 	if len(seen) != len(ships) {
-		return ErrAssaultInput
+		return nil, ErrAssaultInput
 	}
-	return nil
+	if firing == 0 {
+		return nil, nil
+	}
+	if firing != 1 || int(interceptor.Owner) != d.PlayerNum || !r.Military ||
+		!interceptor.Active || interceptor.WhatDest != model.LevelPlan || interceptor.Ships != 0 || interceptor.Hanger != 0 ||
+		(from.Popn == 0 && r.Quantity == uint32(from.Troops)) {
+		return nil, ErrAssaultMechanical
+	}
+	if int(interceptor.Governor) > model.MaxGovernors {
+		return nil, ErrAssaultTopology
+	}
+	if interceptor.DestShipNo != 0 || interceptor.DestStar != p.StarNum || interceptor.DestPNum != p.PlanetNum ||
+		!d.Governor[interceptor.Governor].Active || !d.Governor[st.Governor[d.PlayerNum-1]].Active {
+		return nil, ErrAssaultMechanical
+	}
+	return interceptor, nil
 }
 func assaultAP(r AssaultRequest) int {
 	v := math.Log1p(float64(r.Quantity))
@@ -257,8 +291,12 @@ func (t *assaultTape) casualty(value float64, available int) (int, error) {
 // transcript performs no RNG calls and validates every permitted proposed field.
 func PlanAssault(in AssaultInput, draws []AssaultDraw) (AssaultChange, error) {
 	var c AssaultChange
-	if e := ValidateAssault(in); e != nil {
-		return c, e
+	interceptor, err := ValidateAssault(in)
+	if err != nil {
+		return c, err
+	}
+	if interceptor != nil {
+		return planAssaultInterception(in, interceptor, draws)
 	}
 	p, st, a, d, r := in.Planet, in.Star, in.Attacker, in.Defender, in.Request
 	x, y, _ := AssaultDestination(p, r)
@@ -441,10 +479,19 @@ func assaultMorale(winner, loser *model.Race, amount uint8) error {
 }
 
 // AssaultText is computed identically by actor and storage from checked models.
-// One durable summary includes absorption and both casualty totals; live delivery
-// of the same defender inbox message remains best-effort after commit.
+// The first result is optional combat news. The defender inbox has the
+// same casualty summary, with best-effort live delivery after commit.
 func AssaultText(in AssaultInput, c AssaultChange) (string, string) {
 	x, y, _ := AssaultDestination(in.Planet, in.Request)
+	if c.Outcome == AssaultIntercepted {
+		report := fmt.Sprintf("/%s/%s (%d,%d): AFV #%d intercepted %s [%d] with %d guns.\nAttack: %.3f   Defense: %.3f.\n0 civ/%d mil killed. Attack aborted. AP: 0.\n",
+			in.Star.Name, in.Star.PlanetNames[in.Planet.PlanetNum], x, y, c.Interceptor.Number,
+			in.Attacker.Name, in.Player, c.InterceptGuns,
+			c.AttackStrength, c.DefenseStrength, c.AttackerLoss)
+		// move.c notifies the attacker and warns the defending governor.
+		// The all-intercepted exit precedes ordinary public assault news.
+		return "", report
+	}
 	unit := "civ"
 	if in.Request.Military {
 		unit = "mil"
