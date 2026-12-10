@@ -81,7 +81,7 @@ export async function checkSurveyTiles(page, homeURL, survey) {
       const chip = item.querySelector(".surface-tile");
       const style = getComputedStyle(chip);
       const a = luminance(style.color), b = luminance(style.backgroundColor);
-      return { symbol: chip.textContent, fill: style.backgroundColor, text: item.lastChild.textContent,
+      return { symbol: chip.textContent, fill: style.backgroundColor, ink: style.color, text: item.lastChild.textContent,
         contrast: (Math.max(a, b) + .05) / (Math.min(a, b) + .05) };
     });
   });
@@ -92,6 +92,20 @@ export async function checkSurveyTiles(page, homeURL, survey) {
     terrain[0].toUpperCase() + terrain.slice(1));
   assert.deepEqual(palette.map(c => c.text).sort(), [...labels, "Unknown"].sort());
   assert.ok(palette.every(c => c.contrast >= 4.5));
+  for (const [kind, label, fill] of [
+    ["sea", "Sea", "rgb(71, 153, 237)"],
+    ["ice", "Ice", "rgb(243, 248, 253)"],
+    ["land", "Land", "rgb(136, 83, 47)"],
+    ["unlisted", "Unknown", "rgb(38, 53, 48)"],
+  ]) {
+    const chip = palette.find(entry => entry.text === label);
+    assert.equal(chip.fill, fill, label + " legend background");
+    const tile = await map.locator(".tile-" + kind).first().evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.backgroundColor, style.color, el.textContent];
+    });
+    assert.deepEqual(tile, [fill, chip.ink, chip.symbol], label + " map tile");
+  }
   const coords = await map.locator(".surface-row").evaluateAll(rows => {
     const cell = (x, y) => rows[y + 1].children[x + 1].getBoundingClientRect();
     const land = cell(2, 1), origin = cell(0, 0);

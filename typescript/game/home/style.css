@@ -36,11 +36,11 @@
 .surface-row > :first-child { position: sticky; left: 0; align-self: stretch; align-content: center; background: #101918; }
 .surface-tile { display: inline-grid; place-items: center; width: var(--sector-size); height: var(--sector-size); border-radius: .16rem;
   color: #101918; background: var(--terrain); font: bold 1rem/1 ui-monospace, monospace; }
-.tile-sea { --terrain: #79b9e2; }
-.tile-land { --terrain: #c5bc8e; }
+.tile-sea { --terrain: #4799ed; }
+.tile-land { --terrain: #88532f; color: #fff4e4; }
 .tile-mountain { --terrain: #b6a6c4; }
 .tile-gas { --terrain: #edb4c2; }
-.tile-ice { --terrain: #bcf0f4; }
+.tile-ice { --terrain: #f3f8fd; }
 .tile-forest { --terrain: #86c699; }
 .tile-desert { --terrain: #f0c46e; }
 .tile-plated { --terrain: #bbc7ce; }
