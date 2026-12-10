@@ -61,11 +61,11 @@ export async function checkSurveyTiles(page, homeURL, survey) {
   await page.route(url, route => route.fulfill({ json: surface }), { times: 1 });
   await page.getByRole("button", { name: `Survey ${survey.planet}, orbit ${survey.orbit}`, exact: true }).click();
   const table = page.getByRole("table", { name: "Controlled sectors" });
-  await table.waitFor();
+  const summary = page.getByText("Show controlled sector list", { exact: true });
+  await summary.waitFor();
+  assert.equal(await summary.evaluate(el => el.parentElement.open), false);
+  assert.equal(await table.count(), 0);
   await checkSurfaceProjection(page, surface);
-  const entries = await table.locator("tbody tr").evaluateAll(rows => rows.map(row =>
-    Array.from(row.cells, cell => cell.textContent)));
-  assert.deepEqual(entries, surface.sectors.map(s => [String(s.x), String(s.y), s.terrain]));
   const map = page.getByRole("region", { name: "Surface map" });
   assert.equal(await map.getAttribute("aria-describedby"), "surface-guide");
   assert.match(await page.locator("#surface-guide").innerText(), /Unlisted coordinates are unknown/);
@@ -128,7 +128,16 @@ export async function checkSurveyTiles(page, homeURL, survey) {
   assert.deepEqual(new Set(symbols), new Set(palette.map(c => c.symbol)));
   await page.emulateMedia({ forcedColors: "none" });
   await page.keyboard.press("Tab");
-  assert.ok(await map.evaluate(el => !el.contains(document.activeElement)));
+  assert.ok(await summary.evaluate(el => el === document.activeElement && el.matches(":focus-visible")));
+  await page.keyboard.press("Enter");
+  await table.waitFor();
+  assert.deepEqual(await table.getByRole("columnheader").allTextContents(), ["X", "Y", "Surface"]);
+  assert.deepEqual(await table.getByRole("cell").allTextContents(),
+    surface.sectors.flatMap(s => [String(s.x), String(s.y), s.terrain]));
+  assert.equal(await table.getByRole("row").count(), surface.sectors.length + 1);
+  await page.keyboard.press("Space");
+  assert.equal(await summary.evaluate(el => el === document.activeElement && !el.parentElement.open), true);
+  assert.equal(await table.count(), 0);
   await page.setViewportSize(originalSize);
   await page.getByRole("button", { name: "Back to home system" }).click();
   await page.getByRole("heading", { name: survey.star, exact: true }).waitFor();
@@ -149,6 +158,7 @@ export async function checkSurveyRecovery(page, homeURL, survey, ctl) {
     await page.getByRole("status").filter({ hasText: "Reading planet survey" }).waitFor();
   } finally { release(); }
   await page.getByText("No controlled sectors on this planet.").waitFor();
+  assert.equal(await page.getByText("Show controlled sector list", { exact: true }).count(), 0);
   await checkSurfaceProjection(page, { ...survey, sectors: [] });
   assert.deepEqual(await page.getByRole("list", { name: "Surface legend" }).getByRole("listitem").allTextContents(), ["–Unknown"]);
   await page.route(url, route => route.fulfill({ json: { ...survey, sectors: [{ x: survey.width, y: 0, terrain: "land" }] } }), { times: 1 });
@@ -156,7 +166,7 @@ export async function checkSurveyRecovery(page, homeURL, survey, ctl) {
   await page.getByRole("alert").filter({ hasText: "Survey unavailable" }).waitFor();
   assert.equal(await page.getByRole("heading", { name: "Planetary holdings" }).count(), 0);
   await retry.click();
-  await page.getByRole("table", { name: "Controlled sectors" }).waitFor();
+  await page.getByText("Show controlled sector list", { exact: true }).waitFor();
 
   ctl("quiesce");
   try {
