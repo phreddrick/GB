@@ -69,6 +69,8 @@ The loopback browser adapter and private browser listener serve `GET /api/v1/me/
 
 Build the adapter, engine and client from the same checkout. Start a disposable local game and the adapter as above, then sign in at `/game/home/` with an enrolled ordinary race and governor. In **Command console**, type `who` and press Enter or **Send**. The reply starts with the player and governor columns. Try `cs /`, open a planet in Survey and enter `survey`: the game reports that the current command scope must be a planet. The Home/Survey page selection and the game command scope are independent. Gameplay commands can change the disposable world.
 
+The console shows the current command scope and the AP available in its pool. **Saved AP** appears when the stored balance differs or is unavailable. Changing the displayed page keeps the same command scope. Older servers can still serve replies without the scope display.
+
 The console accepts one command at a time. Server replies keep their spacing and line order. Game notices appear separately, including while a command is pending. A screen reader announces new notices and each completed reply without moving focus. The transcript keeps the latest 65,536 UTF-16 code units of replies. The notice list keeps the eight most recent notices, each limited to the latest 8,192 units.
 
 If the console is busy at sign-in, Home stays available. Wait 30 seconds and sign in again for a fresh ticket. If the connection drops while a command is outstanding, check game state before reissuing it. Leaving, reloading or signing out clears both replies and notices. God accounts retain their Home and Survey access.

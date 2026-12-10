@@ -17,6 +17,12 @@ export async function checkConsoleHome(page, player, number, frames) {
   const panel = consoleRegion(page);
   await panel.getByText("Ready for a command.").waitFor();
   const welcome = "\nWelcome back, " + player + ".\n";
+  const readout = panel.getByLabel("Command scope and action points");
+  await readout.waitFor();
+  const initial = JSON.parse(Buffer.from(frames.find(([op, data]) => op === 2 && Buffer.from(data, "base64")[0] === 2)[1], "base64").subarray(1));
+  assert.equal(initial.boundary, "welcome");
+  assert.equal(await readout.locator("code").textContent(), initial.path);
+  assert.equal(await readout.locator("dd").nth(1).textContent(), initial.available_ap + " · " + initial.ap_pool + " pool");
   const who = await run(page, "who");
   assert.equal(who, welcome + " #  Name                 Governor\n" +
     String(number).padStart(2) + "  " + player.padEnd(20) + "  0\n");
@@ -34,20 +40,51 @@ export async function checkConsoleHome(page, player, number, frames) {
   const topic = await run(page, "h su");
   assert.ok(topic.startsWith(index + "Usage: survey\n"));
   assert.match(topic.slice(index.length), /planet your race has explored/);
-  assert.deepEqual(frames.slice(beforeHelp), [[1, index.slice(text.length)], [2, ""], [1, topic.slice(index.length)], [2, ""]]);
+  const helpFrames = frames.slice(beforeHelp).map(([opcode, data]) => {
+    if (opcode === 2 && data) {
+      const bytes = Buffer.from(data, "base64");
+      if (bytes[0] === 2) return ["scope", JSON.parse(bytes.subarray(1)).boundary];
+    }
+    return [opcode, data];
+  });
+  assert.deepEqual(helpFrames, [[1, index.slice(text.length)], ["scope", "command"], [2, ""], [1, topic.slice(index.length)], ["scope", "command"], [2, ""]]);
   const input = panel.getByLabel("GB command");
   await input.fill("é".repeat(2049));
   await panel.getByText("Command exceeds the 4096-byte server limit.").waitFor();
   assert.ok(await panel.getByRole("button", { name: "Send" }).isDisabled());
-  return run(page, "cs /"); // Changes server-owned scope, without a text reply.
+  const prior = await run(page, "cs /");
+  assert.equal(await readout.locator("code").textContent(), "/");
+  await readout.getByText(/universe pool/).waitFor();
+  return prior;
 }
 
 export async function checkConsoleSurvey(page, prior) {
   assert.equal(await consoleRegion(page).getByRole("log").textContent(), prior);
+  assert.equal(await consoleRegion(page).getByLabel("Command scope and action points").locator("code").textContent(), "/");
   assert.equal(await run(page, "survey"), prior + "Scope must be a planet to survey.\n");
   await page.getByRole("button", { name: "Back to home system" }).click();
   await page.getByText("Homeworld", { exact: true }).waitFor();
   assert.equal(await consoleRegion(page).getByRole("log").textContent(), prior + "Scope must be a planet to survey.\n");
+}
+
+export async function checkLocalScope(page, system, commitSegment) {
+  const panel = consoleRegion(page);
+  const strip = panel.getByLabel("Command scope and action points");
+  const planet = system.planets.find(p => p.home);
+  const path = "/" + system.name + "/" + planet.name;
+  await run(page, "cs " + path);
+  assert.equal(await strip.locator("code").textContent(), path);
+  const available = strip.locator("div").filter({ has: page.getByText("Available AP", { exact: true }) }).locator("dd");
+  const before = Number.parseInt(await available.textContent(), 10);
+  assert.ok(before > 0);
+  assert.match(await run(page, "mobilize 5"), /Mobilization target set to 5%/);
+  assert.equal(await available.textContent(), (before - 1) + " · star pool");
+  assert.equal(await strip.locator("div").filter({ hasText: "Saved AP" }).locator("dd").textContent(), String(before));
+  const transcript = await panel.getByRole("log").textContent();
+  commitSegment();
+  await strip.getByText("Saved AP").waitFor({ state: "detached" });
+  assert.equal(await available.textContent(), (before - 1) + " · star pool");
+  assert.equal(await panel.getByRole("log").textContent(), transcript);
 }
 
 export async function checkConsoleLifecycle(browser, url, player) {
@@ -200,6 +237,9 @@ export async function checkConsoleFeedback(t, browser, url, player) {
             assert.equal(command, "who");
             ws.send("line one\n");
             ws.send(Buffer.from("\x01turn notice\n"));
+            ws.send(Buffer.concat([Buffer.from([2]), Buffer.from(JSON.stringify({
+              boundary: "turn", scope: "ship", path: "/Sol/#17", ap_pool: "star", available_ap: 0, durable_ap: null,
+            }))]));
           });
         });
       });
@@ -220,6 +260,11 @@ export async function checkConsoleFeedback(t, browser, url, player) {
       assert.ok(await input.evaluate(el => el === document.activeElement));
       await input.fill("who");
       await input.press("Enter");
+      const scope = panel.getByLabel("Command scope and action points");
+      await scope.getByText("/Sol/#17").waitFor();
+      assert.equal(await scope.getAttribute("aria-live"), "off");
+      assert.equal(await scope.locator("dd").nth(1).textContent(), "0 · star pool");
+      assert.equal(await scope.locator("dd").last().textContent(), "Unavailable");
       await notices.getByText("turn notice").waitFor();
       await panel.getByText("Waiting for the server…").waitFor();
       assert.equal(await live.textContent(), "Welcome\n");
@@ -233,6 +278,7 @@ export async function checkConsoleFeedback(t, browser, url, player) {
       assert.ok(await input.evaluate(el => el === document.activeElement));
       socket.close({code:1012});
       await panel.getByText("Disconnected. Sign in again to reconnect.", {exact:true}).waitFor();
+      assert.equal(await scope.count(), 0);
     } finally { await page.close(); }
   });
 }

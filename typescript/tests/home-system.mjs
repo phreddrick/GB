@@ -1,6 +1,6 @@
-import { checkConsoleLifecycle, checkConsoleFeedback } from "./command-console.mjs";
+import { checkLocalScope, checkConsoleLifecycle, checkConsoleFeedback } from "./command-console.mjs";
 import { checkPlayerDisplays, checkChartInteraction } from "./player-displays.mjs";
-import { httpsFixture, checkDevHTTPS } from "./dev-https.mjs";
+import { httpsFixture, checkDevHTTPS, checkBasicConsole } from "./dev-https.mjs";
 import assert from "node:assert/strict";
 import { checkPlayerSurvey, checkSurveyRecovery, checkSurveyTiles } from "./planet-survey.mjs";
 import { execFileSync } from "node:child_process";
@@ -53,6 +53,11 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
 
   await t.test("private HTTPS serves real Go cost, status and two actor-scoped home and survey views", () => checkDevHTTPS(hosted, players, placements, playerURL));
   await manual.stop();
+  const legacy = await httpsFixture(t, dir, await freePort(), true);
+  const basicGame = await startGame({ ...gameEnv, ...legacy.env }, ["-dev-browser"]);
+  await t.test("native Chrome falls back before sending the ticket when the server selects no protocol", () =>
+    checkBasicConsole(legacy, players[1]));
+  await basicGame.stop();
   // Only the regular fixture race is explicitly listed. The bootstrap account stays manual.
   const listed = players[1].name;
   const game = await startGame({ ...gameEnv, GB_DEV_BROWSER_SIGN_IN_SPECIES: listed }, ["-dev-browser"]);
@@ -128,6 +133,7 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
       assert.equal(await page.getByText("#" + placements[1-i].government_ship, { exact: true }).count(), 0);
       assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie]), [0, 0, ""]);
       assert.equal(page.url(), url + "/game/home/");
+      if (i === 1) await checkLocalScope(page, data.system, () => ctl("segment"));
       emblems.push(await checkPlayerDisplays(page, url, player, placements[i], data.system.name));
       lastSurvey = await checkPlayerSurvey(page, readURL, data.system, await response.request().headerValue("authorization"));
       if (i === 0) {

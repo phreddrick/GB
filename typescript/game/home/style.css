@@ -95,3 +95,10 @@
 .map-label { position: absolute; pointer-events: none; width: 42%; transform: translate(1.2rem, -50%); color: #ffe2a7; font: 600 .85rem/1.4 ui-monospace, monospace; }
 .map-label.align-left { text-align: right; transform: translate(calc(-100% - 1.2rem), -50%); }
 .map-label b { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; background: #101e20; }
+
+.console-scope { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem 1.6rem;
+  margin: .7rem 0; padding: .65rem .85rem; border-left: 2px solid var(--mint); background: #101b18; }
+.console-scope div { display: block; max-width: 100%; border: 0; padding: 0; }
+.console-scope dt { font-size: .8rem; color: #b5cac2; }
+.console-scope dd { text-align: left; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.console-scope code { color: var(--mint); }

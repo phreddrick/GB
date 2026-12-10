@@ -9,12 +9,12 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-export async function httpsFixture(t, dir, port) {
+export async function httpsFixture(t, dir, port, basic = false) {
   const bundle = join(dir, "browser.zip");
   execFileSync("python3", [fileURLToPath(new URL("../scripts/package-browser.py", import.meta.url)), bundle]);
-  const edge = join(dir, "https-edge");
+  const edge = join(dir, basic ? "https-edge-basic" : "https-edge");
   execFileSync("go", ["build", "-o", edge, fileURLToPath(new URL("./fixtures/https-edge.go", import.meta.url))]);
-  const child = spawn(edge, [String(port)], { stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn(edge, basic ? [String(port), "basic-console"] : [String(port)], { stdio: ["pipe", "pipe", "inherit"] });
   const exited = new Promise((resolve, reject) => { child.once("exit", resolve); child.once("error", reject); });
   t.after(async () => { child.stdin.end(); await exited; });
   const lines = createInterface({ input: child.stdout });
@@ -148,5 +148,36 @@ export async function checkDevHTTPS(fixture, players, placements, playerURL, lis
       }, path), [expected,"no-store"]);
     }
     assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+}
+
+export async function checkBasicConsole(fixture, player) {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined,
+    args: ["--ignore-certificate-errors-spki-list=" + fixture.spki] });
+  try {
+    const page = await browser.newPage();
+    const offers = [];
+    const sentCounts = new Map();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Network.enable");
+    cdp.on("Network.webSocketWillSendHandshakeRequest", ({ requestId, request }) => {
+      offers.push(request.headers["Sec-WebSocket-Protocol"] ?? "");
+      sentCounts.set(requestId, 0);
+    });
+    cdp.on("Network.webSocketFrameSent", ({ requestId }) => sentCounts.set(requestId, sentCounts.get(requestId) + 1));
+    await page.goto(fixture.url + "/game/home/");
+    await page.getByLabel("Race name", { exact: true }).fill(player.name);
+    await page.getByLabel("Race password", { exact: true }).fill(player.passwords[0]);
+    await page.getByLabel("Governor password", { exact: true }).fill(player.passwords[1]);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    const panel = page.getByRole("region", { name: "Command console" });
+    await panel.getByText("Scope and AP are unavailable on this connection.").waitFor();
+    await panel.getByText("Ready for a command.").waitFor();
+    await panel.getByLabel("GB command").fill("who");
+    await panel.getByLabel("GB command").press("Enter");
+    await panel.getByRole("log").filter({ hasText: "Governor" }).waitFor();
+    assert.deepEqual(offers, ["gb.scope.v1", ""]);
+    assert.deepEqual([...sentCounts.values()], [0, 2]); // One ticket, one command.
+    assert.equal(await panel.getByLabel("Command scope and action points").count(), 0);
   } finally { await browser.close(); }
 }

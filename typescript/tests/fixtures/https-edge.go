@@ -30,6 +30,11 @@ func main() {
 		proto := "https"
 		if strings.EqualFold(r.Out.Header.Get("Upgrade"), "websocket") {
 			proto = "wss"
+			if len(os.Args) == 3 && os.Args[2] == "basic-console" {
+				// Model a server with no scope subprotocol. Keep the real
+				// browser handshake, ticket admission and game dispatcher.
+				r.Out.Header.Del("Sec-WebSocket-Protocol")
+			}
 		}
 		r.Out.Header.Set("X-Forwarded-Proto", proto)
 		// A single simulated admitted client. Never take this value from the request.

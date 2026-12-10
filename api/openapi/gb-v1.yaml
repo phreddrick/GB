@@ -1724,6 +1724,65 @@
           "metabolism",
           "mass"
         ]
+      },
+      "ScopeStatus": {
+        "description": "Actor snapshot carried after byte 2 of a negotiated gb.scope.v1 browser console binary frame. AP balances apply to the indicated race-wide pool.",
+        "type": "object",
+        "properties": {
+          "boundary": {
+            "type": "string",
+            "enum": [
+              "welcome",
+              "command",
+              "turn"
+            ]
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "universe",
+              "star",
+              "planet",
+              "ship",
+              "unavailable"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "ap_pool": {
+            "type": "string",
+            "enum": [
+              "star",
+              "universe",
+              "unavailable"
+            ]
+          },
+          "available_ap": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 255
+          },
+          "durable_ap": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 255
+          }
+        },
+        "required": [
+          "boundary",
+          "scope",
+          "path",
+          "ap_pool",
+          "available_ap",
+          "durable_ap"
+        ]
       }
     }
   }
