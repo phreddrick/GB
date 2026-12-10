@@ -46,6 +46,9 @@ func TestGroundAssaultCrashChild(t *testing.T) {
 		home := state.races[0].Governor[0]
 		state.dirs[0][0] = model.Directory{Level: model.LevelPlan, StarNum: home.HomeSystem, PlanetNum: home.HomePlanetNum}
 		state.assaultRandom = highAssaultDraw
+		if os.Getenv("CR17_ASSAULT_AFV") == "1" {
+			state.assaultRandom = cProbeAssaultDraw
+		}
 		if stage == assaultInstalled {
 			state.testHooks = &testHooks{afterCommandInstall: boundary}
 		}
@@ -65,7 +68,11 @@ func TestGroundAssaultCrashChild(t *testing.T) {
 	if os.Getenv("CR17_ASSAULT_MILITARY") == "1" {
 		verb = "deploy"
 	}
-	if e := state.HandleCommand(ctxT(t, 20*time.Second), 1, 0, verb+" 0,0 6 1000", &recordingResponder{}); e != nil {
+	command := verb + " 0,0 6 1000"
+	if os.Getenv("CR17_ASSAULT_AFV") == "1" {
+		command = "deploy 0,0 6 1"
+	}
+	if e := state.HandleCommand(ctxT(t, 20*time.Second), 1, 0, command, &recordingResponder{}); e != nil {
 		t.Fatal(e)
 	}
 	t.Fatal("escaped actual assault boundary")
@@ -77,21 +84,22 @@ func assaultExpectedRecords(t *testing.T, before map[string]string, in db.Ground
 		out[k] = v
 	}
 	add := func(bucket, key []byte, value any) {
-		b, e := json.Marshal(value)
-		if e != nil {
-			t.Fatal(e)
-		}
-		out[fmt.Sprintf("%x/%x", bucket, key)] = string(b)
+		assaultExpectedRecord(t, out, bucket, key, value)
 	}
 	add(db.BucketPlanets, db.PlanetKey(in.Input.Planet.StarNum, in.Input.Planet.PlanetNum), in.Proposed.Planet)
 	add(db.BucketStars, db.StarKey(in.Input.Star.Number), in.Proposed.Star)
 	add(db.BucketRaces, db.RaceKey(1), in.Proposed.Attacker)
 	add(db.BucketRaces, db.RaceKey(2), in.Proposed.Defender)
+	if ship := in.Proposed.Interceptor; ship != nil {
+		add(db.BucketShips, db.ShipKey(ship.Number), ship)
+	}
 	news, tele, e := db.AssaultMessages(in)
 	if e != nil {
 		t.Fatal(e)
 	}
-	out[fmt.Sprintf("%x/%x", db.BucketNews, db.NewsKey(model.NewsCombat, 1))] = news.Text
+	if news.Text != "" {
+		out[fmt.Sprintf("%x/%x", db.BucketNews, db.NewsKey(model.NewsCombat, 1))] = news.Text
+	}
 	bucket := fmt.Sprintf("bucket:%x", db.BucketTelegrams)
 	seq, e := strconv.ParseUint(out[bucket], 10, 64)
 	if e != nil {
@@ -133,54 +141,7 @@ func TestGroundAssaultRealProcessCrash(t *testing.T) {
 				if e := f.store.Close(); e != nil {
 					t.Fatal(e)
 				}
-				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-				defer cancel()
-				child := exec.CommandContext(ctx, "/proc/self/exe", "-test.run=^TestGroundAssaultCrashChild$", "-test.v")
-				military := "0"
-				if mil {
-					military = "1"
-				}
-				child.Env = append(os.Environ(), "CR17_ASSAULT_CHILD=1", "CR17_ASSAULT_PATH="+f.path, "CR17_ASSAULT_STAGE="+stage, "CR17_ASSAULT_MILITARY="+military, "CR17_ASSAULT_NOW="+want.At.Format(time.RFC3339Nano))
-				stdout, e := child.StdoutPipe()
-				if e != nil {
-					t.Fatal(e)
-				}
-				var stderr bytes.Buffer
-				child.Stderr = &stderr
-				if e := child.Start(); e != nil {
-					t.Fatal(e)
-				}
-				t.Cleanup(func() { _ = child.Process.Kill() })
-				ready, done := make(chan struct{}), make(chan struct{})
-				go func() {
-					defer close(done)
-					scan := bufio.NewScanner(stdout)
-					for scan.Scan() {
-						if strings.TrimSpace(scan.Text()) == "CR17_ASSAULT_BOUNDARY" {
-							close(ready)
-						}
-					}
-				}()
-				select {
-				case <-ready:
-				case <-done:
-					t.Fatal("child exited before boundary", stderr.String())
-				case <-ctx.Done():
-					t.Fatal("boundary timed out", stderr.String())
-				}
-				if e := child.Process.Signal(syscall.SIGKILL); e != nil {
-					t.Fatal(e)
-				}
-				<-done
-				e = child.Wait()
-				var exit *exec.ExitError
-				if !errors.As(e, &exit) {
-					t.Fatal("child not killed", e)
-				}
-				status, ok := exit.Sys().(syscall.WaitStatus)
-				if !ok || !status.Signaled() || status.Signal() != syscall.SIGKILL || strings.Contains(stderr.String(), "WARNING: DATA RACE") {
-					t.Fatal("invalid real crash", stderr.String())
-				}
+				killAssaultChild(t, f.path, stage, want.At, mil, false)
 				f.store, e = db.Open(f.path)
 				if e != nil {
 					t.Fatal(e)
@@ -234,4 +195,71 @@ func TestGroundAssaultRealProcessCrash(t *testing.T) {
 			})
 		}
 	}
+}
+
+// killAssaultChild waits for a fault hook reached through the real dispatcher.
+// The parent sends SIGKILL while the child is blocked and validates the signal.
+func killAssaultChild(t *testing.T, path, stage string, now time.Time, military, afv bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	mil, mode := "0", "0"
+	if military {
+		mil = "1"
+	}
+	if afv {
+		mode = "1"
+	}
+	defer cancel()
+	child := exec.CommandContext(ctx, "/proc/self/exe", "-test.run=^TestGroundAssaultCrashChild$", "-test.v")
+	child.Env = append(os.Environ(), "CR17_ASSAULT_CHILD=1", "CR17_ASSAULT_PATH="+path, "CR17_ASSAULT_STAGE="+stage,
+		"CR17_ASSAULT_MILITARY="+mil, "CR17_ASSAULT_AFV="+mode, "CR17_ASSAULT_NOW="+now.Format(time.RFC3339Nano))
+	stdout, e := child.StdoutPipe()
+	if e != nil {
+		t.Fatal(e)
+	}
+	var stderr bytes.Buffer
+	child.Stderr = &stderr
+	if e := child.Start(); e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { _ = child.Process.Kill() })
+	ready, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		scan := bufio.NewScanner(stdout)
+		for scan.Scan() {
+			if strings.TrimSpace(scan.Text()) == "CR17_ASSAULT_BOUNDARY" {
+				close(ready)
+			}
+		}
+	}()
+	select {
+	case <-ready:
+	case <-done:
+		t.Fatal("child exited before boundary", stderr.String())
+	case <-ctx.Done():
+		t.Fatal("boundary timed out", stderr.String())
+	}
+	if e := child.Process.Signal(syscall.SIGKILL); e != nil {
+		t.Fatal(e)
+	}
+	<-done
+	e = child.Wait()
+	var exit *exec.ExitError
+	if !errors.As(e, &exit) {
+		t.Fatal("child not killed", e)
+	}
+	status, ok := exit.Sys().(syscall.WaitStatus)
+	if !ok || !status.Signaled() || status.Signal() != syscall.SIGKILL || strings.Contains(stderr.String(), "WARNING: DATA RACE") {
+		t.Fatal("invalid real crash", stderr.String())
+	}
+}
+
+func assaultExpectedRecord(t *testing.T, records map[string]string, bucket, key []byte, value any) {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records[fmt.Sprintf("%x/%x", bucket, key)] = string(data)
 }
