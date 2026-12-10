@@ -50,9 +50,7 @@ between other frames and must never complete a pending command. Every frame
 uses the existing bounded, nonblocking outbound queue. Slow consumers retain
 the existing disconnect policy.
 
-The local browser adapter forwards only this recognized subprotocol. The
-existing browser UI does not request it. A later UI change can display it
-without changing login, command input, completion or the session model.
+The local browser adapter forwards only this recognized subprotocol. The signed-in console offers it and displays the latest command scope and available AP. It shows saved AP when it differs. If the upgrade fails before the ticket is sent, the browser can try once without the subprotocol.
 
 `go test ./test/e2e -run '^TestScopeStatus'` exercises the real actor over
 terminal and browser sockets on disposable state. It verifies a checked AP

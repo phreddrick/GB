@@ -6,6 +6,8 @@ const openView = (page, name) => nav(page).getByRole("button", { name, exact: tr
 export async function checkPlayerDisplays(page, base, player, placement, homeName) {
   const log = page.getByRole("log");
   const transcript = await log.count() ? await log.textContent() : null;
+  const scope = page.getByLabel("Command scope and action points");
+  const beforeScope = transcript === null ? null : await scope.textContent();
   const universe = page.waitForResponse(base + "/api/v1/me/universe");
   await openView(page, "Universe");
   const response = await universe;
@@ -16,6 +18,7 @@ export async function checkPlayerDisplays(page, base, player, placement, homeNam
   assert.deepEqual(Object.keys(stars[0]).sort(), ["name", "x", "y"]);
   const picker = page.getByLabel("Selected system");
   await picker.waitFor();
+  if (beforeScope !== null) assert.equal(await scope.textContent(), beforeScope);
   assert.deepEqual(await picker.locator("option").allTextContents(), [`${homeName} (${stars[0].x}, ${stars[0].y})`]);
   assert.equal(await page.getByRole("button", { name: /^Select .* at / }).count(), 1);
   if (process.env.GB_UNIVERSE_SCREENSHOT) await page.screenshot({ path: process.env.GB_UNIVERSE_SCREENSHOT });
@@ -34,6 +37,7 @@ export async function checkPlayerDisplays(page, base, player, placement, homeNam
   assert.deepEqual(await panel.locator("dd").allTextContents(),
     [data.tech, data.morale, data.controlled_planets, data.fighters, data.metabolism, data.mass].map(String));
   const emblem = panel.getByRole("img", { name: player.name + " race emblem" });
+  if (beforeScope !== null) assert.equal(await scope.textContent(), beforeScope);
   const mark = await emblem.locator("g").innerHTML();
   assert.ok(mark.includes("<rect"));
   if (process.env.GB_PROFILE_SCREENSHOT) await page.screenshot({ path: process.env.GB_PROFILE_SCREENSHOT });

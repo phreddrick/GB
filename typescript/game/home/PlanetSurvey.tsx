@@ -52,10 +52,14 @@ export function PlanetSurvey({ survey }: { survey: Survey }) {
         </div>
         <ul className="surface-key" aria-label="Surface legend">{legend.map(kind =>
           <li key={kind}><SurfaceTile kind={kind}/>{tileKey[kind][1]}</li>)}</ul>
-        {sectors.length ? <table><caption>Controlled sectors</caption>
-          <thead><tr><th>X</th><th>Y</th><th>Surface</th></tr></thead>
-          <tbody>{sectors.map(s => <tr key={s.y * width + s.x}><td>{s.x}</td><td>{s.y}</td><td>{s.terrain}</td></tr>)}</tbody>
-        </table> : <p>No controlled sectors on this planet.</p>}
+        {sectors.length ? <details>
+          <summary>Show controlled sector list</summary>
+          <table>
+            <caption>Controlled sectors</caption>
+            <thead><tr><th scope="col">X</th><th scope="col">Y</th><th scope="col">Surface</th></tr></thead>
+            <tbody>{sectors.map(s => <tr key={s.y * width + s.x}><td>{s.x}</td><td>{s.y}</td><td>{s.terrain}</td></tr>)}</tbody>
+          </table>
+        </details> : <p>No controlled sectors on this planet.</p>}
       </section>
       <section className="panel"><h2>Planetary holdings</h2>
         <dl className="survey-holdings">
