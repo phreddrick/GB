@@ -779,6 +779,41 @@
         }
       }
     },
+    "/api/v1/me/completion": {
+      "get": {
+        "operationId": "getBrowserCompletion",
+        "description": "Read bounded completion tokens for the signed-in governor’s current actor scope. No request body, query or draft text.",
+        "security": [
+          {
+            "playerBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "BrowserCompletion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserCompletion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected input"
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked session"
+          },
+          "404": {
+            "description": "Browser command access unavailable"
+          },
+          "503": {
+            "description": "Game or read admission unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/me/help": {
       "get": {
         "operationId": "getBrowserHelp",
@@ -2366,6 +2401,182 @@
           "aliases",
           "notes"
         ]
+      },
+      "CompletionChoice": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "value",
+          "label"
+        ],
+        "properties": {
+          "value": {
+            "type": "string",
+            "pattern": "^[^\\s\\u0000-\\u001f\\u007f]{1,99}$"
+          },
+          "label": {
+            "type": "string",
+            "pattern": "^[\\s\\S]{0,48}$"
+          }
+        }
+      },
+      "CompletionShip": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "value",
+          "label",
+          "type",
+          "roles"
+        ],
+        "properties": {
+          "value": {
+            "type": "string",
+            "pattern": "^[^\\s\\u0000-\\u001f\\u007f]{1,99}$"
+          },
+          "label": {
+            "type": "string",
+            "pattern": "^[\\s\\S]{0,48}$"
+          },
+          "type": {
+            "type": "string",
+            "pattern": "^[\\s\\S]{1,1}$"
+          },
+          "roles": {
+            "type": "array",
+            "maxItems": 48,
+            "items": {
+              "type": "string",
+              "pattern": "^[\\s\\S]{0,24}$"
+            }
+          }
+        }
+      },
+      "BrowserCompletion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scope",
+          "topics",
+          "path",
+          "player",
+          "commands",
+          "prefixes",
+          "places",
+          "stars",
+          "races",
+          "ships",
+          "types",
+          "build_types",
+          "factory",
+          "guest",
+          "truncated"
+        ],
+        "properties": {
+          "topics": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "$ref": "#/components/schemas/CompletionChoice"
+            }
+          },
+          "path": {
+            "type": "string",
+            "pattern": "^[^\\r\\n]{1,192}$"
+          },
+          "player": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "universe",
+              "star",
+              "planet",
+              "ship",
+              "unavailable"
+            ]
+          },
+          "commands": {
+            "type": "object",
+            "maxProperties": 64,
+            "propertyNames": {
+              "pattern": "^[a-z]{1,20}$"
+            },
+            "additionalProperties": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z]{1,20}$"
+              }
+            }
+          },
+          "prefixes": {
+            "type": "object",
+            "maxProperties": 512,
+            "propertyNames": {
+              "pattern": "^[a-z]{1,20}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[a-z]{1,20}$"
+            }
+          },
+          "places": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/CompletionChoice"
+            }
+          },
+          "stars": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/CompletionChoice"
+            }
+          },
+          "races": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/CompletionChoice"
+            }
+          },
+          "ships": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/CompletionShip"
+            }
+          },
+          "types": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/CompletionChoice"
+            }
+          },
+          "build_types": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/CompletionChoice"
+            }
+          },
+          "factory": {
+            "type": "boolean"
+          },
+          "guest": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
       },
       "BrowserHelp": {
         "type": "object",

@@ -175,7 +175,7 @@ func TestDevBrowserBoundary(t *testing.T) {
 		r.Header.Set("X-Real-IP", "10.1.2.4")
 		serve(r, 403)
 	}
-	for _, path := range []string{"/api/v1/me/systems", "/api/v1/me/systems/0", "/api/v1/me/systems/0/planets/1/surface", "/api/v1/me/home-system/planets/1/surface", "/api/v1/me/help", "/api/v1/me/help/cs"} {
+	for _, path := range []string{"/api/v1/me/systems", "/api/v1/me/systems/0", "/api/v1/me/systems/0/planets/1/surface", "/api/v1/me/home-system/planets/1/surface", "/api/v1/me/help", "/api/v1/me/help/cs", "/api/v1/me/completion"} {
 		serve(req("GET", path, ""), 401)
 		serve(req("POST", path, "{}"), 405)
 		r := req("GET", path, "")
@@ -219,6 +219,10 @@ func TestDevBrowserBoundary(t *testing.T) {
 	r := req("GET", "/api/v1/me/home-system", "")
 	r.Header.Set("Authorization", "Bearer "+session.Token)
 	serve(r, 503) // Valid read credential reaches the unavailable fixture actor.
+	r = req("GET", "/api/v1/me/completion", "not a draft input")
+	r.Header.Set("Authorization", "Bearer "+session.Token)
+	serve(r, 400)
+	serve(req("GET", "/api/v1/me/completion?draft=not-supported", ""), 404)
 	login.Header.Del("Origin")
 	serve(login, 403)
 	for _, path := range []string{"/api/v1/me/home-system", "/api/v1/me/home-system/planets/1/survey", universePath, profilePath, "/game/", "/api/enroll/options", "/api/local/sign-in-options"} {

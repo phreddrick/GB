@@ -105,6 +105,10 @@ func localHandler(addr string, gamePort int, dist string, timeout time.Duration,
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 				return
 			}
+			if route.path == browserapi.Completion && (r.ContentLength != 0 || len(r.TransferEncoding) != 0) {
+				http.Error(w, "unexpected completion input", http.StatusBadRequest)
+				return
+			}
 			target := game
 			if route.path == "/auth/login" || strings.HasPrefix(route.path, "/api/v1/me/") {
 				target += "/api/browser"
@@ -210,6 +214,8 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 		limit = 8 << 20 // full terrain plus the visible landed fleet
 	} else if survey {
 		limit = 64 << 10 // at most one projected sector per surface cell
+	} else if path == browserapi.Completion {
+		limit = 64 << 10 // bounded collection of display tokens
 	} else if path == "/api/v1/me/universe" || path == browserapi.Chart {
 		limit = 64 << 10 // bounded chart of explored stars
 	} else if path == "/api/v1/me/home-system" {

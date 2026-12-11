@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/phreddrick/GB/go/internal/browserapi"
 	"github.com/phreddrick/GB/go/internal/engine"
@@ -41,11 +42,21 @@ func (srv *Server) playerViewRead(w http.ResponseWriter, r *http.Request, key []
 		http.Error(w, "sign in required", http.StatusUnauthorized)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), welcomeWait)
+	timeout := welcomeWait
+	if r.URL.Path == browserapi.Completion {
+		timeout = 750 * time.Millisecond
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	var view any
 	selected := r.PathValue("orbit")
 	switch {
+	case r.URL.Path == browserapi.Completion:
+		if !browserapi.ValidPath(r) || r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+			http.Error(w, "unexpected completion input", http.StatusBadRequest)
+			return
+		}
+		view, err = srv.game.BrowserCompletion(ctx, claims.identity())
 	case r.URL.Path == browserapi.Chart:
 		view, err = srv.game.SystemChart(ctx, claims.identity())
 	case r.URL.Path == browserapi.Help || r.PathValue("topic") != "":
