@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PlanetIcon, orbitType, typeLabel } from "./PlanetIcon";
 import type { components } from "../../shared/contract";
 
 type System = components["schemas"]["SystemMap"];
@@ -10,13 +11,14 @@ function onRing(radius: number, angle: number): Point {
 }
 
 function orbitLayout(planets: System["planets"]) {
-  const points = planets.map(({ orbit, known }) => {
+  const points = planets.map(planet => {
+    const { orbit, known } = planet;
     const radius = 24 + 82 * orbit / (planets.length + 0.5);
     const hasBearing = !!known && (known.x !== 0 || known.y !== 0);
     // No bearing is available for an unknown planet or a zero-length vector.
     const angle = hasBearing ? Math.atan2(-known.y, known.x) : orbit * 2.39996;
     const anchor = onRing(radius, angle);
-    return { orbit, known, radius, angle, hasBearing, anchor, marker: anchor };
+    return { orbit, known, kind: orbitType(planet), radius, angle, hasBearing, anchor, marker: anchor };
   });
 
   // Give measured bearings priority. For conjunctions, displace the numbered
@@ -38,6 +40,7 @@ export function SolarSystem({ system, select }: { system: System; select: (orbit
   const [orbit, setOrbit] = useState(planets.find(p => p.known)?.orbit ?? 1);
   const selected = planets.find(p => p.orbit === orbit);
   const known = selected?.known;
+  const kind = selected ? orbitType(selected) : "unknown";
   const points = orbitLayout(planets);
 
   return <section className="panel solar-system" aria-labelledby="solar-title">
@@ -62,8 +65,8 @@ export function SolarSystem({ system, select }: { system: System; select: (orbit
           {points.map(p => <button type="button" key={p.orbit} className="solar-planet"
             style={{ left: (50 + p.marker.x / 2.4) + "%", top: (50 + p.marker.y / 2.4) + "%" }}
             data-explored={!!p.known} aria-pressed={p.orbit === orbit} aria-controls="orbit-detail"
-            aria-label={`Orbit ${p.orbit}, ${p.known ? p.known.name + ", " + p.known.type : "unexplored"}`}
-            onClick={() => setOrbit(p.orbit)}>{p.orbit}</button>)}
+            aria-label={`Orbit ${p.orbit}, ${p.known ? p.known.name + ", " : ""}${typeLabel(p.kind)}, ${p.known ? "explored" : "unexplored"}`}
+            onClick={() => setOrbit(p.orbit)}><PlanetIcon kind={p.kind}/><span className="planet-number">{p.orbit}</span></button>)}
         </div>
         <figcaption id="solar-caption">Orbits not to scale. Dashed markers show unexplored orbits at schematic positions.</figcaption>
       </figure>
@@ -71,9 +74,10 @@ export function SolarSystem({ system, select }: { system: System; select: (orbit
         {selected ? <><div aria-live="polite" aria-atomic="true">
           <p className="orbit-number">Orbit {orbit}</p>
           <h3>{known?.name ?? "Unexplored"}</h3>
-          {known && <><p>{known.type}</p><dl className="coordinates" aria-label="Planet position relative to star">
+          <p className="orbit-type"><PlanetIcon kind={kind}/>{typeLabel(kind)}</p>
+          {known && <dl className="coordinates" aria-label="Planet position relative to star">
             <div><dt>X</dt><dd>{known.x.toFixed(1)}</dd></div><div><dt>Y</dt><dd>{known.y.toFixed(1)}</dd></div>
-          </dl></>}
+          </dl>}
         </div>{known && <button aria-label={`Survey ${known.name}, orbit ${orbit}`} onClick={() => select(orbit)}>Survey planet</button>}</>
           : <p>No planets orbit this star.</p>}
       </div>

@@ -68,7 +68,7 @@ func (srv *Server) playerViewRead(w http.ResponseWriter, r *http.Request, key []
 			orbit, _ := strconv.Atoi(selected)
 			view, err = srv.game.SurfaceMap(ctx, claims.identity(), system, orbit)
 		} else {
-			view, err = srv.game.SystemMap(ctx, claims.identity(), *system)
+			view, err = srv.game.SystemMap(ctx, claims.identity(), *system, r.Header.Get(browserapi.OrbitTypesHeader) == "1")
 		}
 	case r.URL.Path == universePath:
 		view, err = srv.game.UniverseView(ctx, claims.identity())

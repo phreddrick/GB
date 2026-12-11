@@ -81,12 +81,20 @@ func (s *State) visibleHomeStar(ident gbnet.Identity) (*model.Star, error) {
 	return star, nil
 }
 
-func (s *State) exploredPlanet(player int, star *model.Star, index int) *model.Planet {
+func (s *State) planetAtOrbit(star *model.Star, index int) *model.Planet {
 	if star == nil || index < 0 || index >= len(star.PlanetNames) || index >= int(star.NumPlanets) {
 		return nil
 	}
 	pl := s.planet(int(star.Number), index)
-	if pl == nil || pl.StarNum != star.Number || int(pl.PlanetNum) != index || !pl.Info[player-1].Explored {
+	if pl == nil || pl.StarNum != star.Number || int(pl.PlanetNum) != index {
+		return nil
+	}
+	return pl
+}
+
+func (s *State) exploredPlanet(player int, star *model.Star, index int) *model.Planet {
+	pl := s.planetAtOrbit(star, index)
+	if pl == nil || !pl.Info[player-1].Explored {
 		return nil
 	}
 	return pl

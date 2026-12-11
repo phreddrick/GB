@@ -17,7 +17,7 @@ configMapGenerator:
         argocd.argoproj.io/sync-options: ServerSideApply=true
   - name: gb-browser-policy
     literals:
-      - GB_DEV_BROWSER_SHA256=8625d74b07597b376297e89de7c474c766c3c51bac43ee3441555936953665d0
+      - GB_DEV_BROWSER_SHA256=d4b3e753707cf8ac2a5d8914fae8845ec1f8881921108608f43c6438049f0938
 patches:
   - path: release/image-guard.json
     target: {kind: StatefulSet, name: gb-engine}

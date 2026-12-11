@@ -682,7 +682,7 @@ func (f *fakeEngine) SystemChart(ctx context.Context, ident Identity) (engine.Sy
 	return engine.SystemChart{}, nil
 }
 
-func (f *fakeEngine) SystemMap(ctx context.Context, ident Identity, number int) (engine.SystemMap, error) {
+func (f *fakeEngine) SystemMap(ctx context.Context, ident Identity, number int, includeTypes bool) (engine.SystemMap, error) {
 	return engine.SystemMap{}, nil
 }
 
