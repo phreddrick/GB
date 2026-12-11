@@ -7,7 +7,7 @@ displayed, Tab moves to the next control. Shift+Tab always moves backward.
 Completion never submits commands. The existing Send button and Enter outside
 the completion list retain their console behavior.
 
-[The coverage table](../../typescript/game/home/completion-grammar.json) lists
+[The coverage table](../../go/internal/game/completion-grammar.json) lists
 every canonical Go verb. Each string gives one positional form. An empty array
 means there are no suggested arguments. A trailing asterisk on a slot makes it
 repeatable. Literal words and punctuation match verified handler forms. Slots
@@ -15,7 +15,9 @@ provide known enums, actor-authorized candidates or a hint for manual input.
 The actor's catalog supplies verb names, exact aliases, unambiguous abbreviated
 spellings for argument lookup, and role and feature restrictions. The Go
 catalog test requires an explicit table entry for every verb, including the
-excluded browser verbs quit, shout and zoom.
+excluded browser verbs quit, shout and zoom. The browser imports that same
+file, which is also present in the Go-only source copy used by the golden
+mutation gate.
 
 The table includes multi-token forms such as build queries and counts,
 diplomatic stances and recipients, ship order subcommands and arguments,

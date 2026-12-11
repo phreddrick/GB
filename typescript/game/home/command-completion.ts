@@ -1,5 +1,5 @@
 import type { components } from "../../shared/contract";
-import grammar from "./completion-grammar.json";
+import grammar from "../../../go/internal/game/completion-grammar.json";
 
 export type Projection = components["schemas"]["BrowserCompletion"];
 export type Choice = components["schemas"]["CompletionChoice"];

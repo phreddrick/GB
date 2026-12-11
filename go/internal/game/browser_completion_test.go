@@ -14,7 +14,7 @@ import (
 )
 
 func TestBrowserCompletionCoversDispatchCatalog(t *testing.T) {
-	data, err := os.ReadFile("../../../typescript/game/home/completion-grammar.json")
+	data, err := os.ReadFile("completion-grammar.json")
 	if err != nil {
 		t.Fatal(err)
 	}
