@@ -10,6 +10,8 @@ import (
 )
 
 const (
+	MapShipsHeader   = "X-GB-Map-Ships"
+	UnexploredHeader = "X-GB-Unexplored-Positions"
 	OrbitTypesHeader = "X-GB-Orbit-Types"
 	Chart            = "/api/v1/me/systems"
 	System           = Chart + "/{system}"
@@ -17,6 +19,7 @@ const (
 	HomeSurface      = "/api/v1/me/home-system/planets/{orbit}/surface"
 	Help             = "/api/v1/me/help"
 	Topic            = Help + "/{topic}"
+	ShipTypesTopic   = "ship-types"
 	Completion       = "/api/v1/me/completion"
 )
 
@@ -42,6 +45,9 @@ func ValidPath(r *http.Request) bool {
 		}
 	}
 	t := r.PathValue("topic")
+	if t == ShipTypesTopic {
+		return true
+	}
 	if len(t) > 32 {
 		return false
 	}

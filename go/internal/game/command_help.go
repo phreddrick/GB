@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/phreddrick/GB/go/internal/browserapi"
 	"github.com/phreddrick/GB/go/internal/engine"
 	"github.com/phreddrick/GB/go/internal/net"
 )
@@ -214,6 +215,10 @@ func (s *State) BrowserHelp(ctx context.Context, id net.Identity, name string) (
 			return engine.BrowserHelp{}, err
 		}
 		v := engine.BrowserHelp{Commands: []string{}}
+		if name == browserapi.ShipTypesTopic {
+			v.ShipTypes = browserShipTypes()
+			return v, nil
+		}
 		// God accounts cannot acquire a browser command ticket.
 		if !id.God {
 			v.Commands = s.helpNames(id.PlayerNum, id.Governor, true)

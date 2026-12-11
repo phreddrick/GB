@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { components } from "../../shared/contract";
+import { shipLabel } from "./ship-label";
 import { isSurfaceMap } from "../../shared/validators.js";
 
 type Survey = components["schemas"]["SurfaceMap"];
@@ -14,11 +15,11 @@ const tileKey = {
 
 export function surveyForOrbit(data: unknown, orbit: number, system?: number): data is Survey {
   if (!isSurfaceMap(data) || data.orbit !== orbit || (system !== undefined && data.system !== system)) return false;
-  const { width, height, sectors, ships } = data;
+  const { width, height, sectors, ships, orbiting = [] } = data;
   if (sectors.length !== width * height) return false;
   const inBounds = (p: { x: number; y: number }) => p.x < width && p.y < height;
   return sectors.every(inBounds) && new Set(sectors.map(p => p.y * width + p.x)).size === sectors.length &&
-    ships.every(inBounds) && new Set(ships.map(s => s.number)).size === ships.length;
+    ships.every(inBounds) && new Set([...ships, ...orbiting].map(s => s.number)).size === ships.length + orbiting.length;
 }
 
 function Tile({ kind, controlled = false, count = 0, index, selected }: { kind: Terrain; controlled?: boolean; count?: number; index?: number; selected?: boolean }) {
@@ -45,7 +46,7 @@ export function PlanetSurvey({ survey }: { survey: Survey }) {
   const visible = cells.filter(c => filter === "all" || (filter === "controlled" ? c.controlled : landed.has(c.y * width + c.x)));
 
   const cell = selected === undefined ? undefined : cells[selected];
-  const shipNames = (key: number) => (landed.get(key) ?? []).map(s => `#${s.number} ${s.name ? s.name + " · " : ""}${s.type}`).join("; ");
+  const shipNames = (key: number) => (landed.get(key) ?? []).map(shipLabel).join("; ");
   function move(event: KeyboardEvent<HTMLDivElement>) {
     const index = selected ?? 0;
     const x = index % width, y = Math.floor(index / width);
@@ -97,6 +98,12 @@ export function PlanetSurvey({ survey }: { survey: Survey }) {
               <td>{c.controlled ? "Yes" : "No"}</td><td>{shipNames(c.y * width + c.x) || "—"}</td></tr>)}</tbody>
           </table> : <p>No matching sectors.</p>}
         </details>
+      </section>
+      <section className="panel"><h2>Planetary ships</h2>
+        {ships.length || survey.orbiting?.length ? <ul className="fleet" aria-label="Planetary ships">
+          {ships.map(sh => <li key={sh.number}><strong>{shipLabel(sh)}</strong><span>Landed · Sector {sh.x}, {sh.y}</span></li>)}
+          {survey.orbiting?.map(sh => <li key={sh.number}><strong>{shipLabel(sh)}</strong><span>In orbit</span></li>)}
+        </ul> : <p>{survey.orbiting ? "No visible ships at this planet." : "No visible landed ships."}</p>}
       </section>
       <section className="panel"><h2>Planetary holdings</h2>
         <dl className="survey-holdings">

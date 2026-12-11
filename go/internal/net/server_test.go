@@ -678,15 +678,15 @@ func TestHomeRouteLoopbackOnly(t *testing.T) {
 	}
 }
 
-func (f *fakeEngine) SystemChart(ctx context.Context, ident Identity) (engine.SystemChart, error) {
+func (f *fakeEngine) SystemChart(ctx context.Context, ident Identity, opts engine.MapOptions) (engine.SystemChart, error) {
 	return engine.SystemChart{}, nil
 }
 
-func (f *fakeEngine) SystemMap(ctx context.Context, ident Identity, number int, includeTypes bool) (engine.SystemMap, error) {
+func (f *fakeEngine) SystemMap(ctx context.Context, ident Identity, number int, opts engine.MapOptions) (engine.SystemMap, error) {
 	return engine.SystemMap{}, nil
 }
 
-func (f *fakeEngine) SurfaceMap(ctx context.Context, ident Identity, system *int, orbit int) (engine.SurfaceMap, error) {
+func (f *fakeEngine) SurfaceMap(ctx context.Context, ident Identity, system *int, orbit int, includeShips bool) (engine.SurfaceMap, error) {
 	return engine.SurfaceMap{}, nil
 }
 

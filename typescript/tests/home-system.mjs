@@ -1,3 +1,4 @@
+import { checkShipMaps } from "./ship-maps.mjs";
 import { checkCommandCompletion } from "./command-completion.mjs";
 import { checkDenseOrbits } from "./system-orbits.mjs";
 import { checkLocalScope, checkConsoleLifecycle, checkConsoleFeedback } from "./command-console.mjs";
@@ -56,6 +57,11 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
 
   await t.test("private HTTPS serves real Go cost, status and two actor-scoped home and survey views", () => checkDevHTTPS(hosted, players, placements, playerURL));
   await manual.stop();
+  for (const [transport, url] of [["loopback", defaultURL], ["private HTTPS", hosted.url]]) {
+    await t.test(transport + " launch and order refresh the three ship maps", () =>
+      checkShipMaps({browser, dir, url, spki: transport === "private HTTPS" ? hosted.spki : undefined,
+        player: players[1], placement: placements[1], gameEnv, startGame}));
+  }
   const legacy = await httpsFixture(t, dir, await freePort(), true);
   const basicGame = await startGame({ ...gameEnv, ...legacy.env }, ["-dev-browser"]);
   await t.test("native Chrome falls back before sending the ticket when the server selects no protocol", () =>

@@ -53,23 +53,50 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 			change(&sh)
 			s.ships[sh.Number] = &sh
 		}
+		// Seed the same exclusion cases in both exterior scopes. Stale
+		// planetary fields must never turn a star- or universe-scope ship
+		// into a planet marker. A hold list can outlive a location update.
+		for i, scope := range []uint8{model.LevelPlan, model.LevelUniv} {
+			for j, change := range []func(*model.Ship){
+				func(sh *model.Ship) { sh.Name = "visible" },
+				func(sh *model.Ship) { sh.Cloaked = true },
+				func(sh *model.Ship) { sh.Alive = false },
+				func(sh *model.Ship) { sh.Owner = 1 },
+				func(sh *model.Ship) { sh.Governor = 0 },
+				func(sh *model.Ship) { sh.WhatOrbits = model.LevelShip },
+				func(sh *model.Ship) { sh.Docked = true; sh.WhatDest = model.LevelShip },
+				func(sh *model.Ship) { sh.WhatOrbits = model.LevelStar },
+				func(sh *model.Ship) { sh.Number++ }, // map key mismatch
+				func(sh *model.Ship) { sh.Name = "held" },
+			} {
+				n := uint32(40 + 20*i + j)
+				sh := template
+				sh.Number, sh.WhatOrbits, sh.WhatDest, sh.Docked = n, scope, model.LevelStar, false
+				sh.XPos, sh.YPos = -123.25, 456.75
+				change(&sh)
+				s.ships[n] = &sh
+			}
+		}
+		s.ships[90] = &model.Ship{Number: 90, Ships: 49}
+		s.ships[49].NextShip = 69
+		s.ships[69].NextShip = 49 // malformed hold cycle still fails closed
 	})
 	auth, err := f.state.AuthenticateDual(ctx, "account-2 species", "fixture-r", "fixture-g", 1)
 	if err != nil || !auth.OK {
 		t.Fatal("fixture login", err)
 	}
 	id := gbnet.Identity{PlayerNum: b.Player, Governor: 1, Revision: auth.Revision, ExpiresAt: time.Now().Add(time.Hour).Unix()}
-	if _, err := f.state.SurfaceMap(ctx, id, &star, orbit); !errors.Is(err, engine.ErrSurveyNotFound) {
+	if _, err := f.state.SurfaceMap(ctx, id, &star, orbit, true); !errors.Is(err, engine.ErrSurveyNotFound) {
 		t.Fatal("unexplored star surface", err)
 	}
-	if _, err := f.state.SystemMap(ctx, id, star, true); !errors.Is(err, engine.ErrSurveyNotFound) {
+	if _, err := f.state.SystemMap(ctx, id, star, engine.MapOptions{OrbitTypes: true, Ships: true}); !errors.Is(err, engine.ErrSurveyNotFound) {
 		t.Fatal("unexplored star", err)
 	}
 	onEnrollmentActor(t, f, func() {
 		f.state.stars[star].SetExplored(b.Player)
 		f.state.planet(star, orbit-1).Info[b.Player-1].Explored = false
 	})
-	unexplored, err := f.state.SystemMap(ctx, id, star, true)
+	unexplored, err := f.state.SystemMap(ctx, id, star, engine.MapOptions{OrbitTypes: true, Ships: true})
 	if err != nil || len(unexplored.Planets) != 2 || unexplored.Planets[0].Known != nil || unexplored.Planets[1].Known != nil {
 		t.Fatal(unexplored, err)
 	}
@@ -82,31 +109,31 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 		{model.PlanetIceball, "Iceball"}, {model.PlanetGasGiant, "Jovian"}, {model.PlanetWater, "Waterball"},
 		{model.PlanetForest, "Forest"}, {model.PlanetDesert, "Desert"}, {255, "unknown"}} {
 		onEnrollmentActor(t, f, func() { f.state.planet(star, orbit-1).Type = tc.kind })
-		system, err := f.state.SystemMap(ctx, id, star, true)
+		system, err := f.state.SystemMap(ctx, id, star, engine.MapOptions{OrbitTypes: true, Ships: true})
 		if err != nil || system.Planets[orbit-1] != (engine.Orbit{Orbit: orbit, Type: tc.want}) {
 			t.Fatalf("type-only orbit %s: %v, %v", tc.want, system, err)
 		}
 	}
-	if _, err := f.state.SurfaceMap(ctx, id, &star, orbit); !errors.Is(err, engine.ErrSurveyNotFound) {
+	if _, err := f.state.SurfaceMap(ctx, id, &star, orbit, true); !errors.Is(err, engine.ErrSurveyNotFound) {
 		t.Fatal("type-only planet returned a surface", err)
 	}
-	legacy, err := f.state.SystemMap(ctx, id, star, false)
+	legacy, err := f.state.SystemMap(ctx, id, star, engine.MapOptions{})
 	if err != nil || legacy.Planets[orbit-1] != (engine.Orbit{Orbit: orbit}) {
 		t.Fatal("legacy orbit", legacy, err)
 	}
 	onEnrollmentActor(t, f, func() { f.state.planet(star, orbit-1).Info[b.Player-1].Explored = true })
 	before := actorEnrollmentSnapshot(t, f)
-	sys, err := f.state.SystemMap(ctx, id, star, true)
+	sys, err := f.state.SystemMap(ctx, id, star, engine.MapOptions{OrbitTypes: true, Ships: true})
 	if err != nil || len(sys.Planets) != 2 || sys.Planets[orbit-1].Known == nil || sys.Planets[2-orbit].Known != nil {
 		t.Fatal(sys, err)
 	}
 	if sys.Planets[orbit-1].Type != "unknown" || sys.Planets[orbit-1].Known.Type != "unknown" {
 		t.Fatal("unknown stored kind", sys)
 	}
-	if _, err := f.state.SurfaceMap(ctx, id, &star, 3-orbit); !errors.Is(err, engine.ErrSurveyNotFound) {
+	if _, err := f.state.SurfaceMap(ctx, id, &star, 3-orbit, true); !errors.Is(err, engine.ErrSurveyNotFound) {
 		t.Fatal("unexplored planet", err)
 	}
-	v, err := f.state.SurfaceMap(ctx, id, &star, orbit)
+	v, err := f.state.SurfaceMap(ctx, id, &star, orbit, true)
 	if err != nil || v.Width != 3 || v.Height != 2 || len(v.Sectors) != 6 || v.Holdings.Resources != 17 {
 		t.Fatal(v, err)
 	}
@@ -119,6 +146,39 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 	if len(v.Ships) != 2 || v.Ships[0] != (engine.LandedShip{Number: 20, Name: "A", Type: model.ShipNames[model.StypeShuttle], X: 0, Y: 1}) ||
 		v.Ships[1] != (engine.LandedShip{Number: 21, Name: "B", Type: model.ShipNames[model.StypeShuttle], X: 0, Y: 1}) {
 		t.Fatal(v.Ships)
+	}
+	wantOrbit := []engine.MapShip{
+		{Number: 25, Type: "Shuttle"}, // launched despite stale planetary destination
+		{Number: 40, Name: "visible", Type: "Shuttle"},
+	}
+	if !reflect.DeepEqual(sys.Planets[orbit-1].Known.Orbiting, wantOrbit) || !reflect.DeepEqual(v.Orbiting, wantOrbit) {
+		t.Fatalf("governor's planet orbit differs across maps: %+v, %+v", sys.Planets[orbit-1].Known, v.Orbiting)
+	}
+	chart, err := f.state.SystemChart(ctx, id, engine.MapOptions{Ships: true})
+	wantTransit := []engine.InterstellarShip{{MapShip: engine.MapShip{Number: 60, Name: "visible", Type: "Shuttle"}, StarPosition: engine.StarPosition{X: -123.25, Y: 456.75}}}
+	if err != nil || !reflect.DeepEqual(chart.Interstellar, wantTransit) {
+		t.Fatalf("governor's interstellar positions: %+v, %v", chart.Interstellar, err)
+	}
+	otherAuth, err := f.state.AuthenticateDual(ctx, "account-2 species", "fixture-r", "fixture-g", 0)
+	if err != nil || !otherAuth.OK {
+		t.Fatal("leader login", err)
+	}
+	leader := gbnet.Identity{PlayerNum: b.Player, Revision: otherAuth.Revision, ExpiresAt: id.ExpiresAt}
+	chart, err = f.state.SystemChart(ctx, leader, engine.MapOptions{Ships: true})
+	if err != nil || len(chart.Interstellar) != 2 || chart.Interstellar[1].Number != 64 {
+		t.Fatal("race leader's second authorized ship", chart, err)
+	}
+	legacyChart, err := f.state.SystemChart(ctx, id, engine.MapOptions{})
+	if err != nil || legacyChart.Interstellar != nil {
+		t.Fatal("legacy chart", legacyChart, err)
+	}
+	legacy, err = f.state.SystemMap(ctx, id, star, engine.MapOptions{})
+	if err != nil || legacy.Planets[orbit-1].Known.Orbiting != nil {
+		t.Fatal("legacy system", legacy, err)
+	}
+	legacySurface, err := f.state.SurfaceMap(ctx, id, &star, orbit, false)
+	if err != nil || legacySurface.Orbiting != nil || !reflect.DeepEqual(legacySurface.Ships, v.Ships) {
+		t.Fatal("legacy surface", legacySurface, err)
 	}
 	help, err := f.state.BrowserHelp(ctx, id, "cs")
 	if err != nil || help.Topic == nil || help.Topic.Notes != "Fixture navigation note." || !slices.Contains(help.Topic.Aliases, "c") || !slices.IsSorted(help.Commands) {
@@ -141,22 +201,22 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 		p.Sectors[0].Crystals = 0
 		p.Sectors[0].Popn = 938
 	})
-	other, err := f.state.SurfaceMap(ctx, id, &star, orbit)
+	other, err := f.state.SurfaceMap(ctx, id, &star, orbit, true)
 	if err != nil || !reflect.DeepEqual(other, v) {
 		t.Fatal("foreign or neutral identity leaked")
 	}
 	deny := func(want error) {
 		t.Helper()
-		chart, e := f.state.SystemChart(ctx, id)
-		if !errors.Is(e, want) || chart.Stars != nil {
+		chart, e := f.state.SystemChart(ctx, id, engine.MapOptions{Unexplored: true, Ships: true})
+		if !errors.Is(e, want) || chart.Stars != nil || chart.Unexplored != nil || chart.Interstellar != nil {
 			t.Fatal(chart, e)
 		}
-		system, e := f.state.SystemMap(ctx, id, star, true)
+		system, e := f.state.SystemMap(ctx, id, star, engine.MapOptions{OrbitTypes: true, Ships: true})
 		if !errors.Is(e, want) || system.Planets != nil {
 			t.Fatal(system, e)
 		}
-		surface, e := f.state.SurfaceMap(ctx, id, &star, orbit)
-		if !errors.Is(e, want) || surface.Sectors != nil {
+		surface, e := f.state.SurfaceMap(ctx, id, &star, orbit, true)
+		if !errors.Is(e, want) || surface.Sectors != nil || surface.Orbiting != nil {
 			t.Fatal(surface, e)
 		}
 		h, e := f.state.BrowserHelp(ctx, id, "cs")
@@ -175,7 +235,7 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 			bad.Info[b.Player-1].Explored = true
 		}
 		onEnrollmentActor(t, f, func() { f.state.planets[a.Star][index] = bad })
-		m, err := f.state.SystemMap(ctx, id, star, true)
+		m, err := f.state.SystemMap(ctx, id, star, engine.MapOptions{OrbitTypes: true, Ships: true})
 		if err != nil || m.Planets[index] != (engine.Orbit{Orbit: orbit}) {
 			t.Fatal("invalid orbit record contributed data", m, err)
 		}
