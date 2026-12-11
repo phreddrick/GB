@@ -7,8 +7,9 @@ The optional entry points in `deploy/kustomize/optional/dev-browser/{platform,se
 | Species editor, options and cost | Static assets and pure Go enrollment handlers. The browser saves its draft on this origin. |
 | Server status and readiness | Existing status and readiness snapshots. |
 | Sign-in | Existing credential checks. The read-only signing key is derived from the game secret using a distinct HMAC domain and the dedicated browser host. Gameplay verification rejects these tokens, including after rollback. |
-| Home, systems and surfaces | The actor checks current credentials and race exploration. Home-relative reads also require home authority. Explored surfaces expose underlying terrain, own control, own holdings, and authorized landed ships. In an explored star, the browser can request the type of an unexplored planet. Its name, coordinates, holdings, ships and surface still require exploration. |
+| Home, systems and surfaces | The actor checks current credentials and race exploration. The Universe chart can request anonymous coordinates for unexplored stars. Names, system IDs and system reads require star exploration. Home-relative reads also require home authority. Explored surfaces expose underlying terrain, own control, own holdings, and authorized landed ships. With the map-ship opt-in the actor also returns authorized ships orbiting explored planets and interstellar ships at their current positions. Cloaked and contained ships are excluded. In an explored star, the browser can request the type of an unexplored planet. Its name, coordinates, holdings, ships and surface still require exploration. |
 | Command help | The read token selects the caller’s permitted command catalog. A topic read supplies usage, aliases, examples and bounded local notes. |
+| Ship types help | The authenticated Help popup reads the general buildable catalog through `GET /api/v1/me/help/ship-types`. Letters, names and build classification come from the Go ship tables. Each entry describes its current Go behavior. Construction eligibility still depends on the race, design and site. |
 | Command console | A fresh password sign-in with `X-GB-Console: 1` may receive an ordinary-player ticket. It opens one same-origin `/api/v1/me/console` WebSocket. Commands use the regular game dispatcher and can mutate the world. |
 | Sign-in choices | Optional operator-supplied display labels. The default empty list enables typed sign-in. |
 
@@ -23,6 +24,8 @@ The browser sends its opaque ticket in the first text frame. Each listener keeps
 After admission, each text frame carries one player command or one unmodified server output frame. An empty binary frame follows the welcome and each completed command. On browser sockets the registry sends asynchronous notices as binary frames with a leading byte of 1 and UTF-8 text. The player WebSocket continues delivering notices as text. The actor owns scope and checks the player, governor and current credential revision. The game socket’s frame size, queue, expiry and shutdown behavior apply. The loopback adapter tunnels only this upgrade to its fixed numeric loopback backend, which has its own read-signing domain and ticket pool.
 
 The console requires an engine built with this transport and the matching browser ZIP. The existing ingress, peer policy and image guard apply. A previous hosted engine can serve the existing read views but cannot issue a console ticket.
+
+Ship types uses an additional topic on the existing authenticated Help route. Existing Help index and command replies keep their original shape. A newer bundle connected to a server without the topic shows an unavailable message and can return to command help. The catalog read uses the read token and leaves the command socket and draft alone.
 
 ## Optional sign-in choices
 

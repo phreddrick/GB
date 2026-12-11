@@ -55,7 +55,44 @@ func TestBrowserDisplaysActorScope(t *testing.T) {
 	if !reflect.DeepEqual(read(god), []engine.KnownStar{north}) || !reflect.DeepEqual(read(delegate), []engine.KnownStar{east}) {
 		t.Fatal("exploration filter or coordinates differ")
 	}
+	// The chart shares only coordinates until this particular race explores a star.
+	checkChart := func(id gbnet.Identity, named []engine.ChartStar, dots []engine.StarPosition) {
+		t.Helper()
+		v, err := f.state.SystemChart(ctx, id, engine.MapOptions{Unexplored: true, Ships: true})
+		if err != nil || len(v.Stars) != len(named) || !slices.Equal(v.Unexplored, dots) {
+			t.Fatalf("unexpected chart %+v, %v", v, err)
+		}
+		for _, star := range named {
+			if !slices.Contains(v.Stars, star) {
+				t.Fatalf("missing explored star %+v", star)
+			}
+		}
+	}
+	// Give the two remaining stars a common X in reverse Y order. Their
+	// positions must not reveal their relative order in the star table.
+	onEnrollmentActor(t, f, func() {
+		y := 42.0
+		for _, st := range f.state.stars {
+			if st != nil && st.Number != a.Star && st.Number != b.Star {
+				st.XPos, st.YPos = 102, y
+				y = -y
+			}
+		}
+	})
+	namedNorth := engine.ChartStar{KnownStar: north, ID: int(a.Star)}
+	namedEast := engine.ChartStar{KnownStar: east, ID: int(b.Star)}
+	far := []engine.StarPosition{{X: 102, Y: -42}, {X: 102, Y: 42}}
+	checkChart(god, []engine.ChartStar{namedNorth}, append([]engine.StarPosition{{X: east.X, Y: east.Y}}, far...))
+	checkChart(delegate, []engine.ChartStar{namedEast}, append([]engine.StarPosition{{X: north.X, Y: north.Y}}, far...))
+	if _, err := f.state.SystemMap(ctx, delegate, int(a.Star), engine.MapOptions{OrbitTypes: true, Ships: true}); !errors.Is(err, engine.ErrSurveyNotFound) {
+		t.Fatal("coordinates granted access to an unexplored system", err)
+	}
 	onEnrollmentActor(t, f, func() { f.state.stars[a.Star].SetExplored(b.Player) })
+	checkChart(delegate, []engine.ChartStar{namedNorth, namedEast}, far)
+	checkChart(god, []engine.ChartStar{namedNorth}, append([]engine.StarPosition{{X: east.X, Y: east.Y}}, far...))
+	if m, err := f.state.SystemMap(ctx, delegate, int(a.Star), engine.MapOptions{OrbitTypes: true, Ships: true}); err != nil || m.Name != north.Name {
+		t.Fatal("newly explored system unavailable", err)
+	}
 	both := read(delegate)
 	if len(both) != 2 || !slices.Contains(both, north) || !slices.Contains(both, east) {
 		t.Fatal("newly explored system missing")

@@ -62,6 +62,7 @@ export async function checkConsoleHome(page, player, number, frames) {
   await dialog.getByText("Fixture note: check your current scope before issuing orders.").waitFor();
   await dialog.getByText("Aliases: c", {exact:true}).waitFor();
   await dialog.getByText(/^Example:/).waitFor();
+  await checkShipTypes(page, dialog);
   await page.keyboard.press("Escape");
   await dialog.waitFor({state:"hidden"});
   assert.ok(await help.evaluate(el => el === document.activeElement));
@@ -76,6 +77,91 @@ export async function checkConsoleHome(page, player, number, frames) {
   assert.equal(await readout.locator("code").textContent(), "/");
   await readout.getByText(/universe pool/).waitFor();
   return prior;
+}
+
+// Exercise real catalog reads, native list selection, and keyboard focus in both browser transports.
+async function checkShipTypes(page, dialog, olderServer = false) {
+  const panel = consoleRegion(page);
+  const toggle = dialog.getByRole("button", {name: "Ship types", exact: true});
+  const back = dialog.getByRole("button", {name: "Back to command help"});
+  const scope = panel.getByLabel("Command scope and action points");
+  const transcript = await panel.getByRole("log").textContent();
+  const beforeScope = await scope.textContent();
+  const draft = panel.getByLabel("GB command");
+  const beforeDraft = await draft.inputValue();
+  const catalogPath = "**/api/v1/me/help/ship-types";
+  const sends = await page.evaluateHandle(() => {
+    const send = WebSocket.prototype.send;
+    let count = 0;
+    WebSocket.prototype.send = function(message) {
+      count++;
+      return send.call(this, message);
+    };
+    return { count: () => count, restore: () => { WebSocket.prototype.send = send; } };
+  });
+  try {
+    if (olderServer) {
+      await page.route(catalogPath, route => route.fulfill({status:404}), {times:1});
+      await toggle.press("Enter");
+      await dialog.getByRole("alert").filter({hasText:"Ship type help unavailable."}).waitFor();
+      await back.press("Enter");
+      await dialog.getByRole("heading", {name:"map", exact:true}).waitFor();
+    }
+
+    const reply = page.waitForResponse(r => r.url().endsWith("/api/v1/me/help/ship-types"));
+    await toggle.click();
+    const response = await reply;
+    assert.equal(response.status(), 200);
+    assert.equal(response.request().method(), "GET");
+    assert.equal(response.headers()["cache-control"], "no-store");
+    const data = await response.json();
+    const picker = dialog.getByLabel("Ship type", {exact:true});
+    await picker.waitFor();
+    assert.equal(data.ship_types.length, 41);
+    assert.deepEqual(await picker.locator("option:enabled").allTextContents(),
+      data.ship_types.map(ship => ship.letter + " — " + ship.name));
+    assert.ok(!data.ship_types.some(ship => ["!", "V", "-", "l", ";", "Z"].includes(ship.letter)));
+    await dialog.getByText(/general catalog/).waitFor();
+
+    const view = dialog.getByRole("button", {name:"View details"});
+    assert.ok(await view.isDisabled());
+    await picker.getByRole("option", {name:"T — Terraform Device", exact:true}).click();
+    assert.equal(await picker.inputValue(), "T");
+    await view.click();
+    const terra = dialog.getByRole("heading", {name:"T — Terraform Device", exact:true});
+    await terra.waitFor();
+    assert.ok(await terra.evaluate(el => el === document.activeElement));
+    await dialog.getByText(/conversion clears the sector's population/).waitFor();
+    const backToList = dialog.getByRole("button", {name:"Back to ship types"});
+    await backToList.click();
+    assert.equal(await picker.inputValue(), "T");
+    assert.ok(await picker.evaluate(el => el === document.activeElement));
+
+    const letters = data.ship_types.map(ship => ship.letter);
+    for (let i = letters.indexOf("T"); i > letters.indexOf("t"); i--) await page.keyboard.press("ArrowUp");
+    assert.equal(await picker.inputValue(), "t");
+    await page.keyboard.press("Tab");
+    assert.ok(await view.evaluate(el => el === document.activeElement));
+    await page.keyboard.press("Enter");
+    const tanker = dialog.getByRole("heading", {name:"t — Tanker", exact:true});
+    await tanker.waitFor();
+    assert.ok(await tanker.evaluate(el => el === document.activeElement));
+    await dialog.getByText(/collects fuel in gas giant orbit/).waitFor();
+    await page.keyboard.press("Tab");
+    assert.ok(await backToList.evaluate(el => el === document.activeElement));
+    await page.keyboard.press("Enter");
+    assert.equal(await picker.inputValue(), "t");
+    assert.ok(await picker.evaluate(el => el === document.activeElement));
+    await back.press("Enter");
+    await dialog.getByLabel("Command index").waitFor();
+    assert.equal(await panel.getByRole("log").textContent(), transcript);
+    assert.equal(await scope.textContent(), beforeScope);
+    assert.equal(await draft.inputValue(), beforeDraft);
+    assert.equal(await sends.evaluate(guard => guard.count()), 0);
+  } finally {
+    await sends.evaluate(guard => guard.restore());
+    await sends.dispose();
+  }
 }
 
 export async function checkConsoleSurvey(page, prior) {
@@ -98,6 +184,7 @@ export async function checkLocalScope(page, system, commitSegment) {
   await dialog.getByRole("button", {name:"Retry"}).click();
   await dialog.getByLabel("Command index").selectOption("map");
   await dialog.getByRole("heading", {name:"map", exact:true}).waitFor();
+  await checkShipTypes(page, dialog, true);
   await dialog.getByRole("button", {name:"Close"}).click();
   const planet = system.planets.find(p => p.home);
   const path = "/" + system.name + "/" + planet.name;
@@ -304,6 +391,17 @@ export async function checkConsoleFeedback(t, browser, url, player) {
       assert.equal(await live.textContent(), "line one\n  line two\n");
       assert.equal(await transcript.textContent(), "Welcome\nline one\n  line two\n");
       assert.equal(await notices.getByRole("listitem").textContent(), "turn notice\n");
+      const headings = panel.getByRole("heading", {name:/^(Game notices|Server replies)$/});
+      const regions = headings.or(notices).or(transcript);
+      assert.deepEqual(await regions.evaluateAll(elements =>
+        elements.map(el => el.matches("h3") ? el.textContent : el.tagName)),
+      ["Game notices", "UL", "Server replies", "PRE"], "notices precede replies in reading order");
+      assert.ok(await notices.isVisible());
+      assert.ok(await transcript.isVisible());
+      const noticeBox = await notices.boundingBox();
+      const replyBox = await transcript.boundingBox();
+      assert.ok(noticeBox && replyBox && noticeBox.y + noticeBox.height <= replyBox.y,
+        "notices appear above replies");
       assert.ok(await input.evaluate(el => el === document.activeElement));
       socket.close({code:1012});
       await panel.getByText("Disconnected. Sign in again to reconnect.", {exact:true}).waitFor();

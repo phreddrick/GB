@@ -48,6 +48,7 @@ func (srv *Server) playerViewRead(w http.ResponseWriter, r *http.Request, key []
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
+	opts := engine.MapOptions{Ships: r.Header.Get(browserapi.MapShipsHeader) == "1", OrbitTypes: r.Header.Get(browserapi.OrbitTypesHeader) == "1", Unexplored: r.Header.Get(browserapi.UnexploredHeader) == "1"}
 	var view any
 	selected := r.PathValue("orbit")
 	switch {
@@ -58,7 +59,7 @@ func (srv *Server) playerViewRead(w http.ResponseWriter, r *http.Request, key []
 		}
 		view, err = srv.game.BrowserCompletion(ctx, claims.identity())
 	case r.URL.Path == browserapi.Chart:
-		view, err = srv.game.SystemChart(ctx, claims.identity())
+		view, err = srv.game.SystemChart(ctx, claims.identity(), opts)
 	case r.URL.Path == browserapi.Help || r.PathValue("topic") != "":
 		if !browserapi.ValidPath(r) {
 			http.NotFound(w, r)
@@ -77,9 +78,9 @@ func (srv *Server) playerViewRead(w http.ResponseWriter, r *http.Request, key []
 		}
 		if selected != "" {
 			orbit, _ := strconv.Atoi(selected)
-			view, err = srv.game.SurfaceMap(ctx, claims.identity(), system, orbit)
+			view, err = srv.game.SurfaceMap(ctx, claims.identity(), system, orbit, opts.Ships)
 		} else {
-			view, err = srv.game.SystemMap(ctx, claims.identity(), *system, r.Header.Get(browserapi.OrbitTypesHeader) == "1")
+			view, err = srv.game.SystemMap(ctx, claims.identity(), *system, opts)
 		}
 	case r.URL.Path == universePath:
 		view, err = srv.game.UniverseView(ctx, claims.identity())

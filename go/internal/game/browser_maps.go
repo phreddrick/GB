@@ -10,16 +10,74 @@ import (
 	gbnet "github.com/phreddrick/GB/go/internal/net"
 )
 
-func (s *State) SystemChart(ctx context.Context, id gbnet.Identity) (engine.SystemChart, error) {
+// Follow actual hold lists too: legacy transfers can temporarily leave a
+// contained ship with exterior location fields. Each link is visited once.
+func (s *State) heldMapShips() map[uint32]bool {
+	held := make(map[uint32]bool)
+	for _, parent := range s.ships {
+		if parent == nil {
+			continue
+		}
+		for n := parent.Ships; n != 0 && !held[n]; {
+			held[n] = true
+			child := s.ships[n]
+			if child == nil {
+				break
+			}
+			n = child.NextShip
+		}
+	}
+	return held
+}
+
+func visibleMapShip(id gbnet.Identity, number uint32, sh *model.Ship, held map[uint32]bool) bool {
+	return sh != nil && number != 0 && sh.Number == number && sh.Alive && !sh.Cloaked &&
+		int(sh.Owner) == id.PlayerNum && authorized(id.Governor, sh) && !held[number]
+}
+
+func mapShip(sh *model.Ship) engine.MapShip {
+	kind := "Unknown"
+	if int(sh.Type) < len(model.ShipNames) {
+		kind = model.ShipNames[sh.Type]
+	}
+	return engine.MapShip{Number: sh.Number, Name: sh.Name, Type: kind}
+}
+
+func (s *State) SystemChart(ctx context.Context, id gbnet.Identity, opts engine.MapOptions) (engine.SystemChart, error) {
 	return call(s, ctx, opBrowserMaps, func() (engine.SystemChart, error) {
 		if err := s.authorizeBrowserRead(id); err != nil {
 			return engine.SystemChart{}, err
 		}
 		v := engine.SystemChart{Stars: []engine.ChartStar{}}
+		if opts.Unexplored {
+			v.Unexplored = []engine.StarPosition{}
+		}
 		for number, star := range s.stars {
-			if star != nil && int(star.Number) == number && star.IsExplored(id.PlayerNum) {
-				v.Stars = append(v.Stars, engine.ChartStar{KnownStar: engine.KnownStar{Name: star.Name, X: star.XPos, Y: star.YPos}, ID: number})
+			if star == nil || int(star.Number) != number {
+				continue
 			}
+			if star.IsExplored(id.PlayerNum) {
+				v.Stars = append(v.Stars, engine.ChartStar{KnownStar: engine.KnownStar{Name: star.Name, X: star.XPos, Y: star.YPos}, ID: number})
+			} else if opts.Unexplored {
+				v.Unexplored = append(v.Unexplored, engine.StarPosition{X: star.XPos, Y: star.YPos})
+			}
+		}
+		// Return only positions, independent of the numbered star slots.
+		sort.Slice(v.Unexplored, func(i, j int) bool {
+			a, b := v.Unexplored[i], v.Unexplored[j]
+			if a.X == b.X {
+				return a.Y < b.Y
+			}
+			return a.X < b.X
+		})
+		if opts.Ships {
+			held := s.heldMapShips()
+			for n, sh := range s.ships {
+				if visibleMapShip(id, n, sh, held) && !sh.Docked && sh.WhatOrbits == model.LevelUniv {
+					v.Interstellar = append(v.Interstellar, engine.InterstellarShip{MapShip: mapShip(sh), StarPosition: engine.StarPosition{X: sh.XPos, Y: sh.YPos}})
+				}
+			}
+			sort.Slice(v.Interstellar, func(i, j int) bool { return v.Interstellar[i].Number < v.Interstellar[j].Number })
 		}
 		return v, nil
 	})
@@ -39,7 +97,7 @@ func (s *State) exploredStar(id gbnet.Identity, number int) (*model.Star, error)
 	return star, nil
 }
 
-func (s *State) SystemMap(ctx context.Context, id gbnet.Identity, number int, includeTypes bool) (engine.SystemMap, error) {
+func (s *State) SystemMap(ctx context.Context, id gbnet.Identity, number int, opts engine.MapOptions) (engine.SystemMap, error) {
 	return call(s, ctx, opBrowserMaps, func() (engine.SystemMap, error) {
 		star, err := s.exploredStar(id, number)
 		if err != nil {
@@ -53,7 +111,7 @@ func (s *State) SystemMap(ctx context.Context, id gbnet.Identity, number int, in
 			orbit := engine.Orbit{Orbit: i + 1}
 			if p := s.planetAtOrbit(star, i); p != nil {
 				kind := planetTypeName(p.Type)
-				if includeTypes {
+				if opts.OrbitTypes {
 					orbit.Type = kind
 				}
 				if p.Info[id.PlayerNum-1].Explored {
@@ -62,12 +120,29 @@ func (s *State) SystemMap(ctx context.Context, id gbnet.Identity, number int, in
 			}
 			v.Planets = append(v.Planets, orbit)
 		}
+		if opts.Ships {
+			held := s.heldMapShips()
+			for n, sh := range s.ships {
+				if !visibleMapShip(id, n, sh, held) || sh.Docked || sh.WhatOrbits != model.LevelPlan ||
+					sh.StOrbits != star.Number || int(sh.PNumOrbits) >= len(v.Planets) {
+					continue
+				}
+				if known := v.Planets[sh.PNumOrbits].Known; known != nil {
+					known.Orbiting = append(known.Orbiting, mapShip(sh))
+				}
+			}
+			for _, orbit := range v.Planets {
+				if orbit.Known != nil {
+					sortMapShips(orbit.Known.Orbiting)
+				}
+			}
+		}
 		return v, nil
 	})
 }
 
 // A nil system selects the current governor's assigned home at admission.
-func (s *State) SurfaceMap(ctx context.Context, id gbnet.Identity, system *int, orbit int) (engine.SurfaceMap, error) {
+func (s *State) SurfaceMap(ctx context.Context, id gbnet.Identity, system *int, orbit int, includeShips bool) (engine.SurfaceMap, error) {
 	return call(s, ctx, opBrowserMaps, func() (engine.SurfaceMap, error) {
 		var star *model.Star
 		var err error
@@ -97,19 +172,28 @@ func (s *State) SurfaceMap(ctx context.Context, id gbnet.Identity, system *int, 
 			}
 			v.Sectors = append(v.Sectors, engine.SurfaceCell{SurveySector: engine.SurveySector{X: i % w, Y: i / w, Terrain: kind}, Controlled: int(sec.Owner) == id.PlayerNum})
 		}
+		held := s.heldMapShips()
+		if includeShips {
+			v.Orbiting = []engine.MapShip{}
+		}
 		for n, sh := range s.ships {
-			if sh == nil || n == 0 || n != sh.Number || !sh.Alive || int(sh.Owner) != id.PlayerNum || !authorized(id.Governor, sh) ||
-				!landed(sh) || sh.WhatDest != model.LevelPlan || sh.StOrbits != star.Number || sh.PNumOrbits != p.PlanetNum ||
-				sh.DestStar != sh.StOrbits || sh.DestPNum != sh.PNumOrbits || sh.LandX >= p.MaxX || sh.LandY >= p.MaxY {
+			if !visibleMapShip(id, n, sh, held) || sh.WhatOrbits != model.LevelPlan || sh.StOrbits != star.Number || sh.PNumOrbits != p.PlanetNum {
 				continue
 			}
-			kind := "Unknown"
-			if int(sh.Type) < len(model.ShipNames) {
-				kind = model.ShipNames[sh.Type]
+			if !sh.Docked {
+				if includeShips {
+					v.Orbiting = append(v.Orbiting, mapShip(sh))
+				}
+			} else if landed(sh) && sh.WhatDest == model.LevelPlan && sh.DestStar == sh.StOrbits && sh.DestPNum == sh.PNumOrbits && sh.LandX < p.MaxX && sh.LandY < p.MaxY {
+				v.Ships = append(v.Ships, engine.LandedShip{Number: n, Name: sh.Name, Type: mapShip(sh).Type, X: int(sh.LandX), Y: int(sh.LandY)})
 			}
-			v.Ships = append(v.Ships, engine.LandedShip{Number: n, Name: sh.Name, Type: kind, X: int(sh.LandX), Y: int(sh.LandY)})
 		}
+		sortMapShips(v.Orbiting)
 		sort.Slice(v.Ships, func(i, j int) bool { return v.Ships[i].Number < v.Ships[j].Number })
 		return v, nil
 	})
+}
+
+func sortMapShips(ships []engine.MapShip) {
+	sort.Slice(ships, func(i, j int) bool { return ships[i].Number < ships[j].Number })
 }

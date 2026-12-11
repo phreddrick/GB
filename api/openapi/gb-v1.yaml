@@ -585,7 +585,7 @@
     "/api/v1/me/systems": {
       "get": {
         "operationId": "getSystemChart",
-        "description": "Stable identifiers and coordinates of explored stars.",
+        "description": "Names, identifiers and positions of explored stars. The optional unexplored list contains coordinates only, sorted by x then y.",
         "security": [
           {
             "playerBearer": []
@@ -614,7 +614,31 @@
           "503": {
             "description": "Game unavailable"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "X-GB-Unexplored-Positions",
+            "description": "Send 1 to include unexplored positions. Omit for the original strict chart shape.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "in": "header"
+          },
+          {
+            "name": "X-GB-Map-Ships",
+            "in": "header",
+            "description": "Send 1 to request authorized exterior ships for this view.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ]
       }
     },
     "/api/v1/me/systems/{system}": {
@@ -641,6 +665,17 @@
             "name": "X-GB-Orbit-Types",
             "in": "header",
             "description": "Send 1 to include the optional per-orbit type. Omit for the original strict response shape.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "X-GB-Map-Ships",
+            "in": "header",
+            "description": "Send 1 to request authorized exterior ships for this view.",
             "schema": {
               "type": "string",
               "enum": [
@@ -704,6 +739,17 @@
               "minimum": 1,
               "maximum": 10
             }
+          },
+          {
+            "name": "X-GB-Map-Ships",
+            "in": "header",
+            "description": "Send 1 to request authorized exterior ships for this view.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
           }
         ],
         "responses": {
@@ -750,6 +796,17 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 10
+            }
+          },
+          {
+            "name": "X-GB-Map-Ships",
+            "in": "header",
+            "description": "Send 1 to request authorized exterior ships for this view.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
             }
           }
         ],
@@ -852,7 +909,7 @@
     "/api/v1/me/help/{topic}": {
       "get": {
         "operationId": "getBrowserHelpTopic",
-        "description": "One available command with catalog details and optional local notes.",
+        "description": "One available command with optional local notes, or the general player-buildable ship catalog at ship-types. The catalog is independent of the signed-in player's technology and current construction site.",
         "security": [
           {
             "playerBearer": []
@@ -865,7 +922,7 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z]{1,32}$"
+              "pattern": "^([a-z]{1,32}|ship-types)$"
             }
           }
         ],
@@ -2149,6 +2206,32 @@
             "items": {
               "$ref": "#/components/schemas/ChartStar"
             }
+          },
+          "unexplored": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y"
+              ]
+            }
+          },
+          "interstellar": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InterstellarShip"
+            }
           }
         },
         "required": [
@@ -2170,6 +2253,12 @@
           },
           "y": {
             "type": "number"
+          },
+          "orbiting": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapShip"
+            }
           }
         },
         "required": [
@@ -2351,6 +2440,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/LandedShip"
+            }
+          },
+          "orbiting": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapShip"
             }
           }
         },
@@ -2599,11 +2694,43 @@
                 "type": "null"
               }
             ]
+          },
+          "ship_types": {
+            "description": "Returned only for ship-types. Case-sensitive construction letters and canonical display names.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/ShipTypeHelp"
+            }
           }
         },
         "required": [
           "commands",
           "topic"
+        ]
+      },
+      "ShipTypeHelp": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "letter": {
+            "type": "string",
+            "pattern": "^[!-~]$"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^.{1,64}$"
+          },
+          "details": {
+            "type": "string",
+            "pattern": "^.{1,512}$"
+          }
+        },
+        "required": [
+          "letter",
+          "name",
+          "details"
         ]
       },
       "OrbitPlanetType": {
@@ -2618,6 +2745,58 @@
           "Forest",
           "Desert",
           "unknown"
+        ]
+      },
+      "MapShip": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "name",
+          "type"
+        ]
+      },
+      "InterstellarShip": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "number",
+          "name",
+          "type",
+          "x",
+          "y"
         ]
       }
     }

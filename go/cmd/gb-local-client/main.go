@@ -190,6 +190,12 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 			return
 		}
 		req.Header.Set("Authorization", r.Header.Get("Authorization"))
+		if (path == browserapi.Chart || r.Pattern == browserapi.System || strings.HasSuffix(path, "/surface")) && r.Header.Get(browserapi.MapShipsHeader) == "1" {
+			req.Header.Set(browserapi.MapShipsHeader, "1")
+		}
+		if path == browserapi.Chart && r.Header.Get(browserapi.UnexploredHeader) == "1" {
+			req.Header.Set(browserapi.UnexploredHeader, "1")
+		}
 		if (r.Pattern == browserapi.System || path == "/api/v1/me/home-system") && r.Header.Get(browserapi.OrbitTypesHeader) == "1" {
 			req.Header.Set(browserapi.OrbitTypesHeader, "1")
 		}
@@ -216,8 +222,10 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 		limit = 64 << 10 // at most one projected sector per surface cell
 	} else if path == browserapi.Completion {
 		limit = 64 << 10 // bounded collection of display tokens
+	} else if req.Header.Get(browserapi.MapShipsHeader) == "1" {
+		limit = 4 << 20 // authorized fleet identities, like the Home fleet
 	} else if path == "/api/v1/me/universe" || path == browserapi.Chart {
-		limit = 64 << 10 // bounded chart of explored stars
+		limit = 64 << 10 // bounded star chart
 	} else if path == "/api/v1/me/home-system" {
 		limit = 4 << 20 // fleet lists can exceed the status payload budget
 	}

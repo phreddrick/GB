@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type RefObject } from "react";
 import type { components } from "../../shared/contract";
 import { isScopeStatus } from "../../shared/validators.js";
 
@@ -43,7 +43,8 @@ const stateText: Record<Phase, string> = {
   uncertain: "Disconnected. The last command may have run. Sign in again to reconnect. Nothing was resent.",
 };
 
-export function CommandConsole({ token, ticket, endSession, maxBytes, unavailable }: { token: RefObject<string>; unavailable: ConsoleUnavailable; ticket: RefObject<string>; maxBytes: number; endSession: (reason: string) => void }) {
+export function CommandConsole({ token, ticket, endSession, maxBytes, unavailable, onCommandComplete }: { token: RefObject<string>; unavailable: ConsoleUnavailable; onCommandComplete: () => void; ticket: RefObject<string>; maxBytes: number; endSession: (reason: string) => void }) {
+  const notifyComplete = useEffectEvent(onCommandComplete);
   const socket = useRef<WebSocket | null>(null);
   const [phase, setPhase] = useState<Phase>(ticket.current ? "connecting" : unavailable);
   const [scope, setScope] = useState<Scope>();
@@ -81,6 +82,7 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
             return { text: text.slice(-65536), clipped: previous.clipped || text.length > 65536 };
           });
         } else if (data instanceof ArrayBuffer && !data.byteLength) {
+          if (submitted.current) notifyComplete();
           submitted.current = false;
           if (freshReply) {
             const text = freshReply.length > 2048 ? "End of reply: " + freshReply.slice(-2048) : freshReply;
@@ -150,6 +152,10 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
     <p role="status">{stateText[phase]}</p>
     {scope && <ScopeReadout value={scope} />}
     {basicSocket && <p className="note">Scope and AP are unavailable on this connection.</p>}
+    {notices.length > 0 && <h3>Game notices</h3>}
+    <ul className="console-notices" aria-label="Game notices" aria-live="polite" aria-relevant="additions" aria-atomic="false">
+      {notices.map(notice => <li key={notice.id}>{notice.text}</li>)}
+    </ul>
     {output.text && <h3 id="console-replies">Server replies</h3>}
     {output.clipped && <small>Showing the most recent output.</small>}
     {output.text && <pre ref={transcript} tabIndex={0} aria-labelledby="console-replies" role="log" aria-live="off"
@@ -157,10 +163,6 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
     <div className="console-announcer" role="status" aria-label="Latest server reply" aria-live="polite" aria-relevant="additions" aria-atomic="false">
       {announcement.text && <span key={announcement.id}>{announcement.text}</span>}
     </div>
-    {notices.length > 0 && <h3>Game notices</h3>}
-    <ul className="console-notices" aria-label="Game notices" aria-live="polite" aria-relevant="additions" aria-atomic="false">
-      {notices.map(notice => <li key={notice.id}>{notice.text}</li>)}
-    </ul>
     {tooLong && <p role="alert">Command exceeds the {maxBytes}-byte server limit.</p>}
     <form onSubmit={send} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) completion.clear(); }}>
       <label>GB command<input {...completion.inputProps} value={command} autoComplete="off" maxLength={maxBytes || undefined} spellCheck={false} autoCapitalize="none"

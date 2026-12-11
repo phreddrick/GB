@@ -137,12 +137,16 @@ function Home() {
     return () => { window.removeEventListener("pagehide", leave); pending.current?.abort(); };
   }, []);
 
-  async function request(selected: Destination = "home", login?: Login) {
+  async function request(selected: Destination = "home", login?: Login, inPlace = false) {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
     const options = { ...privateRequest, signal: controller.signal };
-    setDestination(selected); setChart(undefined); setSystem(undefined); setProfile(undefined); setSurvey(undefined); setView(undefined); setMessage(""); setBusy(true);
+    function clearView() {
+      setChart(undefined); setSystem(undefined); setProfile(undefined); setSurvey(undefined); setView(undefined);
+    }
+    if (!inPlace) clearView();
+    setDestination(selected); setMessage(""); setBusy(true);
     try {
       if (login) {
         const response = await fetch("/auth/login", { ...options, method: "POST",
@@ -173,16 +177,18 @@ function Home() {
       else if (selected.page === "system") path = systems + "/" + selected.system;
       else path = (selected.system === undefined ? home : systems + "/" + selected.system) + "/planets/" + selected.orbit + "/surface";
       const headers = new Headers({ Authorization: "Bearer " + token.current });
+      if (selected === "universe" || typeof selected === "object") headers.set("X-GB-Map-Ships", "1");
+      if (selected === "universe") headers.set("X-GB-Unexplored-Positions", "1");
       if (selected === "home" || (typeof selected === "object" && selected.page === "system")) headers.set("X-GB-Orbit-Types", "1");
       const response = await fetch(path, { ...options, headers });
       if (controller.signal.aborted) return;
       if (response.status === 401) { clearSession("Session expired or revoked. Sign in again."); return; }
-      if (typeof selected === "object" && response.status === 404) { setMessage(selected.page === "survey" ? "This planet is no longer visible." : "This system is no longer visible."); return; }
+      if (typeof selected === "object" && response.status === 404) { clearView(); setMessage(selected.page === "survey" ? "This planet is no longer visible." : "This system is no longer visible."); return; }
       if (!response.ok) throw new Error();
       const data: unknown = await response.json();
       if (controller.signal.aborted) return;
       if (selected === "universe") {
-        if (!isSystemChart(data) || new Set(data.stars.map(s => s.id)).size !== data.stars.length) throw new Error();
+        if (!isSystemChart(data) || data.stars.length + (data.unexplored?.length ?? 0) > 256 || new Set(data.stars.map(s => s.id)).size !== data.stars.length) throw new Error();
         setChart(data);
       } else if (selected === "profile") {
         if (!isRaceProfile(data)) throw new Error();
@@ -200,6 +206,7 @@ function Home() {
       }
     } catch {
       if (!controller.signal.aborted) {
+        clearView();
         if (typeof selected === "object" && selected.page === "survey") setMessage("Survey unavailable. Retry to load a fresh view.");
         else setMessage(token.current ? titleFor(selected) + " unavailable. Retry to load a fresh view." : "Sign-in service unavailable. Try again.");
       }
@@ -224,7 +231,10 @@ function Home() {
     {survey && <PlanetSurvey survey={survey} />}
     {chart && <UniverseMap chart={chart} open={id => void request({ page: "system", system: id })} />}
     {profile && <RaceProfile profile={profile} />}
-    <CommandConsole token={token} ticket={ticket} unavailable={consoleUnavailable} maxBytes={maxBytes} endSession={clearSession} />
+    <CommandConsole token={token} ticket={ticket} unavailable={consoleUnavailable} maxBytes={maxBytes} endSession={clearSession}
+      onCommandComplete={() => {
+        if (destination === "universe" || typeof destination === "object") void request(destination, undefined, true);
+      }} />
   </> : <SignIn busy={busy} message={message} submit={login => void request("home", login)} />}</Layout>;
 }
 createRoot(document.getElementById("root")!).render(<Home />);

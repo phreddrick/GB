@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { shipLabel } from "./ship-label";
 import { PlanetIcon, orbitType, typeLabel } from "./PlanetIcon";
 import type { components } from "../../shared/contract";
 
@@ -70,6 +71,7 @@ export function SolarSystem({ system, select }: { system: System; select: (orbit
               data-explored={!!p.known} data-selected={p.orbit === orbit} aria-controls={p.known ? undefined : "orbit-detail"}
               aria-label={label} title={label} onFocus={() => setOrbit(p.orbit)}
               onClick={() => p.known ? select(p.orbit) : setOrbit(p.orbit)}>
+              {!!p.known?.orbiting?.length && <small className="orbit-fleet-badge" aria-hidden="true">▴{p.known.orbiting.length}</small>}
               <PlanetIcon kind={p.kind}/><span className="planet-number">{p.orbit}</span>
             </button>;
           })}
@@ -88,5 +90,10 @@ export function SolarSystem({ system, select }: { system: System; select: (orbit
           : <p>No planets orbit this star.</p>}
       </div>
     </div>
+    {planets.some(p => p.known?.orbiting?.length) && <><h3>Ships in orbit</h3><ul className="fleet" aria-label="Ships in orbit">
+      {planets.flatMap(p => p.known?.orbiting?.map(sh => <li key={sh.number}>
+        <strong>{shipLabel(sh)}</strong><span>{p.known?.name} · Orbit {p.orbit}</span>
+      </li>) ?? [])}
+    </ul></>}
   </section>;
 }

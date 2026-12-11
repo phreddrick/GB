@@ -25,7 +25,10 @@ export async function checkPlayerDisplays(page, base, player, placement, home) {
   const response = await universe;
   assert.equal(response.status(), 200);
   assert.equal(response.headers()["cache-control"], "no-store");
-  const { stars } = await response.json();
+  assert.equal(await response.request().headerValue("x-gb-unexplored-positions"), "1");
+  const { stars, unexplored } = await response.json();
+  assert.equal(unexplored.length, 1); // The other fixture race's home.
+  assert.deepEqual(Object.keys(unexplored[0]).sort(), ["x", "y"]);
   assert.deepEqual(stars.map(s => s.name), [homeName]); // Exactly one explored star per fixture race.
   assert.deepEqual(Object.keys(stars[0]).sort(), ["id", "name", "x", "y"]);
   const picker = page.getByLabel("Selected system");
@@ -33,9 +36,26 @@ export async function checkPlayerDisplays(page, base, player, placement, home) {
   if (beforeScope !== null) assert.equal(await scope.textContent(), beforeScope);
   assert.deepEqual(await picker.locator("option").allTextContents(), [`${homeName} (${stars[0].x}, ${stars[0].y})`]);
   assert.equal(await page.getByRole("button", { name: /^Open .* at / }).count(), 1);
+  const field = page.getByRole("group", { name: "Star positions" });
+  const dot = field.locator(".unexplored-dot");
+  assert.ok(await dot.isVisible());
+  assert.equal(await dot.getAttribute("aria-hidden"), "true");
+  assert.equal(await field.locator("button, a, [tabindex]").count(), 1);
+  await page.getByText("1 unexplored", { exact: true }).waitFor();
+  const center = await field.locator("button").boundingBox();
+  const other = await dot.boundingBox();
+  assert.equal(Math.sign(other.x + other.width/2 - center.x - center.width/2), Math.sign(unexplored[0].x - stars[0].x));
+  assert.equal(Math.sign(other.y + other.height/2 - center.y - center.height/2), Math.sign(stars[0].y - unexplored[0].y));
+  const auth = await response.request().headerValue("authorization");
+  const legacyChart = await page.evaluate(async ({url, auth}) =>
+    (await fetch(url, {headers:{Authorization:auth}})).json(), {url:response.url(), auth});
+  assert.deepEqual(legacyChart, {stars});
   if (process.env.GB_UNIVERSE_SCREENSHOT) await page.screenshot({ path: process.env.GB_UNIVERSE_SCREENSHOT });
   const detail = page.waitForResponse(base + "/api/v1/me/systems/" + stars[0].id);
-  await page.getByRole("button", { name: "Open " + homeName + " system" }).press("Enter");
+  const marker = field.getByRole("button");
+  assert.equal(await marker.evaluate(el => el.tabIndex), 0);
+  await marker.focus();
+  await marker.press("Enter");
   const mapResponse = await detail;
   assert.equal(await mapResponse.request().headerValue("x-gb-orbit-types"), "1");
   const system = await mapResponse.json();
@@ -44,7 +64,6 @@ export async function checkPlayerDisplays(page, base, player, placement, home) {
   assert.deepEqual(system.planets.map(p => p.orbit), system.planets.map((_, i) => i + 1));
   const known = system.planets.filter(p => p.known);
   assert.equal(known.length, 1);
-  const auth = await response.request().headerValue("authorization");
   const legacy = await page.evaluate(async ({url,auth}) => {
     const r = await fetch(url, {headers:{Authorization:auth}});
     return {status:r.status, map:await r.json()};
@@ -52,14 +71,14 @@ export async function checkPlayerDisplays(page, base, player, placement, home) {
   assert.equal(legacy.status, 200);
   assert.deepEqual(legacy.map, {...system, planets:system.planets.map(({orbit, known}) => ({orbit, known}))});
   assert.equal(system.planets.find(p => p.known).type, known[0].known.type);
-  const denied = await page.evaluate(async ({id,orbit,auth}) => {
+  const denied = await page.evaluate(async ({id,own,orbit,auth}) => {
     const requests = [`systems/${id}`, `systems/${id}/planets/1/surface`,
-      `systems/${(id+255)%256}/planets/${orbit}/surface`, "help/shout", "help/quit"];
+      `systems/${own}/planets/${orbit}/surface`, "help/shout", "help/quit"];
     return Promise.all(requests.map(async path => {
       const res = await fetch("/api/v1/me/" + path, {headers:{Authorization:auth, "X-GB-Orbit-Types":"1"}});
       return [res.status, res.headers.get("cache-control"), await res.text()];
     }));
-  }, {id:(stars[0].id+1)%256,orbit:system.planets.find(p => p.known === null).orbit,auth});
+  }, {id:1-stars[0].id,own:stars[0].id,orbit:system.planets.find(p => p.known === null).orbit,auth});
   assert.ok(denied.every(([status,cache,body]) => status === 404 && cache === "no-store" && body === denied[0][2]));
   const legacyHome = await page.evaluate(async ({base,auth}) =>
     (await fetch(base + "/api/v1/me/home-system", {headers:{Authorization:auth}})).json(), {base,auth});
@@ -114,9 +133,42 @@ export async function checkChartInteraction(page, base) {
     await openView(page, "Universe");
     try { await page.getByText("Reading universe…").waitFor(); } finally { release(); }
     await page.getByRole("heading", { name: "No explored systems" }).waitFor();
-    await page.route(path, route => route.fulfill({ json: { stars: [{ name: "Incomplete" }] } }), { times: 1 });
-    await page.getByRole("button", { name: "Refresh" }).click();
-    await page.getByRole("alert").filter({ hasText: "Universe unavailable" }).waitFor();
+    // No explored stars: plot actual, unselectable positions with an accessible summary.
+    const dots = [{x: 700, y: 200}, {x: 900, y: 200}];
+    await page.route(path, route => route.fulfill({json:{stars:[], unexplored:dots}}), {times:1});
+    await page.getByRole("button", {name:"Refresh"}).click();
+    await page.getByText("2 unexplored", {exact:true}).waitFor();
+    const field = page.getByRole("group", {name:"Star positions"});
+    assert.equal(await field.locator("button, a, [tabindex]").count(), 0);
+    assert.equal(await page.getByLabel("Selected system").count(), 0);
+    const positions = () => field.locator(".unexplored-dot").evaluateAll(items =>
+      items.map(el => [parseFloat(el.style.left), parseFloat(el.style.top)]));
+    assert.deepEqual(await positions(), [[10, 50], [90, 50]]);
+    // Even the one-star case respects the full bounds, without anchoring the axes at zero.
+    await page.route(path, route => route.fulfill({json:{
+      stars:[{id:2, name:"West", x:700, y:200}], unexplored:[dots[1]]}}), {times:1});
+    await page.getByRole("button", {name:"Refresh"}).click();
+    await page.getByLabel("Selected system").waitFor();
+    assert.deepEqual(await positions(), [[90, 50]]);
+    assert.equal(await field.getByRole("button").evaluate(el => el.style.left), "10%");
+    const dot = field.locator(".unexplored-dot");
+    await dot.scrollIntoViewIfNeeded();
+    const box = await dot.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    assert.equal(await page.getByLabel("Selected system").inputValue(), "0");
+    assert.equal(await field.getByRole("button").count(), 1);
+    const invalidCharts = [
+      {stars: [{name:"Incomplete"}]},
+      {stars: [], unexplored: [{x:1, y:2, name:"Hidden"}]},
+      {stars: [], unexplored: [{x:1, y:2, id:8}]},
+      {stars: [], unexplored: [{x:1}]},
+      {stars: [{id:2, name:"West", x:0, y:0}], unexplored: Array(256).fill(dots[0])},
+    ];
+    for (const invalid of invalidCharts) {
+      await page.route(path, route => route.fulfill({json:invalid}), {times:1});
+      await page.getByRole("button", {name:/^(Refresh|Retry)$/}).click();
+      await page.getByRole("alert").filter({hasText:"Universe unavailable"}).waitFor();
+    }
     const stars = [{ id: 2, name: "West", x: -120, y: -10 }, { id: 17, name: "North", x: 10, y: 80 }];
     await page.route(path, route => route.fulfill({ json: { stars } }), { times: 1 });
     await page.getByRole("button", { name: "Retry" }).click();

@@ -1,8 +1,30 @@
 package engine
 
+type MapOptions struct {
+	Unexplored, OrbitTypes, Ships bool
+}
+
+type MapShip struct {
+	Number uint32 `json:"number"`
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+}
+
+type InterstellarShip struct {
+	MapShip
+	StarPosition
+}
+
 // The chart uses the game's stable star number; orbit numbers are one-based.
 type SystemChart struct {
-	Stars []ChartStar `json:"stars"`
+	Interstellar []InterstellarShip `json:"interstellar,omitempty"`
+	Stars        []ChartStar        `json:"stars"`
+	Unexplored   []StarPosition     `json:"unexplored,omitzero"`
+}
+
+type StarPosition struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
 }
 
 type ChartStar struct {
@@ -24,13 +46,15 @@ type Orbit struct {
 }
 
 type PlanetDetails struct {
-	Name string  `json:"name"`
-	Type string  `json:"type"`
-	X    float64 `json:"x"`
-	Y    float64 `json:"y"`
+	Orbiting []MapShip `json:"orbiting,omitempty"`
+	Name     string    `json:"name"`
+	Type     string    `json:"type"`
+	X        float64   `json:"x"`
+	Y        float64   `json:"y"`
 }
 
 type SurfaceMap struct {
+	Orbiting []MapShip      `json:"orbiting,omitzero"`
 	System   int            `json:"system"`
 	Star     string         `json:"star"`
 	Planet   string         `json:"planet"`
@@ -56,8 +80,15 @@ type LandedShip struct {
 }
 
 type BrowserHelp struct {
-	Commands []string      `json:"commands"`
-	Topic    *CommandTopic `json:"topic"`
+	Commands  []string       `json:"commands"`
+	Topic     *CommandTopic  `json:"topic"`
+	ShipTypes []ShipTypeHelp `json:"ship_types,omitempty"`
+}
+
+type ShipTypeHelp struct {
+	Letter  string `json:"letter"`
+	Name    string `json:"name"`
+	Details string `json:"details"`
 }
 
 type CommandTopic struct {

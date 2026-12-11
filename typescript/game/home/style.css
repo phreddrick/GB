@@ -77,7 +77,12 @@
 .star-field { position: relative; aspect-ratio: 2 / 1; margin: 1rem 0; border: 1px solid #496159; border-radius: .35rem;
   background-color: #101e20; background-image: linear-gradient(#29413c 1px, transparent 1px), linear-gradient(90deg, #29413c 1px, transparent 1px);
   background-size: 10% 20%; }
-.single-system { aspect-ratio: auto; height: clamp(10rem, 23vw, 15rem); background-size: 2.5rem 2.5rem; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; color: #a9c6ba; }
+.chart-legend span { display: inline-flex; align-items: center; gap: .5rem; }
+.explored-key { width: .6rem; height: .6rem; background: #c4e7dc; transform: rotate(45deg); }
+.unexplored-dot { width: .375rem; height: .375rem; border-radius: 50%; background: #849d9c; }
+.star-field .unexplored-dot { position: absolute; transform: translate(-50%, -50%); pointer-events: none; }
+.map-star:focus-visible { box-shadow: 0 0 0 2px white; }
 .axis { position: absolute; pointer-events: none; }
 .axis-y { top: .3rem; left: .4rem; }
 .axis-x { bottom: .3rem; right: .4rem; }
@@ -176,3 +181,8 @@
   color: HighlightText;
 }
 .console-completion-status:empty { display: none; }
+
+.space-ship { display: inline-block; width: .75rem; height: .75rem; background: #8ce3ff; clip-path: polygon(50% 0, 100% 100%, 50% 77%, 0 100%); }
+.space-marker { position: absolute; transform: translate(-50%, -50%); display: flex; pointer-events: none; }
+.space-marker small { position: absolute; left: 100%; bottom: 50%; color: #a9eaff; background: #101e20; font: .72rem ui-monospace, monospace; }
+.orbit-fleet-badge { position: absolute; top: -.25rem; left: -.25rem; padding: .1rem .18rem; border-radius: .2rem; background: #9be4f6; color: #102528; font-size: .7rem; pointer-events: none; }
