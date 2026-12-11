@@ -1,3 +1,4 @@
+import { checkCommandCompletion } from "./command-completion.mjs";
 import { checkPlayerDisplays } from "./player-displays.mjs";
 import { checkConsoleHome, checkConsoleSurvey } from "./command-console.mjs";
 import assert from "node:assert/strict";
@@ -38,7 +39,7 @@ export async function checkDevHTTPS(fixture, players, placements, playerURL, lis
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined,
     args: ["--ignore-certificate-errors-spki-list=" + fixture.spki] });
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ hasTouch: true });
     const errors = [];
     let sockets = 0, consoleRequest;
     const consoleFrames = [];
@@ -119,7 +120,8 @@ export async function checkDevHTTPS(fixture, players, placements, playerURL, lis
         await page.keyboard.press("Escape");
         assert.equal(sockets, 0); // The bootstrap God race can still read Home.
       } else {
-        prior = await checkConsoleHome(page, player.name, placements[i].player_num, consoleFrames);
+        await checkConsoleHome(page, player.name, placements[i].player_num, consoleFrames);
+        prior = await checkCommandCompletion(page, system, placements[i].government_ship, true);
       }
       await checkPlayerDisplays(page, fixture.url, player, placements[i], system.name);
       const planet = system.planets.find(p => p.home);
@@ -149,7 +151,7 @@ export async function checkDevHTTPS(fixture, players, placements, playerURL, lis
       await page.getByRole("button", { name: "Sign out" }).click();
       assert.equal(await page.getByRole("region", {name:"Command console"}).count(), 0);
     }
-    for (const [path, expected] of [["/api/v1/me/universe",401],["/api/v1/me/race-profile",401],["/api/v1/me/home-system",401],["/ws",404],["/admin/v1/status",404],["/api/enroll",404]]) {
+    for (const [path, expected] of [["/api/v1/me/completion",401],["/api/v1/me/universe",401],["/api/v1/me/race-profile",401],["/api/v1/me/home-system",401],["/ws",404],["/admin/v1/status",404],["/api/enroll",404]]) {
       assert.deepEqual(await page.evaluate(async path => {
         const r = await fetch(path); return [r.status, r.headers.get("cache-control")];
       }, path), [expected,"no-store"]);

@@ -1,3 +1,4 @@
+import { checkCommandCompletion } from "./command-completion.mjs";
 import { checkDenseOrbits } from "./system-orbits.mjs";
 import { checkLocalScope, checkConsoleLifecycle, checkConsoleFeedback } from "./command-console.mjs";
 import { checkPlayerDisplays, checkChartInteraction } from "./player-displays.mjs";
@@ -135,7 +136,10 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
       assert.equal(await page.getByText("#" + placements[1-i].government_ship, { exact: true }).count(), 0);
       assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie]), [0, 0, ""]);
       assert.equal(page.url(), url + "/game/home/");
-      if (i === 1) await checkLocalScope(page, data.system, () => ctl("segment"));
+      if (i === 1) {
+        await checkCommandCompletion(page, data.system, placements[i].government_ship);
+        await checkLocalScope(page, data.system, () => ctl("segment"));
+      }
       emblems.push(await checkPlayerDisplays(page, url, player, placements[i], data.system.name));
       lastSurvey = await checkPlayerSurvey(page, readURL, data.system, await response.request().headerValue("authorization"));
       surveyWidths.push(lastSurvey.width);

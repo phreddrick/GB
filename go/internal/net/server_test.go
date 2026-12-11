@@ -690,6 +690,10 @@ func (f *fakeEngine) SurfaceMap(ctx context.Context, ident Identity, system *int
 	return engine.SurfaceMap{}, nil
 }
 
+func (f *fakeEngine) BrowserCompletion(context.Context, Identity) (engine.BrowserCompletion, error) {
+	return engine.BrowserCompletion{}, nil
+}
+
 func (f *fakeEngine) BrowserHelp(ctx context.Context, ident Identity, topic string) (engine.BrowserHelp, error) {
 	return engine.BrowserHelp{}, nil
 }

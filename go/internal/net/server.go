@@ -38,6 +38,7 @@ type GameIface interface {
 	SystemMap(ctx context.Context, ident Identity, number int) (engine.SystemMap, error)
 	SurfaceMap(ctx context.Context, ident Identity, system *int, orbit int) (engine.SurfaceMap, error)
 	BrowserHelp(ctx context.Context, ident Identity, topic string) (engine.BrowserHelp, error)
+	BrowserCompletion(ctx context.Context, ident Identity) (engine.BrowserCompletion, error)
 
 	// Command dispatch (replaces process_command in GB_server.c).
 	HandleCommand(ctx context.Context, playerNum, governor int, cmd string, sess Responder) error

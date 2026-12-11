@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from "rea
 import type { components } from "../../shared/contract";
 import { isScopeStatus } from "../../shared/validators.js";
 
+import { useCommandCompletion } from "./CommandCompletion";
 import { CommandHelp } from "./CommandHelp";
 
 const scopeProtocol = "gb.scope.v1";
@@ -54,6 +55,8 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
   const submitted = useRef(false);
   const [announcement, setAnnouncement] = useState({ id: 0, text: "" });
   const [notices, setNotices] = useState<{ id: number; text: string }[]>([]);
+  const completion = useCommandCompletion(token, phase === "ready", maxBytes, setCommand, scope?.path, endSession);
+  const invalidateCompletion = useRef(completion.clear);
   useEffect(() => {
     if (!ticket.current) return;
     const url = new URL("/api/v1/me/console", location.href);
@@ -91,6 +94,7 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
           setNotices(previous => [...previous.slice(-7), notice]);
         } else if (ws.protocol === scopeProtocol && data instanceof ArrayBuffer && new Uint8Array(data)[0] === 2) {
           const snapshot = decodeScope(data);
+          invalidateCompletion.current();
           setScope(snapshot);
           if (!snapshot) ws.close(4000, "Invalid scope frame");
         } else {
@@ -104,6 +108,7 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
           connect(false);
           return;
         }
+        invalidateCompletion.current();
         setScope(undefined);
         setBasicSocket(false);
         ticket.current = "";
@@ -134,6 +139,7 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
     event.preventDefault();
     const ws = socket.current;
     if (tooLong || !command.trim() || phase !== "ready" || submitted.current || ws?.readyState !== WebSocket.OPEN) return;
+    completion.clear();
     ws.send(command);
     submitted.current = true;
     setPhase("pending");
@@ -156,10 +162,11 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
       {notices.map(notice => <li key={notice.id}>{notice.text}</li>)}
     </ul>
     {tooLong && <p role="alert">Command exceeds the {maxBytes}-byte server limit.</p>}
-    <form onSubmit={send}>
-      <label>GB command<input value={command} autoComplete="off" maxLength={maxBytes || undefined} spellCheck={false} autoCapitalize="none"
-        disabled={phase !== "ready" && phase !== "pending"} onChange={e => setCommand(e.target.value)} /></label>
+    <form onSubmit={send} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) completion.clear(); }}>
+      <label>GB command<input {...completion.inputProps} value={command} autoComplete="off" maxLength={maxBytes || undefined} spellCheck={false} autoCapitalize="none"
+        disabled={phase !== "ready" && phase !== "pending"} onChange={e => { completion.clear(); setCommand(e.target.value); }} /></label>
       <button disabled={phase !== "ready" || tooLong || !command.trim()}>Send</button>
+      {completion.controls}
     </form>
   </section>;
 }

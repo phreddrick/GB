@@ -36,6 +36,8 @@ const (
 	opTest         adminOp = "test"
 )
 
+const opBrowserCompletion adminOp = "browser.completion"
+
 type adminRequest struct {
 	op    adminOp
 	fn    func() (any, error)
@@ -68,7 +70,7 @@ func (s *State) handleAdmin(req *adminRequest) {
 		// A failed sweep invalidates a login or private read. Other operations
 		// already own their definitive result.
 		switch req.op {
-		case opAuthenticate, opWelcome, opHomeSystem, opPlanetSurvey, opUniverseView, opRaceProfile, opBrowserMaps, opBrowserHelp:
+		case opAuthenticate, opWelcome, opHomeSystem, opPlanetSurvey, opUniverseView, opRaceProfile, opBrowserMaps, opBrowserHelp, opBrowserCompletion:
 			val, err = nil, ErrHalted
 		}
 	}

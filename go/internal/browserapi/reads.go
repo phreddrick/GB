@@ -15,10 +15,13 @@ const (
 	Surface     = System + "/planets/{orbit}/surface"
 	HomeSurface = "/api/v1/me/home-system/planets/{orbit}/surface"
 	Help        = "/api/v1/me/help"
+	Completion  = "/api/v1/me/completion"
 	Topic       = Help + "/{topic}"
 )
 
-func ReadPatterns() []string { return []string{Chart, System, Surface, HomeSurface, Help, Topic} }
+func ReadPatterns() []string {
+	return []string{Chart, System, Surface, HomeSurface, Help, Topic, Completion}
+}
 
 // Validate captured path segments before they can select a resource or be
 // forwarded to the fixed loopback upstream.

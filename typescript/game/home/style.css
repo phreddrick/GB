@@ -149,3 +149,24 @@
 @media (max-width: 700px) {
   .solar-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 }
+
+.console-completion-results { flex: 1 0 100%; min-width: 0; }
+.console-completions {
+  border: 1px solid currentColor;
+  list-style: none;
+  max-height: 14rem;
+  overflow-y: auto;
+  padding: 0.25rem;
+}
+.console-completions [role="option"] {
+  cursor: pointer;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.35rem 0.5rem;
+}
+.console-completions [role="option"]:is(:hover, [aria-selected="true"]) {
+  background: Highlight;
+  color: HighlightText;
+}
+.console-completion-status:empty { display: none; }
