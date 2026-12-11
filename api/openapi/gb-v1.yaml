@@ -417,7 +417,20 @@
           "503": {
             "description": "Game unavailable"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "X-GB-Orbit-Types",
+            "in": "header",
+            "description": "Send 1 to include the optional per-orbit type. Omit for the original strict response shape.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ]
       }
     },
     "/api/v1/me/home-system/planets/{orbit}/survey": {
@@ -607,7 +620,7 @@
     "/api/v1/me/systems/{system}": {
       "get": {
         "operationId": "getSystemMap",
-        "description": "All orbits of one explored star. Unknown orbits carry no planet details.",
+        "description": "All orbits of an explored star. Request orbit types to include the terminal planet classification on valid records, even before planet exploration. Names and positions require planet exploration.",
         "security": [
           {
             "playerBearer": []
@@ -622,6 +635,17 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 255
+            }
+          },
+          {
+            "name": "X-GB-Orbit-Types",
+            "in": "header",
+            "description": "Send 1 to include the optional per-orbit type. Omit for the original strict response shape.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
             }
           }
         ],
@@ -1733,6 +1757,9 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 65535
+          },
+          "type": {
+            "$ref": "#/components/schemas/OrbitPlanetType"
           }
         },
         "required": [
@@ -2170,6 +2197,9 @@
                 "type": "null"
               }
             ]
+          },
+          "type": {
+            "$ref": "#/components/schemas/OrbitPlanetType"
           }
         },
         "required": [
@@ -2574,6 +2604,20 @@
         "required": [
           "commands",
           "topic"
+        ]
+      },
+      "OrbitPlanetType": {
+        "type": "string",
+        "enum": [
+          "Class M",
+          "Asteroid",
+          "Airless",
+          "Iceball",
+          "Jovian",
+          "Waterball",
+          "Forest",
+          "Desert",
+          "unknown"
         ]
       }
     }

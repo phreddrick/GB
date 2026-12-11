@@ -10,13 +10,14 @@ import (
 )
 
 const (
-	Chart       = "/api/v1/me/systems"
-	System      = Chart + "/{system}"
-	Surface     = System + "/planets/{orbit}/surface"
-	HomeSurface = "/api/v1/me/home-system/planets/{orbit}/surface"
-	Help        = "/api/v1/me/help"
-	Completion  = "/api/v1/me/completion"
-	Topic       = Help + "/{topic}"
+	OrbitTypesHeader = "X-GB-Orbit-Types"
+	Chart            = "/api/v1/me/systems"
+	System           = Chart + "/{system}"
+	Surface          = System + "/planets/{orbit}/surface"
+	HomeSurface      = "/api/v1/me/home-system/planets/{orbit}/surface"
+	Help             = "/api/v1/me/help"
+	Topic            = Help + "/{topic}"
+	Completion       = "/api/v1/me/completion"
 )
 
 func ReadPatterns() []string {

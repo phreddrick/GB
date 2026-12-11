@@ -140,7 +140,7 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
         await checkCommandCompletion(page, data.system, placements[i].government_ship);
         await checkLocalScope(page, data.system, () => ctl("segment"));
       }
-      emblems.push(await checkPlayerDisplays(page, url, player, placements[i], data.system.name));
+      emblems.push(await checkPlayerDisplays(page, url, player, placements[i], data.system));
       lastSurvey = await checkPlayerSurvey(page, readURL, data.system, await response.request().headerValue("authorization"));
       surveyWidths.push(lastSurvey.width);
       if (i === 0) {

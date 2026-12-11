@@ -7,6 +7,7 @@ import { isHomeView, isSystemChart, isSystemMap, isRaceProfile, isLoginToken, is
 import { PlanetSurvey, surveyForOrbit } from "./PlanetSurvey";
 import { CommandConsole, type ConsoleUnavailable } from "./CommandConsole";
 import { UniverseMap, RaceProfile } from "./PlayerDisplays";
+import { PlanetIcon, typeLabel } from "./PlanetIcon";
 import { SolarSystem } from "./SolarSystem";
 import "./style.css";
 
@@ -91,7 +92,8 @@ function SystemView({ view, select }: { view: View; select: (orbit: number) => v
     <div className="system-columns">
       <section className="panel"><h2>Explored planets</h2>
         {system.planets.length ? <ol className="orbits">{system.planets.map(p =>
-          <li key={p.orbit}><span className="orbit-number">Orbit {p.orbit}</span><div><button className="planet-link" aria-label={`Survey ${p.name}, orbit ${p.orbit}`} onClick={() => select(p.orbit)}>{p.name}</button>
+          <li key={p.orbit}><span className="orbit-number">Orbit {p.orbit}</span><div><button className="planet-link home-planet-link" aria-label={`Survey ${p.name}, orbit ${p.orbit}`} onClick={() => select(p.orbit)}><PlanetIcon kind={p.type ?? "unknown"}/>{p.name}</button>
+            <small>{typeLabel(p.type ?? "unknown")}</small>
             {p.home && <small>Homeworld</small>}</div><span>{p.sectors} controlled {p.sectors === 1 ? "sector" : "sectors"}</span></li>
         )}</ol> : <p>No explored planets in view.</p>}
       </section>
@@ -170,7 +172,9 @@ function Home() {
       if (typeof selected === "string") path = { home, universe: systems, profile: "/api/v1/me/race-profile" }[selected];
       else if (selected.page === "system") path = systems + "/" + selected.system;
       else path = (selected.system === undefined ? home : systems + "/" + selected.system) + "/planets/" + selected.orbit + "/surface";
-      const response = await fetch(path, { ...options, headers: { Authorization: "Bearer " + token.current } });
+      const headers = new Headers({ Authorization: "Bearer " + token.current });
+      if (selected === "home" || (typeof selected === "object" && selected.page === "system")) headers.set("X-GB-Orbit-Types", "1");
+      const response = await fetch(path, { ...options, headers });
       if (controller.signal.aborted) return;
       if (response.status === 401) { clearSession("Session expired or revoked. Sign in again."); return; }
       if (typeof selected === "object" && response.status === 404) { setMessage(selected.page === "survey" ? "This planet is no longer visible." : "This system is no longer visible."); return; }
@@ -184,7 +188,8 @@ function Home() {
         if (!isRaceProfile(data)) throw new Error();
         setProfile(data);
       } else if (typeof selected === "object" && selected.page === "system") {
-        if (!isSystemMap(data) || data.id !== selected.system || !data.planets.every((p, i) => p.orbit === i + 1)) throw new Error();
+        if (!isSystemMap(data) || data.id !== selected.system || !data.planets.every((p, i) =>
+          p.orbit === i + 1 && (!p.known || p.type === undefined || p.type === p.known.type))) throw new Error();
         setSystem(data);
       } else if (typeof selected === "object") {
         if (!surveyForOrbit(data, selected.orbit, selected.system)) throw new Error();

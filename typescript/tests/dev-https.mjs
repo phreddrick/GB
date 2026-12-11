@@ -123,7 +123,7 @@ export async function checkDevHTTPS(fixture, players, placements, playerURL, lis
         await checkConsoleHome(page, player.name, placements[i].player_num, consoleFrames);
         prior = await checkCommandCompletion(page, system, placements[i].government_ship, true);
       }
-      await checkPlayerDisplays(page, fixture.url, player, placements[i], system.name);
+      await checkPlayerDisplays(page, fixture.url, player, placements[i], system);
       const planet = system.planets.find(p => p.home);
       const survey = page.waitForResponse(fixture.url + "/api/v1/me/home-system/planets/" + planet.orbit + "/surface");
       await page.getByRole("button", {name: `Survey ${planet.name}, orbit ${planet.orbit}`, exact:true}).click();

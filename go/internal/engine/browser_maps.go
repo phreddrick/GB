@@ -18,7 +18,8 @@ type SystemMap struct {
 
 type Orbit struct {
 	Orbit int `json:"orbit"`
-	// Unknown orbits have no available planet details.
+	// Type is opt-in. Known details still require planet exploration.
+	Type  string         `json:"type,omitempty"`
 	Known *PlanetDetails `json:"known"`
 }
 

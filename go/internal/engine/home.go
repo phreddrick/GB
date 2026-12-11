@@ -21,6 +21,7 @@ type HomeSystem struct {
 }
 
 type HomePlanet struct {
+	Type    string `json:"type,omitempty"`
 	Orbit   int    `json:"orbit"` // one-based, matching the game's displayed orbit
 	Name    string `json:"name"`
 	Home    bool   `json:"home"`

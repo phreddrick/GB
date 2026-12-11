@@ -11,7 +11,7 @@ import (
 
 // HomeSystem validates current authority and copies the view at the same actor
 // admission. Login scope and the mutable working directory are not read here.
-func (s *State) HomeSystem(ctx context.Context, ident gbnet.Identity) (engine.HomeView, error) {
+func (s *State) HomeSystem(ctx context.Context, ident gbnet.Identity, includeTypes bool) (engine.HomeView, error) {
 	return call(s, ctx, opHomeSystem, func() (engine.HomeView, error) {
 		star, err := s.visibleHomeStar(ident)
 		if err != nil {
@@ -32,8 +32,12 @@ func (s *State) HomeSystem(ctx context.Context, ident gbnet.Identity) (engine.Ho
 			pl := s.exploredPlanet(ident.PlayerNum, star, i)
 			if pl != nil {
 				visibleOrbits[pl.PlanetNum] = name
-				system.Planets = append(system.Planets, engine.HomePlanet{Orbit: i + 1, Name: name,
-					Home: gov.HomeLevel == model.LevelPlan && int(gov.HomePlanetNum) == i, Sectors: pl.Info[ident.PlayerNum-1].NumSectsOwned})
+				planet := engine.HomePlanet{Orbit: i + 1, Name: name,
+					Home: gov.HomeLevel == model.LevelPlan && int(gov.HomePlanetNum) == i, Sectors: pl.Info[ident.PlayerNum-1].NumSectsOwned}
+				if includeTypes {
+					planet.Type = planetTypeName(pl.Type)
+				}
+				system.Planets = append(system.Planets, planet)
 			}
 		}
 		for number, sh := range s.ships {
@@ -81,12 +85,20 @@ func (s *State) visibleHomeStar(ident gbnet.Identity) (*model.Star, error) {
 	return star, nil
 }
 
-func (s *State) exploredPlanet(player int, star *model.Star, index int) *model.Planet {
+func (s *State) planetAtOrbit(star *model.Star, index int) *model.Planet {
 	if star == nil || index < 0 || index >= len(star.PlanetNames) || index >= int(star.NumPlanets) {
 		return nil
 	}
 	pl := s.planet(int(star.Number), index)
-	if pl == nil || pl.StarNum != star.Number || int(pl.PlanetNum) != index || !pl.Info[player-1].Explored {
+	if pl == nil || pl.StarNum != star.Number || int(pl.PlanetNum) != index {
+		return nil
+	}
+	return pl
+}
+
+func (s *State) exploredPlanet(player int, star *model.Star, index int) *model.Planet {
+	pl := s.planetAtOrbit(star, index)
+	if pl == nil || !pl.Info[player-1].Explored {
 		return nil
 	}
 	return pl

@@ -642,7 +642,7 @@ func (f *fakeEngine) WelcomeSession(ctx context.Context, ident Identity) (string
 	return f.WelcomeMessage(ctx, ident.PlayerNum, ident.Governor), e
 }
 
-func (f *fakeEngine) HomeSystem(context.Context, Identity) (engine.HomeView, error) {
+func (f *fakeEngine) HomeSystem(context.Context, Identity, bool) (engine.HomeView, error) {
 	return engine.HomeView{}, engine.ErrNotServing
 }
 
@@ -682,7 +682,7 @@ func (f *fakeEngine) SystemChart(ctx context.Context, ident Identity) (engine.Sy
 	return engine.SystemChart{}, nil
 }
 
-func (f *fakeEngine) SystemMap(ctx context.Context, ident Identity, number int) (engine.SystemMap, error) {
+func (f *fakeEngine) SystemMap(ctx context.Context, ident Identity, number int, includeTypes bool) (engine.SystemMap, error) {
 	return engine.SystemMap{}, nil
 }
 
