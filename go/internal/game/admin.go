@@ -31,6 +31,8 @@ const (
 	opUniverseView adminOp = "universe.view"
 	opRaceProfile  adminOp = "race.profile"
 	opPlanetSurvey adminOp = "planet.survey"
+	opBrowserMaps  adminOp = "browser.maps"
+	opBrowserHelp  adminOp = "browser.help"
 	opTest         adminOp = "test"
 )
 
@@ -66,7 +68,7 @@ func (s *State) handleAdmin(req *adminRequest) {
 		// A failed sweep invalidates a login or private read. Other operations
 		// already own their definitive result.
 		switch req.op {
-		case opAuthenticate, opWelcome, opHomeSystem, opPlanetSurvey, opUniverseView, opRaceProfile:
+		case opAuthenticate, opWelcome, opHomeSystem, opPlanetSurvey, opUniverseView, opRaceProfile, opBrowserMaps, opBrowserHelp:
 			val, err = nil, ErrHalted
 		}
 	}

@@ -16,7 +16,7 @@ func (s *State) PlanetSurvey(ctx context.Context, ident gbnet.Identity, orbit in
 		if err != nil {
 			return engine.PlanetSurvey{}, err
 		}
-		pl := s.visibleHomePlanet(ident.PlayerNum, star, orbit-1)
+		pl := s.exploredPlanet(ident.PlayerNum, star, orbit-1)
 		if pl == nil {
 			return engine.PlanetSurvey{}, engine.ErrSurveyNotFound
 		}

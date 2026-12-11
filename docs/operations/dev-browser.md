@@ -7,7 +7,8 @@ The optional entry points in `deploy/kustomize/optional/dev-browser/{platform,se
 | Species editor, options and cost | Static assets and pure Go enrollment handlers. The browser saves its draft on this origin. |
 | Server status and readiness | Existing status and readiness snapshots. |
 | Sign-in | Existing credential checks. The read-only signing key is derived from the game secret using a distinct HMAC domain and the dedicated browser host. Gameplay verification rejects these tokens, including after rollback. |
-| Home and Survey | The existing actor checks credential revision, governor, home and exploration on each read. Unknown cells reveal no foreign sectors. |
+| Home, systems and surfaces | The actor checks current credentials and race exploration. Home-relative reads also require home authority. Explored surfaces expose underlying terrain, own control, own holdings, and authorized landed ships. Unexplored orbits carry no planet details. |
+| Command help | The read token selects the caller’s permitted command catalog. A topic read supplies usage, aliases, examples and bounded local notes. |
 | Command console | A fresh password sign-in with `X-GB-Console: 1` may receive an ordinary-player ticket. It opens one same-origin `/api/v1/me/console` WebSocket. Commands use the regular game dispatcher and can mutate the world. |
 | Sign-in choices | Optional operator-supplied display labels. The default empty list enables typed sign-in. |
 

@@ -568,6 +568,273 @@
           }
         }
       }
+    },
+    "/api/v1/me/systems": {
+      "get": {
+        "operationId": "getSystemChart",
+        "description": "Stable identifiers and coordinates of explored stars.",
+        "security": [
+          {
+            "playerBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SystemChart",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemChart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected query parameters"
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked session"
+          },
+          "404": {
+            "description": "Unknown or unavailable resource"
+          },
+          "503": {
+            "description": "Game unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/me/systems/{system}": {
+      "get": {
+        "operationId": "getSystemMap",
+        "description": "All orbits of one explored star. Unknown orbits carry no planet details.",
+        "security": [
+          {
+            "playerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "system",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SystemMap",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemMap"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected query parameters"
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked session"
+          },
+          "404": {
+            "description": "Unknown or unavailable resource"
+          },
+          "503": {
+            "description": "Game unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/me/systems/{system}/planets/{orbit}/surface": {
+      "get": {
+        "operationId": "getSystemSurface",
+        "description": "Underlying terrain and caller control on one explored planet, with authorized landed ships and own holdings.",
+        "security": [
+          {
+            "playerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "system",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          },
+          {
+            "name": "orbit",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SurfaceMap",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SurfaceMap"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected query parameters"
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked session"
+          },
+          "404": {
+            "description": "Unknown or unavailable resource"
+          },
+          "503": {
+            "description": "Game unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/me/home-system/planets/{orbit}/surface": {
+      "get": {
+        "operationId": "getHomeSurface",
+        "description": "Same surface projection, resolved relative to the assigned home system.",
+        "security": [
+          {
+            "playerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orbit",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SurfaceMap",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SurfaceMap"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected query parameters"
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked session"
+          },
+          "404": {
+            "description": "Unknown or unavailable resource"
+          },
+          "503": {
+            "description": "Game unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/me/help": {
+      "get": {
+        "operationId": "getBrowserHelp",
+        "description": "Available canonical browser command names.",
+        "security": [
+          {
+            "playerBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "BrowserHelp",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserHelp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected query parameters"
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked session"
+          },
+          "404": {
+            "description": "Unknown or unavailable resource"
+          },
+          "503": {
+            "description": "Game unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/me/help/{topic}": {
+      "get": {
+        "operationId": "getBrowserHelpTopic",
+        "description": "One available command with catalog details and optional local notes.",
+        "security": [
+          {
+            "playerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "topic",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z]{1,32}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "BrowserHelp",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserHelp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected query parameters"
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked session"
+          },
+          "404": {
+            "description": "Unknown or unavailable resource"
+          },
+          "503": {
+            "description": "Game unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1782,6 +2049,320 @@
           "ap_pool",
           "available_ap",
           "durable_ap"
+        ]
+      },
+      "ChartStar": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "name": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "x",
+          "y"
+        ]
+      },
+      "SystemChart": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "stars": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "$ref": "#/components/schemas/ChartStar"
+            }
+          }
+        },
+        "required": [
+          "stars"
+        ]
+      },
+      "PlanetDetails": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "x",
+          "y"
+        ]
+      },
+      "SystemOrbit": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orbit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "known": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanetDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "orbit",
+          "known"
+        ]
+      },
+      "SystemMap": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "name": {
+            "type": "string"
+          },
+          "planets": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "$ref": "#/components/schemas/SystemOrbit"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "planets"
+        ]
+      },
+      "SurfaceCell": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "x": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 44
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18
+          },
+          "terrain": {
+            "type": "string",
+            "enum": [
+              "sea",
+              "land",
+              "mountain",
+              "gas",
+              "ice",
+              "forest",
+              "desert",
+              "plated",
+              "wasted",
+              "unknown"
+            ]
+          },
+          "controlled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "terrain",
+          "controlled"
+        ]
+      },
+      "LandedShip": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "x": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 44
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18
+          }
+        },
+        "required": [
+          "number",
+          "name",
+          "type",
+          "x",
+          "y"
+        ]
+      },
+      "SurfaceMap": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "star": {
+            "type": "string"
+          },
+          "planet": {
+            "type": "string"
+          },
+          "orbit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 45
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 19
+          },
+          "sectors": {
+            "type": "array",
+            "maxItems": 855,
+            "items": {
+              "$ref": "#/components/schemas/SurfaceCell"
+            }
+          },
+          "holdings": {
+            "$ref": "#/components/schemas/SurveyHoldings"
+          },
+          "system": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "ships": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LandedShip"
+            }
+          }
+        },
+        "required": [
+          "star",
+          "planet",
+          "orbit",
+          "width",
+          "height",
+          "sectors",
+          "holdings",
+          "system",
+          "ships"
+        ]
+      },
+      "CommandTopic": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "usage": {
+            "type": "string"
+          },
+          "details": {
+            "type": "string"
+          },
+          "example": {
+            "type": "string"
+          },
+          "aliases": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string"
+            }
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "usage",
+          "details",
+          "example",
+          "aliases",
+          "notes"
+        ]
+      },
+      "BrowserHelp": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "commands": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommandTopic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "commands",
+          "topic"
         ]
       }
     }

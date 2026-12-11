@@ -47,29 +47,27 @@ The sign-in form offers those names and **Other race…** for typed entry. With 
 
 ## Planet survey
 
-In **Home system**, select an explored planet by name. The surface map shows controlled sectors with terrain colors and symbols identified in its legend. All unlisted coordinates use the same Unknown tile. X increases to the right and Y increases downward. Focus the map and use the arrow keys to scroll on narrow screens. The table lists the zero-based coordinates and terrain of each controlled sector. Planetary holdings show the signed-in race’s population, troops and resources for this planet. **Refresh** reads a new snapshot. **Back to home system** reloads the governor’s current assignment in the same in-memory session.
+Select an explored planet from Home or its Solar system. The map colors and symbols show each sector’s underlying terrain. An outline marks your race’s control, and number badges count visible landed ships. Click a sector or focus the map and use arrow keys to inspect its coordinates, control and ships. Expand the sector list to filter the accessible table by control or landings.
 
-### Visibility and Phase 4 design
+### Visibility
 
-The Go text survey in `go/internal/game/commands_profile.go` requires exploration and reads holdings from the player’s planet-info slot. Its map also marks alien territory. The C text and client variants in `source/survey.c` and `source/map.c` can show other occupants, sector attributes and landed ships. The browser uses a narrower definition of a known sector: the caller’s race owns it at the instant of the read. The model records exploration per planet, with no per-sector exploration history. Foreign and unoccupied cells have the same representation. An explored planet with zero controlled sectors has an empty sector list.
-
-`GET /api/v1/me/home-system/planets/{orbit}/survey` accepts only a one-based home orbit (1–10). The game actor revalidates the signed credential revision, serving mode, governor’s home and star authority, and race’s exploration of the star and planet together. Governor zero and delegated governors use the same home boundary. Sectors and stockpiles belong to the race, with delegated access gated by the current star assignment. Unknown and inaccessible orbits return the same 404. Revoked credentials return 401. A paused or unavailable game returns no survey. The client discards old results while loading, on failure and on sign-out.
-
-This implements the planet-with-sectors read in the Phase 4c browser design. Go owns the projection and OpenAPI schema. The adapter uses fixed GET paths to the numeric loopback player listener. The response contains planet and star names, orbit, map dimensions, owned sector coordinates and terrain, and the caller’s three holdings. Ship data, identities of other owners and governors, and global totals stay outside the projection. The map uses local text and CSS. The command console uses the game’s separate player-command authorization. The broader mutable-read audit remains separate work. [Phase 4 migration plan](../docs/architecture/microservices-migration-plan.md)
+The game actor checks the browser credential, serving state and exploration before copying the map, race holdings and landings in one read. Exploration applies to the whole planet. Neutral and foreign cells both report `controlled: false`. Underlying terrain uses sector `Type`; temporary surface conditions do not change the fill. Landings require a living own ship, governor authorization, a matching planetary dock and in-bounds coordinates. The home-relative route also checks the governor’s home assignment. The original owned-sector `/survey` endpoint remains available to earlier clients.
 
 ## Universe and race profile
 
-After signing in, open **Universe** to chart the systems explored by your race. Select a star on the map or use the **Selected system** list with the keyboard. X increases to the right and Y increases upward. The chart fits the explored coordinates and centers a lone system.
+After signing in, open **Universe** to chart the systems explored by your race. Click a star to open its system, or select it in the keyboard-accessible list and choose **Open system**. X increases to the right and Y increases upward. The chart fits the explored coordinates and centers a lone system. Explored planets show names, types and relative positions. An unexplored orbit shows only its orbit number and exploration status.
 
 **Race profile** shows the signed-in race’s current standing and species attributes. Its emblem is generated from the player number and stays the same as statistics change. Moving between these views, Home and Survey keeps the console connection, scope and transcript.
 
-The loopback browser adapter and private browser listener serve `GET /api/v1/me/universe` and `GET /api/v1/me/race-profile` with a browser read token. The actor rechecks the session and serving state before each read. Exploration is race-wide, including for delegated governors; the map exposes only names and coordinates of explored stars. The profile endpoint always selects the authenticated player.
+The loopback browser adapter and private browser listener serve the numbered chart at `GET /api/v1/me/systems`, system and surface reads beneath it, and `GET /api/v1/me/race-profile` with a browser read token. The actor rechecks the session and serving state before each read. Exploration is race-wide, including for delegated governors; the map exposes only names and coordinates of explored stars. The profile endpoint always selects the authenticated player.
 
 ## Command console
 
 Build the adapter, engine and client from the same checkout. Start a disposable local game and the adapter as above, then sign in at `/game/home/` with an enrolled ordinary race and governor. In **Command console**, type `who` and press Enter or **Send**. The reply starts with the player and governor columns. Try `cs /`, open a planet in Survey and enter `survey`: the game reports that the current command scope must be a planet. The Home/Survey page selection and the game command scope are independent. Gameplay commands can change the disposable world.
 
 The console shows the current command scope and the AP available in its pool. **Saved AP** appears when the stored balance differs or is unavailable. Changing the displayed page keeps the same command scope. Older servers can still serve replies without the scope display.
+
+Use **Help** to browse the available command index and select a topic. Usage, aliases, examples and local notes come from the game’s help catalog. Opening Help reads the catalog independently of the command socket. Esc or Close returns focus to Help. Use **Sign out** to leave the web session.
 
 The console accepts one command at a time. Server replies keep their spacing and line order. Game notices appear separately, including while a command is pending. A screen reader announces new notices and each completed reply without moving focus. The transcript keeps the latest 65,536 UTF-16 code units of replies. The notice list keeps the eight most recent notices, each limited to the latest 8,192 units.
 

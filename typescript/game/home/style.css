@@ -28,12 +28,14 @@
 .survey-header p, .survey-header h2 { margin: .25rem 0; }
 .survey-header h2 { font: 2rem Georgia, serif; overflow-wrap: anywhere; }
 .survey-surface { min-width: 0; }
-.surface-guide { margin: -.5rem 0 .8rem; color: #b5cac2; font-size: .9rem; }
+.survey-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; margin-bottom: .75rem; }
+.survey-heading h2, .survey-heading p { margin: 0; }
+.surface-guide { margin: .65rem 0; color: #b5cac2; font-size: .9rem; }
 .surface-scroll { overflow-x: auto; padding: .55rem; border: 1px solid var(--line); border-radius: .3rem; background: #101918; }
-.surface-chart { --sector-size: 1.3rem; display: grid; gap: 2px; width: max-content; }
+.surface-chart { --sector-size: 1.75rem; display: grid; gap: 2px; width: max-content; }
 .surface-row { display: grid; grid-auto-flow: column; grid-auto-columns: var(--sector-size); gap: 2px;
   text-align: center; align-items: center; color: #bfd0c9; font: .75rem/1.5 ui-monospace, monospace; }
-.surface-row > :first-child { position: sticky; left: 0; align-self: stretch; align-content: center; background: #101918; }
+.surface-row > :first-child { position: sticky; left: 0; z-index: 1; align-self: stretch; align-content: center; background: #101918; }
 .surface-tile { display: inline-grid; place-items: center; width: var(--sector-size); height: var(--sector-size); border-radius: .16rem;
   color: #101918; background: var(--terrain); font: bold 1rem/1 ui-monospace, monospace; }
 .tile-sea { --terrain: #4799ed; }
@@ -46,15 +48,15 @@
 .tile-plated { --terrain: #bbc7ce; }
 .tile-wasted { --terrain: #da9981; }
 .tile-unknown { --terrain: #ddd9cd; }
-.tile-unlisted { --terrain: #263530; color: #c0cfc9; border: 1px solid #71847b; }
 .surface-key { display: flex; flex-wrap: wrap; gap: .45rem 1rem; list-style: none; padding: 0; margin: .8rem 0; }
 .surface-key li { display: flex; align-items: center; gap: .35rem; font-size: .9rem; }
 .surface-key .surface-tile { width: 1.15rem; height: 1.15rem; font-size: .8rem; }
 .survey-surface table { width: 100%; text-align: left; border-collapse: collapse; }
 .survey-surface caption { text-align: left; font-weight: bold; margin: .5rem 0; }
 .survey-surface th, .survey-surface td { padding: .4rem; border-bottom: 1px solid var(--line); }
-.survey-holdings { display: grid; grid-template-columns: 1fr auto; gap: .6rem; }
-.survey-holdings dd { margin: 0; font-variant-numeric: tabular-nums; }
+.survey-holdings { display: flex; flex-wrap: wrap; gap: .5rem 2rem; }
+.survey-holdings div { gap: .5rem; padding: 0; border: 0; }
+.survey-holdings dt { color: #b5cac2; }
 
 .command-console form { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; }
 .command-console label { flex: 1 1 14rem; min-width: 0; }
@@ -81,8 +83,8 @@
 .axis-x { bottom: .3rem; right: .4rem; }
 .map-star { position: absolute; transform: translate(-50%, -50%); width: 2rem; height: 2rem; padding: 0; display: grid; place-items: center; background: transparent; border-radius: 50%; }
 .map-star span { width: .7rem; height: .7rem; transform: rotate(45deg); background: #c4e7dc; border: 1px solid #101918; }
-.map-star[aria-pressed=true] { outline: 2px solid #e5bf78; outline-offset: -3px; z-index: 1; }
-.map-star[aria-pressed=true] span { background: #ffdf9c; }
+.map-star[data-selected=true] { outline: 2px solid #e5bf78; outline-offset: -3px; z-index: 1; }
+.map-star[data-selected=true] span { background: #ffdf9c; }
 .chart-controls { flex-wrap: wrap; }
 .chart-controls label { min-width: 0; flex: 1 1 15rem; max-width: 30rem; }
 .coordinates { display: flex; gap: 1rem; flex-wrap: wrap; }
@@ -102,3 +104,19 @@
 .console-scope dt { font-size: .8rem; color: #b5cac2; }
 .console-scope dd { text-align: left; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .console-scope code { color: var(--mint); }
+
+.surface-tile { position: relative; }
+.tile-controlled { outline: 2px solid white; outline-offset: -2px; box-shadow: inset 0 0 0 4px #101918; }
+.ship-count { position: absolute; top: -.15em; right: -.12em; background: #101918; color: white; border: 1px solid white;
+  padding: 0 .18em; font: bold .65rem/1.1 ui-monospace, monospace; border-radius: .25em; }
+.survey-surface details { overflow-x: auto; }
+.survey-surface summary { cursor: pointer; }
+.survey-surface details label { margin-block: .6rem; }
+.command-help { color: inherit; background: #172522; border: 1px solid var(--line); width: min(36rem, 90vw);
+  max-height: 80vh; overflow: auto; border-radius: .6rem; }
+.command-help::backdrop { background: #07120ecc; }
+.command-help pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.command-help label { display: grid; gap: .3rem; margin-block: 1rem; }
+.surface-chart [data-cell] { cursor: pointer; }
+.surface-tile[data-selected]::after { content: ""; position: absolute; inset: -2px; border: 1px dashed currentColor; pointer-events: none; }
+.sector-inspector p { margin: .6rem 0; overflow-wrap: anywhere; }

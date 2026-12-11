@@ -398,12 +398,7 @@ func (s *State) mapStar(p, g, starNum int, sess net.Responder) {
 		if !pl.Info[p-1].Explored && !god {
 			explored = " (unexplored)"
 		}
-		planetTypes := []string{"Class M", "Asteroid", "Airless", "Iceball",
-			"Jovian", "Waterball", "Forest", "Desert"}
-		ptname := "unknown"
-		if int(pl.Type) < len(planetTypes) {
-			ptname = planetTypes[pl.Type]
-		}
+		ptname := planetTypeName(pl.Type)
 		sendf(sess, "  %d. %-10s  %-10s  pos=(%.1f,%.1f)  pop=%d%s\n",
 			i+1, star.PlanetNames[i], ptname,
 			pl.XPos, pl.YPos, pl.Popn, explored)
@@ -867,3 +862,13 @@ func (s *State) doDockOne(p, g int, sh, target *model.Ship, sess net.Responder) 
 
 // Ensure fmt is used (suppress unused import error if all funcs were stubs).
 var _ = fmt.Sprintf
+
+func planetTypeName(kind uint8) string {
+	planetTypes := []string{"Class M", "Asteroid", "Airless", "Iceball",
+		"Jovian", "Waterball", "Forest", "Desert"}
+	ptname := "unknown"
+	if int(kind) < len(planetTypes) {
+		ptname = planetTypes[kind]
+	}
+	return ptname
+}

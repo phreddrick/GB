@@ -9,7 +9,7 @@ const { components } = JSON.parse(text, (key, value) => key === "$ref"
 const ajv = new Ajv2020({ code: { source: true, esm: true } });
 const id = "urn:gb:browser";
 ajv.addSchema({ $id: id, $defs: components.schemas });
-const validators = { isOptions: "Options", isCostResponse: "CostResponse", isHomeView: "HomeView", isUniverseView: "UniverseView", isRaceProfile: "RaceProfile", isScopeStatus: "ScopeStatus", isPlanetSurvey: "PlanetSurvey", isLoginToken: "LoginToken", isLocalSignInOptions: "LocalSignInOptions" };
+const validators = { isSystemMap: "SystemMap", isSystemChart: "SystemChart", isSurfaceMap: "SurfaceMap", isBrowserHelp: "BrowserHelp", isOptions: "Options", isCostResponse: "CostResponse", isHomeView: "HomeView", isUniverseView: "UniverseView", isRaceProfile: "RaceProfile", isScopeStatus: "ScopeStatus", isPlanetSurvey: "PlanetSurvey", isLoginToken: "LoginToken", isLocalSignInOptions: "LocalSignInOptions" };
 let declarations = 'import type { components } from "./contract";\n';
 for (const [fn, schema] of Object.entries(validators)) {
   ajv.addSchema({ $ref: id + "#/$defs/" + schema }, schema);

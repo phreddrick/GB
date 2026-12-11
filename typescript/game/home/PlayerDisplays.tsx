@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { components } from "../../shared/contract";
 
-type Chart = components["schemas"]["UniverseView"];
+type Chart = components["schemas"]["SystemChart"];
 type Profile = components["schemas"]["RaceProfile"];
 
 // Fit only explored positions, preserving equal distances on both axes.
@@ -16,7 +16,7 @@ function positions(stars: Chart["stars"]) {
   }));
 }
 
-export function UniverseMap({ chart }: { chart: Chart }) {
+export function UniverseMap({ chart, open }: { chart: Chart; open: (id: number) => void }) {
   const [selected, setSelected] = useState(0);
   const { stars } = chart;
   if (!stars.length) return <section className="panel"><h2>No explored systems</h2>
@@ -28,15 +28,26 @@ export function UniverseMap({ chart }: { chart: Chart }) {
     <div className={stars.length === 1 ? "star-field single-system" : "star-field"} role="group" aria-label="Explored star positions">
       <span className="axis axis-y" aria-hidden="true">+Y ↑</span><span className="axis axis-x" aria-hidden="true">+X →</span>
       {stars.map((s, i) => <button key={i} type="button" className="map-star" style={points[i]}
-        tabIndex={-1} aria-label={`Select ${s.name} at ${s.x}, ${s.y}`} aria-pressed={i === selected}
-        onClick={() => setSelected(i)} title={s.name}><span /></button>)}
+        tabIndex={-1} aria-label={`Open ${s.name} at ${s.x}, ${s.y}`} data-selected={i === selected}
+        onClick={() => open(s.id)} title={`Open ${s.name} system`}><span /></button>)}
       <div className={"map-label" + (parseFloat(points[selected].left) > 50 ? " align-left" : "")} style={points[selected]} aria-hidden="true"><b>{star.name}</b></div>
     </div>
     <div className="chart-controls"><label>Selected system<select value={selected} onChange={e => setSelected(Number(e.target.value))}>
       {stars.map((s, i) => <option key={i} value={i}>{s.name} ({s.x}, {s.y})</option>)}
     </select></label>
+      <button onClick={() => open(star.id)}>Open {star.name} system</button>
       <dl className="coordinates" aria-label="System coordinates"><div><dt>X</dt><dd>{star.x}</dd></div><div><dt>Y</dt><dd>{star.y}</dd></div></dl>
     </div>
+  </section>;
+}
+
+export function SolarSystem({ system, select }: { system: components["schemas"]["SystemMap"]; select: (orbit: number) => void }) {
+  return <section className="panel solar-system"><div className="chart-heading"><h2>{system.name}</h2><span>{system.planets.length} orbits</span></div>
+    {system.planets.length ? <ol className="orbits">{system.planets.map(({ orbit, known }) =>
+      <li key={orbit}><span className="orbit-number">Orbit {orbit}</span>
+        {known ? <><div><button className="planet-link" aria-label={`Survey ${known.name}, orbit ${orbit}`} onClick={() => select(orbit)}>{known.name}</button>
+          <small>{known.type}</small></div><span>X {known.x.toFixed(1)} · Y {known.y.toFixed(1)}</span></> : <span>Unexplored</span>}
+      </li>)}</ol> : <p>No planets orbit this star.</p>}
   </section>;
 }
 

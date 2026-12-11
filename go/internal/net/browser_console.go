@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/phreddrick/GB/go/internal/browserapi"
 )
 
 const consolePath = "/api/v1/me/console"
@@ -75,6 +76,9 @@ func (srv *Server) registerBrowserGame(mux *http.ServeMux, origin, readDomain st
 	mux.HandleFunc("GET "+universePath, read)
 	mux.HandleFunc("GET "+profilePath, read)
 	mux.HandleFunc("GET "+surveyPattern, read)
+	for _, p := range browserapi.ReadPatterns() {
+		mux.HandleFunc("GET "+p, read)
+	}
 
 	// Leave capacity for Home, Survey and other short requests.
 	slots := make(chan struct{}, 8)

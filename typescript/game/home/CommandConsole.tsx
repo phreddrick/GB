@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from "rea
 import type { components } from "../../shared/contract";
 import { isScopeStatus } from "../../shared/validators.js";
 
+import { CommandHelp } from "./CommandHelp";
+
 const scopeProtocol = "gb.scope.v1";
 type Scope = components["schemas"]["ScopeStatus"];
 
@@ -40,7 +42,7 @@ const stateText: Record<Phase, string> = {
   uncertain: "Disconnected. The last command may have run. Sign in again to reconnect. Nothing was resent.",
 };
 
-export function CommandConsole({ ticket, endSession, maxBytes, unavailable }: { unavailable: ConsoleUnavailable; ticket: RefObject<string>; maxBytes: number; endSession: (reason: string) => void }) {
+export function CommandConsole({ token, ticket, endSession, maxBytes, unavailable }: { token: RefObject<string>; unavailable: ConsoleUnavailable; ticket: RefObject<string>; maxBytes: number; endSession: (reason: string) => void }) {
   const socket = useRef<WebSocket | null>(null);
   const [phase, setPhase] = useState<Phase>(ticket.current ? "connecting" : unavailable);
   const [scope, setScope] = useState<Scope>();
@@ -138,7 +140,7 @@ export function CommandConsole({ ticket, endSession, maxBytes, unavailable }: { 
     setCommand("");
   }
   return <section className="panel command-console" aria-labelledby="console-title">
-    <h2 id="console-title">Command console</h2>
+    <div className="chart-heading"><h2 id="console-title">Command console</h2><CommandHelp token={token} endSession={endSession} /></div>
     <p role="status">{stateText[phase]}</p>
     {scope && <ScopeReadout value={scope} />}
     {basicSocket && <p className="note">Scope and AP are unavailable on this connection.</p>}

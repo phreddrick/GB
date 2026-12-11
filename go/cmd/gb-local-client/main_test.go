@@ -144,6 +144,13 @@ func TestPrivateRoutes(t *testing.T) {
 		{"GET", "/api/v1/me/home-system/planets/11/survey", 404},
 		{"GET", "/api/v1/me/home-system/planets/01/survey", 404},
 		{"GET", "/api/v1/stars/2/planets/1/survey", 404},
+		{"GET", "/api/v1/me/systems/256", 404},
+		{"GET", "/api/v1/me/systems/01", 404},
+		{"GET", "/api/v1/me/systems/0/planets/0/surface", 404},
+		{"GET", "/api/v1/me/systems/0/planets/11/surface", 404},
+		{"GET", "/api/v1/me/help/cs?player=2", 400},
+		{"GET", "/api/v1/me/help/UPPER", 404},
+		{"POST", "/api/v1/me/systems/0", 405},
 		{"POST", "/auth/login?governor=1", 400},
 		{"POST", "/auth/login", 415},
 	} {
