@@ -20,14 +20,14 @@ The root `Dockerfile` (alpine runtime, root user, `makeuniv`/`racegen`/`gb-serve
 
 ## Pinned base images
 
-Digests are the **image index** digests (multi-platform manifest lists) as reported by the registries (Go builders refreshed 2026-11-11 UTC; distroless unchanged from 2026-10-30), so they match what `docker pull <ref>@<digest>` resolves on any platform. They were read, not invented:
+Digests are the **image index** digests (multi-platform manifest lists) as reported by the registries (Go builders refreshed 2026-12-11 UTC; distroless unchanged from 2026-10-30), so they match what `docker pull <ref>@<digest>` resolves on any platform. They were read, not invented:
 
 ```sh
 # Docker Hub (anonymous pull token)
 TOKEN=$(curl -fsS 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/golang:pull' | jq -r .token)
 curl -fsSI -H "Authorization: Bearer $TOKEN" \
   -H 'Accept: application/vnd.oci.image.index.v1+json' \
-  https://registry-1.docker.io/v2/library/golang/manifests/1.27.4-bookworm | grep -i docker-content-digest
+  https://registry-1.docker.io/v2/library/golang/manifests/1.27.5-bookworm | grep -i docker-content-digest
 # gcr.io (anonymous)
 curl -fsSI -H 'Accept: application/vnd.oci.image.index.v1+json' \
   https://gcr.io/v2/distroless/static-debian12/manifests/nonroot | grep -i docker-content-digest
@@ -35,16 +35,16 @@ curl -fsSI -H 'Accept: application/vnd.oci.image.index.v1+json' \
 
 | Image | Index digest | linux/amd64 manifest digest (informational) |
 |---|---|---|
-| `golang:1.27.4-bookworm` | `sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea` | `sha256:fb7cceb528b47141eccd9b60bf3cbd27d5ef5f8cf5b7d338bec866da495b50dc` |
-| `golang:1.27.4-alpine` (legacy root Dockerfile) | `sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf` | `sha256:ea30e25680a5470bac02b08bb0e0a735fb75bd0ab7d431b9b95ee0abef362586` |
+| `golang:1.27.5-bookworm` | `sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f` | `sha256:98a349c745bacbe5a9d82c4bdf1547eae9ce476a7e40a950b9b3fde86dc958f4` |
+| `golang:1.27.5-alpine` (legacy root Dockerfile) | `sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d` | `sha256:8880bf9b77fb0f31eaf36b526f5a11eeaa808318e3d54468af6ec8771f2229fb` |
 | `gcr.io/distroless/static-debian12:nonroot` | `sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab` | `sha256:52dcfbabb7457ea47c82f6e13af8c8a4a1d9f7b0145142b3ecab20f2b888411d` |
 
 Both Go indexes were fetched with GET and re-hashed to match the registry's
 `Docker-Content-Digest`; their amd64 manifest/config descriptor hashes and sizes
-were checked, including `GOLANG_VERSION=1.27.4` in each config. Repeat the
-registry request for `1.27.4-alpine` for the legacy builder. Full verified pins
+were checked, including `GOLANG_VERSION=1.27.5` in each config. Repeat the
+registry request for `1.27.5-alpine` for the legacy builder. Full verified pins
 and the official local toolchain checksum are in
-[`go-1.27.4-pins.json`](../../docs/testing/evidence/go-1.27.4-pins.json).
+[`go-1.27.5-pins.json`](../../docs/testing/evidence/go-1.27.5-pins.json).
 Image builds and runtime identity checks remain hosted CI work.
 
 The distroless amd64 image config (fetched the same way) declares `User: 65532`, `WorkingDir: /home/nonroot`, `SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` and no entrypoint. Distroless `nonroot` tags move; the digest does not. Bumps are a reviewed commit that updates both the digest and this table.
