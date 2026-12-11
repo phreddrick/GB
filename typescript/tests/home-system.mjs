@@ -1,3 +1,4 @@
+import { checkDenseOrbits } from "./system-orbits.mjs";
 import { checkLocalScope, checkConsoleLifecycle, checkConsoleFeedback } from "./command-console.mjs";
 import { checkPlayerDisplays, checkChartInteraction } from "./player-displays.mjs";
 import { httpsFixture, checkDevHTTPS, checkBasicConsole } from "./dev-https.mjs";
@@ -8,7 +9,8 @@ import { randomBytes } from "node:crypto";
 import { writeFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-// Two real placements using the same seeded universe as the Go acceptance suite.
+// The only two stars have eligible homeworlds in orbits 2/3 and 3/6. One is
+// always 23 columns wide, regardless of the randomized enrollment order.
 // Only this test process receives the operator credential; the browser uses player sign-in.
 export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, startAdapter, startGame, freePort }) {
   const adminPort = await freePort();
@@ -18,7 +20,7 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
     cwd: dir, encoding: "utf8", env: { GBCTL_TOKEN: token, GBCTL_SERVER: "http://" + env.GB_ADMIN_ADDR },
   });
   const fresh = await startGame(env);
-  ctl("universe", "init", "-seed", "11", "-stars", "32", "-min-planets", "2", "-max-planets", "3");
+  ctl("universe", "init", "-seed", "42", "-stars", "2", "-min-planets", "3", "-max-planets", "6");
   const gameID = JSON.parse(ctl("enroll-game-id")).game_id;
   await fresh.stop();
   const manifest = { schema_version: 1, operator_id: "browser-fixture", game_id: gameID, bootstrap_enabled: true, accounts: [] };
@@ -148,6 +150,7 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
     assert.notEqual(systems[0], systems[1]);
     assert.notEqual(emblems[0], emblems[1]);
   });
+  await t.test("ten numbered orbits preserve bearings, mobile fit and keyboard inspection", () => checkDenseOrbits(page, url));
   await t.test("exploration chart loading, empty, retry, pointer and keyboard selection on mobile", () => checkChartInteraction(page, url));
   await t.test("survey tiles preserve coordinates, unknowns, contrast and keyboard scrolling", () =>
     checkSurveyTiles(page, readURL, lastSurvey));
