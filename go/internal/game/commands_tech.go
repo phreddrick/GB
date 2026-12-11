@@ -88,14 +88,7 @@ func (s *State) cmdExamine(p, g int, args []string, sess net.Responder) {
 		return
 	}
 
-	var stype model.ShipType = model.NumShipTypes
-	for i := model.ShipType(0); i < model.NumShipTypes; i++ {
-		if int(i) < len(model.ShipLetters) &&
-			strings.EqualFold(string(model.ShipLetters[i]), letter) {
-			stype = i
-			break
-		}
-	}
+	stype := shipTypeFromLetter(letter[0])
 	if stype == model.NumShipTypes {
 		sess.Send(fmt.Sprintf("examine: unknown type '%s'.\n", letter))
 		return

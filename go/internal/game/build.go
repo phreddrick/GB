@@ -221,9 +221,9 @@ func (s *State) canBuildAtPlanet(playerNum, governor int, starNum int, planet *m
 	return true
 }
 
-// getBuildType returns the ShipType for a type letter, or -1 if invalid.
+// shipTypeFromLetter matches a case-sensitive type letter, or returns NumShipTypes if invalid.
 // Mirrors get_build_type() in build.c.
-func getBuildType(letter byte) model.ShipType {
+func shipTypeFromLetter(letter byte) model.ShipType {
 	for i := model.ShipType(0); i < model.NumShipTypes; i++ {
 		if model.ShipLetters[i] == letter {
 			return i
@@ -735,7 +735,7 @@ func (s *State) cmdBuild(p, g int, args []string, sess net.Responder) {
 			return
 		}
 		// Describe specific type
-		what := getBuildType(args[1][0])
+		what := shipTypeFromLetter(args[1][0])
 		if what >= model.NumShipTypes {
 			sess.Send("No such ship type.\n")
 			return
@@ -783,7 +783,7 @@ func (s *State) buildFromPlanet(playerNum, governor int, race *model.Race,
 		sess.Send("Build what?\n")
 		return
 	}
-	what := getBuildType(args[0][0])
+	what := shipTypeFromLetter(args[0][0])
 	if what >= model.NumShipTypes {
 		sess.Send("No such ship type.\n")
 		return
@@ -931,7 +931,7 @@ func (s *State) buildFromShip(playerNum, governor int, race *model.Race,
 			sess.Send("Build what?\n")
 			return
 		}
-		what = getBuildType(args[0][0])
+		what = shipTypeFromLetter(args[0][0])
 		if what >= model.NumShipTypes {
 			sess.Send("No such ship type.\n")
 			return
@@ -1404,7 +1404,7 @@ func (s *State) cmdMake(p, g int, args []string, sess net.Responder) {
 		return
 	}
 
-	i := getBuildType(args[0][0])
+	i := shipTypeFromLetter(args[0][0])
 	if i >= model.NumShipTypes {
 		sess.Send("Illegal ship letter.\n")
 		return
