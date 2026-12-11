@@ -34,6 +34,11 @@ type GameIface interface {
 	RaceProfile(ctx context.Context, ident Identity) (engine.RaceProfile, error)
 	PlanetSurvey(ctx context.Context, ident Identity, orbit int) (engine.PlanetSurvey, error)
 
+	SystemChart(ctx context.Context, ident Identity) (engine.SystemChart, error)
+	SystemMap(ctx context.Context, ident Identity, number int) (engine.SystemMap, error)
+	SurfaceMap(ctx context.Context, ident Identity, system *int, orbit int) (engine.SurfaceMap, error)
+	BrowserHelp(ctx context.Context, ident Identity, topic string) (engine.BrowserHelp, error)
+
 	// Command dispatch (replaces process_command in GB_server.c).
 	HandleCommand(ctx context.Context, playerNum, governor int, cmd string, sess Responder) error
 

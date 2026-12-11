@@ -396,6 +396,8 @@ type SessionInfo struct {
 }
 
 // AuthenticatedIdentity returns the immutable server-derived session authority.
+func (s *Session) BrowserConsole() bool { return s.browserConsole }
+
 func (s *Session) AuthenticatedIdentity() Identity { return s.authenticated }
 
 func (s *Session) expired() bool {

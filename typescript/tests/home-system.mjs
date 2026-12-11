@@ -117,7 +117,7 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
     assert.equal((await fetch(readURL)).status, 401);
     await signIn(players[0], false);
     await page.getByRole("alert").filter({ hasText: "Sign-in refused" }).waitFor();
-    const systems = [], emblems = [];
+    const systems = [], emblems = [], surveyWidths = [];
     for (const [i, player] of players.entries()) {
       const view = page.waitForResponse(readURL);
       await signIn(player);
@@ -136,6 +136,7 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
       if (i === 1) await checkLocalScope(page, data.system, () => ctl("segment"));
       emblems.push(await checkPlayerDisplays(page, url, player, placements[i], data.system.name));
       lastSurvey = await checkPlayerSurvey(page, readURL, data.system, await response.request().headerValue("authorization"));
+      surveyWidths.push(lastSurvey.width);
       if (i === 0) {
         if (process.env.GB_HOME_SCREENSHOT) await page.screenshot({ path: process.env.GB_HOME_SCREENSHOT, fullPage: true });
         await page.getByRole("button", { name: "Sign out" }).click();
@@ -143,6 +144,7 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
         assert.equal(await page.getByText(data.system.name, { exact: true }).count(), 0);
       }
     }
+    assert.ok(surveyWidths.includes(23), "desktop fixtures must exercise the 23-column surface");
     assert.notEqual(systems[0], systems[1]);
     assert.notEqual(emblems[0], emblems[1]);
   });

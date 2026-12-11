@@ -3,7 +3,7 @@ import { checkConsoleHome, checkConsoleSurvey } from "./command-console.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -21,10 +21,13 @@ export async function httpsFixture(t, dir, port, basic = false) {
   const { value, done } = await lines[Symbol.asyncIterator]().next();
   if (done) throw new Error("HTTPS fixture exited before startup");
   const { url, spki } = JSON.parse(value);
+  const helpDir = join(dir, "fixture-help");
+  await mkdir(helpDir, {recursive:true});
+  await writeFile(join(helpDir,"cs.txt"),"Fixture note: check your current scope before issuing orders.");
   const env = {
     GB_DEV_BROWSER_NAMESPACE: "gb-dev", GB_DEV_BROWSER_HOST: new URL(url).host,
     GB_DEV_BROWSER_ADDR: "127.0.0.1:" + port, GB_DEV_BROWSER_DIR: dir,
-    GB_DOCS_DIR: join(dir, "absent-help-files"),
+    GB_DOCS_DIR: helpDir,
     GB_DEV_BROWSER_SHA256: createHash("sha256").update(await readFile(bundle)).digest("hex"),
     GB_DEV_BROWSER_CLIENT_CIDR: "10.23.45.67/32",
   };
@@ -111,24 +114,28 @@ export async function checkDevHTTPS(fixture, players, placements, playerURL, lis
       let prior;
       if (i === 0) {
         await page.getByText("This account is not eligible for the command console.").waitFor();
+        await page.getByRole("button", {name:"Help",exact:true}).click();
+        await page.getByText("No browser commands are available for this account.").waitFor();
+        await page.keyboard.press("Escape");
         assert.equal(sockets, 0); // The bootstrap God race can still read Home.
       } else {
         prior = await checkConsoleHome(page, player.name, placements[i].player_num, consoleFrames);
       }
       await checkPlayerDisplays(page, fixture.url, player, placements[i], system.name);
       const planet = system.planets.find(p => p.home);
-      const survey = page.waitForResponse(fixture.url + "/api/v1/me/home-system/planets/" + planet.orbit + "/survey");
+      const survey = page.waitForResponse(fixture.url + "/api/v1/me/home-system/planets/" + planet.orbit + "/surface");
       await page.getByRole("button", {name: `Survey ${planet.name}, orbit ${planet.orbit}`, exact:true}).click();
       const result = await survey;
       assert.equal(result.status(), 200);
       assert.equal(result.headers()["cache-control"], "no-store");
       const map = await result.json();
       assert.equal(map.star, system.name);
-      assert.equal(map.sectors.length, planet.sectors);
+      assert.equal(map.sectors.filter(c => c.controlled).length, planet.sectors);
+      assert.deepEqual(map.ships.map(s => s.number), [placements[i].government_ship]);
       const hidden = planet.orbit === 1 ? 2 : 1;
       assert.ok(!system.planets.some(p => p.orbit === hidden));
       const refused = await page.evaluate(async ({ hidden, authorization }) => {
-        const r = await fetch("/api/v1/me/home-system/planets/" + hidden + "/survey", {
+        const r = await fetch("/api/v1/me/home-system/planets/" + hidden + "/surface", {
           headers: { Authorization: authorization },
         });
         return [r.status, r.headers.get("cache-control")];

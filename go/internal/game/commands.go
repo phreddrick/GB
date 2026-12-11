@@ -89,6 +89,10 @@ func (s *State) cmdWho(p, g int, args []string, sess net.Responder) {
 }
 
 func (s *State) cmdQuit(p, g int, args []string, sess net.Responder) {
+	if browserSession(sess) {
+		_ = sess.Send("Use Sign out to leave the browser session.\n")
+		return
+	}
 	sess.Send("\n*** Thank you for playing Galactic Bloodshed ***\n")
 	// The WebSocket goroutine will detect the closed connection.
 	type closer interface{ Close() }

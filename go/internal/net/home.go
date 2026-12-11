@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/phreddrick/GB/go/internal/browserapi"
 	"github.com/phreddrick/GB/go/internal/engine"
 	"github.com/phreddrick/GB/go/internal/model"
 )
@@ -45,6 +46,30 @@ func (srv *Server) playerViewRead(w http.ResponseWriter, r *http.Request, key []
 	var view any
 	selected := r.PathValue("orbit")
 	switch {
+	case r.URL.Path == browserapi.Chart:
+		view, err = srv.game.SystemChart(ctx, claims.identity())
+	case r.URL.Path == browserapi.Help || r.PathValue("topic") != "":
+		if !browserapi.ValidPath(r) {
+			http.NotFound(w, r)
+			return
+		}
+		view, err = srv.game.BrowserHelp(ctx, claims.identity(), r.PathValue("topic"))
+	case r.PathValue("system") != "" || strings.HasSuffix(r.URL.Path, "/surface"):
+		if !browserapi.ValidPath(r) {
+			http.NotFound(w, r)
+			return
+		}
+		var system *int
+		if raw := r.PathValue("system"); raw != "" {
+			n, _ := strconv.Atoi(raw)
+			system = &n
+		}
+		if selected != "" {
+			orbit, _ := strconv.Atoi(selected)
+			view, err = srv.game.SurfaceMap(ctx, claims.identity(), system, orbit)
+		} else {
+			view, err = srv.game.SystemMap(ctx, claims.identity(), *system)
+		}
 	case r.URL.Path == universePath:
 		view, err = srv.game.UniverseView(ctx, claims.identity())
 	case r.URL.Path == profilePath:

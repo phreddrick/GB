@@ -20,7 +20,7 @@ import (
 	"unicode"
 
 	"github.com/gorilla/websocket"
-
+	"github.com/phreddrick/GB/go/internal/browserapi"
 	"github.com/phreddrick/GB/go/internal/enrollmentapi"
 	"github.com/phreddrick/GB/go/internal/model"
 	gbnet "github.com/phreddrick/GB/go/internal/net"
@@ -92,6 +92,9 @@ func localHandler(addr string, gamePort int, dist string, timeout time.Duration,
 		{"GET", "/status"}, {"GET", "/readyz"}, {"POST", "/auth/login"}, {"GET", "/api/v1/me/home-system"},
 		{"GET", "/api/v1/me/universe"}, {"GET", "/api/v1/me/race-profile"},
 	}
+	for _, path := range browserapi.ReadPatterns() {
+		routes = append(routes, gameRoute{"GET", path})
+	}
 	for orbit := 1; orbit <= model.MaxPlanets; orbit++ {
 		routes = append(routes, gameRoute{"GET", "/api/v1/me/home-system/planets/" + strconv.Itoa(orbit) + "/survey"})
 	}
@@ -110,7 +113,11 @@ func localHandler(addr string, gamePort int, dist string, timeout time.Duration,
 				http.Error(w, "same origin required", http.StatusForbidden)
 				return
 			}
-			serveGameJSON(w, r, client, route.method, target+route.path, route.path)
+			if !browserapi.ValidPath(r) {
+				http.NotFound(w, r)
+				return
+			}
+			serveGameJSON(w, r, client, route.method, target, r.URL.Path)
 		})
 	}
 	files := http.FileServer(http.Dir(dist))
@@ -139,7 +146,7 @@ const maxGameBody = 16 << 10
 func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, method, target, path string) {
 	var payload io.Reader
 	survey := strings.HasPrefix(path, "/api/v1/me/home-system/planets/")
-	playerRead := path == "/api/v1/me/home-system" || survey || path == "/api/v1/me/universe" || path == "/api/v1/me/race-profile"
+	playerRead := strings.HasPrefix(path, "/api/v1/me/")
 	private := path == "/auth/login" || playerRead
 	if private && r.URL.RawQuery != "" {
 		http.Error(w, "unexpected query", http.StatusBadRequest)
@@ -163,6 +170,9 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 		http.Error(w, "invalid game address", http.StatusInternalServerError)
 		return
 	}
+	// Only the validated route goes in Path. The request authority comes
+	// exclusively from the adapter's fixed numeric-loopback target.
+	req.URL.Path += path
 	if path == "/auth/login" {
 		req.Header.Set("Content-Type", "application/json")
 		if r.Header.Get("X-GB-Console") == "1" {
@@ -183,7 +193,7 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if private && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusServiceUnavailable || (survey && resp.StatusCode == http.StatusNotFound)) {
+	if private && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusServiceUnavailable || (playerRead && resp.StatusCode == http.StatusNotFound)) {
 		http.Error(w, http.StatusText(resp.StatusCode), resp.StatusCode)
 		return
 	}
@@ -193,9 +203,11 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 	}
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	limit := maxGameBody
-	if survey {
+	if strings.HasSuffix(path, "/surface") {
+		limit = 8 << 20 // full terrain plus the visible landed fleet
+	} else if survey {
 		limit = 64 << 10 // at most one projected sector per surface cell
-	} else if path == "/api/v1/me/universe" {
+	} else if path == "/api/v1/me/universe" || path == browserapi.Chart {
 		limit = 64 << 10 // bounded chart of explored stars
 	} else if path == "/api/v1/me/home-system" {
 		limit = 4 << 20 // fleet lists can exceed the status payload budget

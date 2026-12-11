@@ -3,17 +3,17 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { Layout } from "../../shared/Layout";
 import type { components } from "../../shared/contract";
-import { isHomeView, isUniverseView, isRaceProfile, isLoginToken, isLocalSignInOptions } from "../../shared/validators.js";
+import { isHomeView, isSystemChart, isSystemMap, isRaceProfile, isLoginToken, isLocalSignInOptions } from "../../shared/validators.js";
 import { PlanetSurvey, surveyForOrbit } from "./PlanetSurvey";
 import { CommandConsole, type ConsoleUnavailable } from "./CommandConsole";
-import { UniverseMap, RaceProfile } from "./PlayerDisplays";
+import { UniverseMap, RaceProfile, SolarSystem } from "./PlayerDisplays";
 import "./style.css";
 
 type Login = components["schemas"]["Login"];
 type View = components["schemas"]["HomeView"];
-type Destination = "home" | "universe" | "profile" | number;
+type Destination = "home" | "universe" | "profile" | { page: "system"; system: number } | { page: "survey"; orbit: number; system?: number };
 function titleFor(page: Destination) {
-  if (typeof page === "number") return "Planet survey";
+  if (typeof page === "object") return page.page === "survey" ? "Planet survey" : "Solar system";
   return { home: "Home system", universe: "Universe", profile: "Race profile" }[page];
 }
 const privateRequest: RequestInit = { credentials: "omit", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer" };
@@ -116,15 +116,16 @@ function Home() {
   const [message, setMessage] = useState("");
   const [view, setView] = useState<View>();
   const [destination, setDestination] = useState<Destination>("home");
-  const [chart, setChart] = useState<components["schemas"]["UniverseView"]>();
+  const [system, setSystem] = useState<components["schemas"]["SystemMap"]>();
+  const [chart, setChart] = useState<components["schemas"]["SystemChart"]>();
   const [profile, setProfile] = useState<components["schemas"]["RaceProfile"]>();
-  const [survey, setSurvey] = useState<components["schemas"]["PlanetSurvey"]>();
+  const [survey, setSurvey] = useState<components["schemas"]["SurfaceMap"]>();
   const clearSession = useCallback((reason = "") => {
     window.clearTimeout(expiryTimer.current);
     ticket.current = "";
     pending.current?.abort();
     token.current = "";
-    setSignedIn(false); setView(undefined); setSurvey(undefined); setDestination("home"); setChart(undefined); setProfile(undefined); setMessage(reason); setBusy(false);
+    setSignedIn(false); setView(undefined); setSurvey(undefined); setDestination("home"); setChart(undefined); setSystem(undefined); setProfile(undefined); setMessage(reason); setBusy(false);
   }, []);
   useEffect(() => {
     // Clear the view and credentials before the browser can cache a page for Back.
@@ -138,7 +139,7 @@ function Home() {
     const controller = new AbortController();
     pending.current = controller;
     const options = { ...privateRequest, signal: controller.signal };
-    setDestination(selected); setChart(undefined); setProfile(undefined); setSurvey(undefined); setView(undefined); setMessage(""); setBusy(true);
+    setDestination(selected); setChart(undefined); setSystem(undefined); setProfile(undefined); setSurvey(undefined); setView(undefined); setMessage(""); setBusy(true);
     try {
       if (login) {
         const response = await fetch("/auth/login", { ...options, method: "POST",
@@ -163,23 +164,29 @@ function Home() {
         setSignedIn(true);
       }
       const home = "/api/v1/me/home-system";
-      const path = typeof selected === "number" ? `${home}/planets/${selected}/survey` :
-        { home, universe: "/api/v1/me/universe", profile: "/api/v1/me/race-profile" }[selected];
+      const systems = "/api/v1/me/systems";
+      let path: string;
+      if (typeof selected === "string") path = { home, universe: systems, profile: "/api/v1/me/race-profile" }[selected];
+      else if (selected.page === "system") path = systems + "/" + selected.system;
+      else path = (selected.system === undefined ? home : systems + "/" + selected.system) + "/planets/" + selected.orbit + "/surface";
       const response = await fetch(path, { ...options, headers: { Authorization: "Bearer " + token.current } });
       if (controller.signal.aborted) return;
       if (response.status === 401) { clearSession("Session expired or revoked. Sign in again."); return; }
-      if (typeof selected === "number" && response.status === 404) { setMessage("This planet is no longer visible."); return; }
+      if (typeof selected === "object" && response.status === 404) { setMessage(selected.page === "survey" ? "This planet is no longer visible." : "This system is no longer visible."); return; }
       if (!response.ok) throw new Error();
       const data: unknown = await response.json();
       if (controller.signal.aborted) return;
       if (selected === "universe") {
-        if (!isUniverseView(data)) throw new Error();
+        if (!isSystemChart(data) || new Set(data.stars.map(s => s.id)).size !== data.stars.length) throw new Error();
         setChart(data);
       } else if (selected === "profile") {
         if (!isRaceProfile(data)) throw new Error();
         setProfile(data);
-      } else if (typeof selected === "number") {
-        if (!surveyForOrbit(data, selected)) throw new Error();
+      } else if (typeof selected === "object" && selected.page === "system") {
+        if (!isSystemMap(data) || data.id !== selected.system || !data.planets.every((p, i) => p.orbit === i + 1)) throw new Error();
+        setSystem(data);
+      } else if (typeof selected === "object") {
+        if (!surveyForOrbit(data, selected.orbit, selected.system)) throw new Error();
         setSurvey(data);
       } else {
         if (!isHomeView(data)) throw new Error();
@@ -187,7 +194,7 @@ function Home() {
       }
     } catch {
       if (!controller.signal.aborted) {
-        if (typeof selected === "number") setMessage("Survey unavailable. Retry to load a fresh view.");
+        if (typeof selected === "object" && selected.page === "survey") setMessage("Survey unavailable. Retry to load a fresh view.");
         else setMessage(token.current ? titleFor(selected) + " unavailable. Retry to load a fresh view." : "Sign-in service unavailable. Try again.");
       }
     } finally {
@@ -198,17 +205,20 @@ function Home() {
     <div className="session-bar"><nav className="player-views" aria-label="Signed-in views">{(["home", "universe", "profile"] as const).map(page =>
       <button key={page} aria-current={destination === page ? "page" : undefined} onClick={() => void request(page)}>{titleFor(page)}</button>
     )}</nav>
-    <span>{typeof destination === "number" && <button className="planet-link" onClick={() => void request()}>Back to home system</button>}{view && <>{view.race} · Governor {view.governor}</>}</span><div>
+    <span>{typeof destination === "object" && <button className="planet-link" onClick={() => void request(
+      destination.page === "system" ? "universe" : destination.system === undefined ? "home" : { page: "system", system: destination.system }
+    )}>{destination.page === "system" ? "Back to universe" : destination.system === undefined ? "Back to home system" : "Back to solar system"}</button>}{view && <>{view.race} · Governor {view.governor}</>}</span><div>
       <button disabled={busy} onClick={() => void request(destination)}>{message ? "Retry" : "Refresh"}</button>
       <button className="secondary" onClick={() => clearSession()}>Sign out</button>
     </div></div>
     {busy && <p role="status">{`Reading ${titleFor(destination).toLowerCase()}…`}</p>}
     {message && <p role="alert" className="problem">{message}</p>}
-    {view && <SystemView view={view} select={n => void request(n)} />}
+    {view && <SystemView view={view} select={orbit => void request({ page: "survey", orbit })} />}
+    {system && <SolarSystem system={system} select={orbit => void request({ page: "survey", system: system.id, orbit })} />}
     {survey && <PlanetSurvey survey={survey} />}
-    {chart && <UniverseMap chart={chart} />}
+    {chart && <UniverseMap chart={chart} open={id => void request({ page: "system", system: id })} />}
     {profile && <RaceProfile profile={profile} />}
-    <CommandConsole ticket={ticket} unavailable={consoleUnavailable} maxBytes={maxBytes} endSession={clearSession} />
+    <CommandConsole token={token} ticket={ticket} unavailable={consoleUnavailable} maxBytes={maxBytes} endSession={clearSession} />
   </> : <SignIn busy={busy} message={message} submit={login => void request("home", login)} />}</Layout>;
 }
 createRoot(document.getElementById("root")!).render(<Home />);

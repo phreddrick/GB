@@ -29,7 +29,7 @@ func (s *State) HomeSystem(ctx context.Context, ident gbnet.Identity) (engine.Ho
 			if i >= int(star.NumPlanets) {
 				break
 			}
-			pl := s.visibleHomePlanet(ident.PlayerNum, star, i)
+			pl := s.exploredPlanet(ident.PlayerNum, star, i)
 			if pl != nil {
 				visibleOrbits[pl.PlanetNum] = name
 				system.Planets = append(system.Planets, engine.HomePlanet{Orbit: i + 1, Name: name,
@@ -81,7 +81,7 @@ func (s *State) visibleHomeStar(ident gbnet.Identity) (*model.Star, error) {
 	return star, nil
 }
 
-func (s *State) visibleHomePlanet(player int, star *model.Star, index int) *model.Planet {
+func (s *State) exploredPlanet(player int, star *model.Star, index int) *model.Planet {
 	if star == nil || index < 0 || index >= len(star.PlanetNames) || index >= int(star.NumPlanets) {
 		return nil
 	}

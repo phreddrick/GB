@@ -1,6 +1,7 @@
 package game
 
 import (
+	"context"
 	"io"
 	"os"
 	"sort"
@@ -8,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/phreddrick/GB/go/internal/engine"
 	"github.com/phreddrick/GB/go/internal/net"
 )
 
@@ -16,23 +18,44 @@ const maxLocalHelpBytes = 2048
 func (s *State) cmdHelp(player, governor int, args []string, sess net.Responder) {
 	switch len(args) {
 	case 0:
-		_ = sess.Send(s.commandHelpIndex(player, governor))
+		_ = sess.Send(s.formatHelpIndex(player, governor, browserSession(sess)))
 	case 1:
+		if browserSession(sess) {
+			resolved := resolvePlayerCommand(args[0])
+			if resolved.spec != nil && !browserHelpCommand(resolved.spec) {
+				_ = sess.Send("Unavailable in the browser console. Use Help for available commands.\n")
+				return
+			}
+		}
 		_ = sess.Send(s.commandHelpTopic(player, governor, args[0]))
 	default:
 		_ = sess.Send("Usage: help [command]\n")
 	}
 }
 
-func (s *State) commandHelpIndex(player, governor int) string {
-	var names []string
+func browserSession(sess net.Responder) bool {
+	b, ok := sess.(interface{ BrowserConsole() bool })
+	return ok && b.BrowserConsole()
+}
+
+func browserHelpCommand(spec *commandSpec) bool {
+	return spec.name != "quit" && spec.access != godOnly && !playerHelp[spec.name].limited
+}
+
+func (s *State) helpNames(player, governor int, browser bool) []string {
+	names := []string{}
 	for i := range playerCommands {
 		spec := &playerCommands[i]
-		if topic, ok := playerHelp[spec.name]; ok && !topic.limited && s.helpRefusal(spec, player, governor) == "" {
+		if topic, ok := playerHelp[spec.name]; ok && !topic.limited && (!browser || browserHelpCommand(spec)) && s.helpRefusal(spec, player, governor) == "" {
 			names = append(names, spec.name)
 		}
 	}
 	sort.Strings(names)
+	return names
+}
+
+func (s *State) formatHelpIndex(player, governor int, browser bool) string {
+	names := s.helpNames(player, governor, browser)
 	var out strings.Builder
 	out.WriteString("Available commands:\n")
 	width := 0
@@ -73,15 +96,7 @@ func (s *State) commandHelpTopic(player, governor int, word string) string {
 	}
 	var out strings.Builder
 	out.WriteString("Usage: " + topic.usage + "\n" + topic.details + "\n")
-	var aliases []string
-	if spec.alias != "" {
-		aliases = append(aliases, spec.alias)
-	}
-	for _, shortcut := range playerCommandShortcuts {
-		if shortcut.target == spec.name {
-			aliases = append(aliases, shortcut.word)
-		}
-	}
+	aliases := helpAliases(spec)
 	if len(aliases) > 0 {
 		out.WriteString("Aliases: " + strings.Join(aliases, ", ") + "\n")
 	}
@@ -178,4 +193,42 @@ func readLocalHelpNote(root *os.Root, filename string) string {
 		}
 	}
 	return strings.TrimSpace(text)
+}
+
+func helpAliases(spec *commandSpec) []string {
+	aliases := []string{}
+	if spec.alias != "" {
+		aliases = append(aliases, spec.alias)
+	}
+	for _, shortcut := range playerCommandShortcuts {
+		if shortcut.target == spec.name {
+			aliases = append(aliases, shortcut.word)
+		}
+	}
+	return aliases
+}
+
+func (s *State) BrowserHelp(ctx context.Context, id net.Identity, name string) (engine.BrowserHelp, error) {
+	return call(s, ctx, opBrowserHelp, func() (engine.BrowserHelp, error) {
+		if err := s.authorizeBrowserRead(id); err != nil {
+			return engine.BrowserHelp{}, err
+		}
+		v := engine.BrowserHelp{Commands: []string{}}
+		// God accounts cannot acquire a browser command ticket.
+		if !id.God {
+			v.Commands = s.helpNames(id.PlayerNum, id.Governor, true)
+		}
+		if name == "" {
+			return v, nil
+		}
+		i := sort.SearchStrings(v.Commands, name)
+		if i == len(v.Commands) || v.Commands[i] != name {
+			return engine.BrowserHelp{}, engine.ErrSurveyNotFound
+		}
+		spec := resolvePlayerCommand(name).spec
+		aliases := helpAliases(spec)
+		topic := playerHelp[name]
+		v.Topic = &engine.CommandTopic{Name: name, Usage: topic.usage, Details: topic.details, Example: topic.example, Aliases: aliases, Notes: localHelpNote(s.cfg.DocsDir, append([]string{name}, aliases...))}
+		return v, nil
+	})
 }

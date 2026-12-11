@@ -677,3 +677,19 @@ func TestHomeRouteLoopbackOnly(t *testing.T) {
 		}
 	}
 }
+
+func (f *fakeEngine) SystemChart(ctx context.Context, ident Identity) (engine.SystemChart, error) {
+	return engine.SystemChart{}, nil
+}
+
+func (f *fakeEngine) SystemMap(ctx context.Context, ident Identity, number int) (engine.SystemMap, error) {
+	return engine.SystemMap{}, nil
+}
+
+func (f *fakeEngine) SurfaceMap(ctx context.Context, ident Identity, system *int, orbit int) (engine.SurfaceMap, error) {
+	return engine.SurfaceMap{}, nil
+}
+
+func (f *fakeEngine) BrowserHelp(ctx context.Context, ident Identity, topic string) (engine.BrowserHelp, error) {
+	return engine.BrowserHelp{}, nil
+}

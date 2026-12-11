@@ -175,6 +175,18 @@ func TestDevBrowserBoundary(t *testing.T) {
 		r.Header.Set("X-Real-IP", "10.1.2.4")
 		serve(r, 403)
 	}
+	for _, path := range []string{"/api/v1/me/systems", "/api/v1/me/systems/0", "/api/v1/me/systems/0/planets/1/surface", "/api/v1/me/home-system/planets/1/surface", "/api/v1/me/help", "/api/v1/me/help/cs"} {
+		serve(req("GET", path, ""), 401)
+		serve(req("POST", path, "{}"), 405)
+		r := req("GET", path, "")
+		r.Header.Set("Origin", "https://elsewhere.test")
+		serve(r, 403)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req("GET", path, ""))
+		if rec.Code != 404 {
+			t.Errorf("standard listener exposed %s", path)
+		}
+	}
 	serve(req("POST", "/api/v1/me/home-system", "{}"), 405)
 	serve(req("POST", "/api/enroll", "{}"), 404)
 	for _, change := range []func(*http.Request){

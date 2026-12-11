@@ -8,20 +8,49 @@ export async function checkPlayerDisplays(page, base, player, placement, homeNam
   const transcript = await log.count() ? await log.textContent() : null;
   const scope = page.getByLabel("Command scope and action points");
   const beforeScope = transcript === null ? null : await scope.textContent();
-  const universe = page.waitForResponse(base + "/api/v1/me/universe");
+  const universe = page.waitForResponse(base + "/api/v1/me/systems");
   await openView(page, "Universe");
   const response = await universe;
   assert.equal(response.status(), 200);
   assert.equal(response.headers()["cache-control"], "no-store");
   const { stars } = await response.json();
   assert.deepEqual(stars.map(s => s.name), [homeName]); // Exactly one explored star per fixture race.
-  assert.deepEqual(Object.keys(stars[0]).sort(), ["name", "x", "y"]);
+  assert.deepEqual(Object.keys(stars[0]).sort(), ["id", "name", "x", "y"]);
   const picker = page.getByLabel("Selected system");
   await picker.waitFor();
   if (beforeScope !== null) assert.equal(await scope.textContent(), beforeScope);
   assert.deepEqual(await picker.locator("option").allTextContents(), [`${homeName} (${stars[0].x}, ${stars[0].y})`]);
-  assert.equal(await page.getByRole("button", { name: /^Select .* at / }).count(), 1);
+  assert.equal(await page.getByRole("button", { name: /^Open .* at / }).count(), 1);
   if (process.env.GB_UNIVERSE_SCREENSHOT) await page.screenshot({ path: process.env.GB_UNIVERSE_SCREENSHOT });
+  const detail = page.waitForResponse(base + "/api/v1/me/systems/" + stars[0].id);
+  await page.getByRole("button", { name: "Open " + homeName + " system" }).press("Enter");
+  const system = await (await detail).json();
+  assert.equal(system.id, stars[0].id);
+  assert.ok(system.planets.length >= 2);
+  assert.deepEqual(system.planets.map(p => p.orbit), system.planets.map((_, i) => i + 1));
+  const known = system.planets.filter(p => p.known);
+  assert.equal(known.length, 1);
+  const denied = await page.evaluate(async ({id,orbit,auth}) => {
+    const requests = [`systems/${id}`, `systems/${id}/planets/1/surface`,
+      `systems/${(id+255)%256}/planets/${orbit}/surface`, "help/shout", "help/quit"];
+    return Promise.all(requests.map(async path => {
+      const res = await fetch("/api/v1/me/" + path, {headers:{Authorization:auth}});
+      return [res.status, res.headers.get("cache-control"), await res.text()];
+    }));
+  }, {id:(stars[0].id+1)%256,orbit:system.planets.find(p => p.known === null).orbit,auth:await response.request().headerValue("authorization")});
+  assert.ok(denied.every(([status,cache,body]) => status === 404 && cache === "no-store" && body === denied[0][2]));
+  await page.getByText("Unexplored", { exact: true }).first().waitFor();
+  assert.equal(await page.getByText("Unexplored", { exact: true }).count(), system.planets.length - 1);
+  await page.getByRole("button", {name: "Survey " + known[0].known.name + ", orbit " + known[0].orbit}).click();
+  await page.getByRole("heading", {name:"Planetary holdings"}).waitFor();
+  if (transcript !== null) {
+    assert.equal(await log.textContent(), transcript);
+    assert.equal(await scope.textContent(), beforeScope);
+  }
+  await page.getByRole("button", {name:"Back to solar system"}).click();
+  await page.getByText("Unexplored", {exact:true}).first().waitFor();
+  await page.getByRole("button", {name:"Back to universe"}).click();
+  await picker.waitFor();
   const profile = page.waitForResponse(base + "/api/v1/me/race-profile");
   await openView(page, "Race profile");
   const result = await profile;
@@ -51,7 +80,7 @@ export async function checkPlayerDisplays(page, base, player, placement, homeNam
 }
 
 export async function checkChartInteraction(page, base) {
-  const path = base + "/api/v1/me/universe";
+  const path = base + "/api/v1/me/systems";
   const viewport = page.viewportSize();
   await page.setViewportSize({ width: 375, height: 720 });
   try {
@@ -67,19 +96,20 @@ export async function checkChartInteraction(page, base) {
     await page.route(path, route => route.fulfill({ json: { stars: [{ name: "Incomplete" }] } }), { times: 1 });
     await page.getByRole("button", { name: "Refresh" }).click();
     await page.getByRole("alert").filter({ hasText: "Universe unavailable" }).waitFor();
-    const stars = [{ name: "West", x: -120, y: -10 }, { name: "North", x: 10, y: 80 }];
+    const stars = [{ id: 2, name: "West", x: -120, y: -10 }, { id: 17, name: "North", x: 10, y: 80 }];
     await page.route(path, route => route.fulfill({ json: { stars } }), { times: 1 });
     await page.getByRole("button", { name: "Retry" }).click();
     const picker = page.getByLabel("Selected system");
     await picker.focus();
     await page.keyboard.press("ArrowDown");
-    const north = page.getByRole("button", { name: "Select North at 10, 80" });
-    const west = page.getByRole("button", { name: "Select West at -120, -10" });
-    assert.equal(await north.getAttribute("aria-pressed"), "true");
+    const north = page.getByRole("button", { name: "Open North at 10, 80" });
+    const west = page.getByRole("button", { name: "Open West at -120, -10" });
+    assert.equal(await north.getAttribute("data-selected"), "true");
     const a = await north.boundingBox(), b = await west.boundingBox();
     assert.ok(a.x > b.x && a.y < b.y);
+    await page.route(path + "/2", route => route.fulfill({json:{id:2,name:"West",planets:[]}}), {times:1});
     await west.click();
-    assert.equal(await picker.inputValue(), "0");
+    await page.getByText("No planets orbit this star.").waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await openView(page, "Race profile");
     await page.getByRole("img", { name: /race emblem$/ }).waitFor();
