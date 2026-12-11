@@ -7,7 +7,7 @@ import unittest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = "1.27.4"
+VERSION = "1.27.5"
 
 
 class ToolchainPins(unittest.TestCase):
@@ -30,7 +30,7 @@ class ToolchainPins(unittest.TestCase):
                     self.assertIs(step["with"]["check-latest"], False)
 
     def test_docker_tags_digests_and_version_assertions(self):
-        evidence = json.loads((ROOT / "docs/testing/evidence/go-1.27.4-pins.json").read_text())
+        evidence = json.loads((ROOT / "docs/testing/evidence/go-1.27.5-pins.json").read_text())
         self.assertEqual([r["image"] for r in evidence["images"]],
                          [f"golang:{VERSION}-bookworm", f"golang:{VERSION}-alpine"])
         for name, record in zip(("deploy/docker/Dockerfile", "Dockerfile"), evidence["images"]):

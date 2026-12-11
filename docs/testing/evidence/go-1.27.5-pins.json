@@ -1,0 +1,31 @@
+{
+  "retrieved_at_utc": "2026-12-11T02:18:33.662736+00:00",
+  "registry": "https://registry-1.docker.io/v2/library/golang",
+  "go_download": {
+    "filename": "go1.27.5.linux-amd64.tar.gz",
+    "os": "linux",
+    "arch": "amd64",
+    "version": "go1.27.5",
+    "sha256": "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91",
+    "size": 70771336,
+    "kind": "archive"
+  },
+  "images": [
+    {
+      "image": "golang:1.27.5-bookworm",
+      "index_digest": "sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f",
+      "linux_amd64_manifest_digest": "sha256:98a349c745bacbe5a9d82c4bdf1547eae9ce476a7e40a950b9b3fde86dc958f4",
+      "config_digest": "sha256:88f3a581c343b45188c30d424e03da2649d5b2f05122831bc75cb592391ee85d",
+      "golang_version": "1.27.5",
+      "verification": "HTTPS registry response Docker-Content-Digest equals SHA-256 of exact manifest bytes; amd64 descriptor and config sizes/hashes match; config GOLANG_VERSION verified"
+    },
+    {
+      "image": "golang:1.27.5-alpine",
+      "index_digest": "sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d",
+      "linux_amd64_manifest_digest": "sha256:8880bf9b77fb0f31eaf36b526f5a11eeaa808318e3d54468af6ec8771f2229fb",
+      "config_digest": "sha256:6285793fca595f10821ba3ecc057f1dd3c15f9cd1fc57e751018fa18c11a86df",
+      "golang_version": "1.27.5",
+      "verification": "HTTPS registry response Docker-Content-Digest equals SHA-256 of exact manifest bytes; amd64 descriptor and config sizes/hashes match; config GOLANG_VERSION verified"
+    }
+  ]
+}
