@@ -4,7 +4,18 @@ import assert from "node:assert/strict";
 const nav = page => page.getByRole("navigation", { name: "Signed-in views" });
 const openView = (page, name) => nav(page).getByRole("button", { name, exact: true }).click();
 
-export async function checkPlayerDisplays(page, base, player, placement, homeName) {
+export async function checkPlayerDisplays(page, base, player, placement, home) {
+  const homeName = home.name;
+  const planet = home.planets.find(p => p.home);
+  // Both disposable players enroll with a Class M homeworld.
+  assert.equal(planet.type, "Class M");
+  const row = page.locator(".orbits li").filter({has:page.getByRole("button", {name:`Survey ${planet.name}, orbit ${planet.orbit}`,exact:true})});
+  await row.getByText("Homeworld", {exact:true}).waitFor();
+  await row.getByText(planet.type, {exact:true}).waitFor();
+  const icon = row.locator("button .planet-icon");
+  assert.equal(await icon.getAttribute("aria-hidden"), "true");
+  assert.ok(await icon.isVisible());
+  const homeIcon = await icon.innerHTML();
   const log = page.getByRole("log");
   const transcript = await log.count() ? await log.textContent() : null;
   const scope = page.getByLabel("Command scope and action points");
@@ -25,32 +36,40 @@ export async function checkPlayerDisplays(page, base, player, placement, homeNam
   if (process.env.GB_UNIVERSE_SCREENSHOT) await page.screenshot({ path: process.env.GB_UNIVERSE_SCREENSHOT });
   const detail = page.waitForResponse(base + "/api/v1/me/systems/" + stars[0].id);
   await page.getByRole("button", { name: "Open " + homeName + " system" }).press("Enter");
-  const system = await (await detail).json();
+  const mapResponse = await detail;
+  assert.equal(await mapResponse.request().headerValue("x-gb-orbit-types"), "1");
+  const system = await mapResponse.json();
   assert.equal(system.id, stars[0].id);
   assert.ok(system.planets.length >= 2);
   assert.deepEqual(system.planets.map(p => p.orbit), system.planets.map((_, i) => i + 1));
   const known = system.planets.filter(p => p.known);
   assert.equal(known.length, 1);
+  const auth = await response.request().headerValue("authorization");
+  const legacy = await page.evaluate(async ({url,auth}) => {
+    const r = await fetch(url, {headers:{Authorization:auth}});
+    return {status:r.status, map:await r.json()};
+  }, {url:mapResponse.url(), auth});
+  assert.equal(legacy.status, 200);
+  assert.deepEqual(legacy.map, {...system, planets:system.planets.map(({orbit, known}) => ({orbit, known}))});
+  assert.equal(system.planets.find(p => p.known).type, known[0].known.type);
   const denied = await page.evaluate(async ({id,orbit,auth}) => {
     const requests = [`systems/${id}`, `systems/${id}/planets/1/surface`,
       `systems/${(id+255)%256}/planets/${orbit}/surface`, "help/shout", "help/quit"];
     return Promise.all(requests.map(async path => {
-      const res = await fetch("/api/v1/me/" + path, {headers:{Authorization:auth}});
+      const res = await fetch("/api/v1/me/" + path, {headers:{Authorization:auth, "X-GB-Orbit-Types":"1"}});
       return [res.status, res.headers.get("cache-control"), await res.text()];
     }));
-  }, {id:(stars[0].id+1)%256,orbit:system.planets.find(p => p.known === null).orbit,auth:await response.request().headerValue("authorization")});
+  }, {id:(stars[0].id+1)%256,orbit:system.planets.find(p => p.known === null).orbit,auth});
   assert.ok(denied.every(([status,cache,body]) => status === 404 && cache === "no-store" && body === denied[0][2]));
-  await inspectRealOrbits(page, system);
-  const surface = page.waitForResponse(base + "/api/v1/me/systems/" + system.id + "/planets/" + known[0].orbit + "/surface");
-  await page.getByRole("button", {name: "Survey " + known[0].known.name + ", orbit " + known[0].orbit}).click();
-  assert.equal((await surface).status(), 200);
-  await page.getByRole("heading", {name:"Planetary holdings"}).waitFor();
-  if (transcript !== null) {
-    assert.equal(await log.textContent(), transcript);
-    assert.equal(await scope.textContent(), beforeScope);
-  }
-  await page.getByRole("button", {name:"Back to solar system"}).click();
-  await page.getByRole("group", {name:"Planet orbits"}).waitFor();
+  const legacyHome = await page.evaluate(async ({base,auth}) =>
+    (await fetch(base + "/api/v1/me/home-system", {headers:{Authorization:auth}})).json(), {base,auth});
+  assert.deepEqual(legacyHome.system, {...home, planets:home.planets.map(({type,...rest}) => rest)});
+  await inspectRealOrbits(page, system, mapResponse.url(), homeIcon, async () => {
+    if (transcript !== null) {
+      assert.equal(await log.textContent(), transcript);
+      assert.equal(await scope.textContent(), beforeScope);
+    }
+  });
   await page.getByRole("button", {name:"Back to universe"}).click();
   await picker.waitFor();
   const profile = page.waitForResponse(base + "/api/v1/me/race-profile");

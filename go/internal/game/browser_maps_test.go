@@ -62,22 +62,46 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 	if _, err := f.state.SurfaceMap(ctx, id, &star, orbit); !errors.Is(err, engine.ErrSurveyNotFound) {
 		t.Fatal("unexplored star surface", err)
 	}
-	if _, err := f.state.SystemMap(ctx, id, star); !errors.Is(err, engine.ErrSurveyNotFound) {
+	if _, err := f.state.SystemMap(ctx, id, star, true); !errors.Is(err, engine.ErrSurveyNotFound) {
 		t.Fatal("unexplored star", err)
 	}
 	onEnrollmentActor(t, f, func() {
 		f.state.stars[star].SetExplored(b.Player)
 		f.state.planet(star, orbit-1).Info[b.Player-1].Explored = false
 	})
-	unexplored, err := f.state.SystemMap(ctx, id, star)
+	unexplored, err := f.state.SystemMap(ctx, id, star, true)
 	if err != nil || len(unexplored.Planets) != 2 || unexplored.Planets[0].Known != nil || unexplored.Planets[1].Known != nil {
 		t.Fatal(unexplored, err)
 	}
+	// A delegated governor can see the terminal map classification, but not
+	// the explored details or surface of this other player's homeworld.
+	for _, tc := range []struct {
+		kind uint8
+		want string
+	}{{model.PlanetEarth, "Class M"}, {model.PlanetAsteroid, "Asteroid"}, {model.PlanetMars, "Airless"},
+		{model.PlanetIceball, "Iceball"}, {model.PlanetGasGiant, "Jovian"}, {model.PlanetWater, "Waterball"},
+		{model.PlanetForest, "Forest"}, {model.PlanetDesert, "Desert"}, {255, "unknown"}} {
+		onEnrollmentActor(t, f, func() { f.state.planet(star, orbit-1).Type = tc.kind })
+		system, err := f.state.SystemMap(ctx, id, star, true)
+		if err != nil || system.Planets[orbit-1] != (engine.Orbit{Orbit: orbit, Type: tc.want}) {
+			t.Fatalf("type-only orbit %s: %v, %v", tc.want, system, err)
+		}
+	}
+	if _, err := f.state.SurfaceMap(ctx, id, &star, orbit); !errors.Is(err, engine.ErrSurveyNotFound) {
+		t.Fatal("type-only planet returned a surface", err)
+	}
+	legacy, err := f.state.SystemMap(ctx, id, star, false)
+	if err != nil || legacy.Planets[orbit-1] != (engine.Orbit{Orbit: orbit}) {
+		t.Fatal("legacy orbit", legacy, err)
+	}
 	onEnrollmentActor(t, f, func() { f.state.planet(star, orbit-1).Info[b.Player-1].Explored = true })
 	before := actorEnrollmentSnapshot(t, f)
-	sys, err := f.state.SystemMap(ctx, id, star)
+	sys, err := f.state.SystemMap(ctx, id, star, true)
 	if err != nil || len(sys.Planets) != 2 || sys.Planets[orbit-1].Known == nil || sys.Planets[2-orbit].Known != nil {
 		t.Fatal(sys, err)
+	}
+	if sys.Planets[orbit-1].Type != "unknown" || sys.Planets[orbit-1].Known.Type != "unknown" {
+		t.Fatal("unknown stored kind", sys)
 	}
 	if _, err := f.state.SurfaceMap(ctx, id, &star, 3-orbit); !errors.Is(err, engine.ErrSurveyNotFound) {
 		t.Fatal("unexplored planet", err)
@@ -127,7 +151,7 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 		if !errors.Is(e, want) || chart.Stars != nil {
 			t.Fatal(chart, e)
 		}
-		system, e := f.state.SystemMap(ctx, id, star)
+		system, e := f.state.SystemMap(ctx, id, star, true)
 		if !errors.Is(e, want) || system.Planets != nil {
 			t.Fatal(system, e)
 		}
@@ -140,7 +164,23 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 			t.Fatal(h, e)
 		}
 	}
-	onEnrollmentActor(t, f, func() { f.state.setMode(ModeQuiesced) })
+	// Even a record carrying exploration/ownership from another slot must
+	// not contribute its type or details to this orbit.
+	index := a.Planet
+	var original *model.Planet
+	onEnrollmentActor(t, f, func() { original = f.state.planets[a.Star][index] })
+	for _, bad := range []*model.Planet{nil, {StarNum: b.Star, PlanetNum: index, Type: model.PlanetForest},
+		{StarNum: a.Star, PlanetNum: index + 1, Type: model.PlanetWater}} {
+		if bad != nil {
+			bad.Info[b.Player-1].Explored = true
+		}
+		onEnrollmentActor(t, f, func() { f.state.planets[a.Star][index] = bad })
+		m, err := f.state.SystemMap(ctx, id, star, true)
+		if err != nil || m.Planets[index] != (engine.Orbit{Orbit: orbit}) {
+			t.Fatal("invalid orbit record contributed data", m, err)
+		}
+	}
+	onEnrollmentActor(t, f, func() { f.state.planets[a.Star][index] = original; f.state.setMode(ModeQuiesced) })
 	deny(ErrNotServing)
 	onEnrollmentActor(t, f, func() { f.state.setMode(ModeServing) })
 	id.Revision = "stale"

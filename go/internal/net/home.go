@@ -68,7 +68,7 @@ func (srv *Server) playerViewRead(w http.ResponseWriter, r *http.Request, key []
 			orbit, _ := strconv.Atoi(selected)
 			view, err = srv.game.SurfaceMap(ctx, claims.identity(), system, orbit)
 		} else {
-			view, err = srv.game.SystemMap(ctx, claims.identity(), *system)
+			view, err = srv.game.SystemMap(ctx, claims.identity(), *system, r.Header.Get(browserapi.OrbitTypesHeader) == "1")
 		}
 	case r.URL.Path == universePath:
 		view, err = srv.game.UniverseView(ctx, claims.identity())
@@ -82,7 +82,7 @@ func (srv *Server) playerViewRead(w http.ResponseWriter, r *http.Request, key []
 		}
 		view, err = srv.game.PlanetSurvey(ctx, claims.identity(), orbit)
 	case r.URL.Path == "/api/v1/me/home-system":
-		view, err = srv.game.HomeSystem(ctx, claims.identity())
+		view, err = srv.game.HomeSystem(ctx, claims.identity(), r.Header.Get(browserapi.OrbitTypesHeader) == "1")
 	default:
 		http.NotFound(w, r)
 		return

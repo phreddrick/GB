@@ -29,13 +29,13 @@ type GameIface interface {
 	ValidateSession(ctx context.Context, ident Identity) (bool, error)
 	WelcomeSession(ctx context.Context, ident Identity) (string, error)
 
-	HomeSystem(ctx context.Context, ident Identity) (engine.HomeView, error)
+	HomeSystem(ctx context.Context, ident Identity, includeTypes bool) (engine.HomeView, error)
 	UniverseView(ctx context.Context, ident Identity) (engine.UniverseView, error)
 	RaceProfile(ctx context.Context, ident Identity) (engine.RaceProfile, error)
 	PlanetSurvey(ctx context.Context, ident Identity, orbit int) (engine.PlanetSurvey, error)
 
 	SystemChart(ctx context.Context, ident Identity) (engine.SystemChart, error)
-	SystemMap(ctx context.Context, ident Identity, number int) (engine.SystemMap, error)
+	SystemMap(ctx context.Context, ident Identity, number int, includeTypes bool) (engine.SystemMap, error)
 	SurfaceMap(ctx context.Context, ident Identity, system *int, orbit int) (engine.SurfaceMap, error)
 	BrowserHelp(ctx context.Context, ident Identity, topic string) (engine.BrowserHelp, error)
 

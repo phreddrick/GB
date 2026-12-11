@@ -39,7 +39,7 @@ func (s *State) exploredStar(id gbnet.Identity, number int) (*model.Star, error)
 	return star, nil
 }
 
-func (s *State) SystemMap(ctx context.Context, id gbnet.Identity, number int) (engine.SystemMap, error) {
+func (s *State) SystemMap(ctx context.Context, id gbnet.Identity, number int, includeTypes bool) (engine.SystemMap, error) {
 	return call(s, ctx, opBrowserMaps, func() (engine.SystemMap, error) {
 		star, err := s.exploredStar(id, number)
 		if err != nil {
@@ -51,8 +51,14 @@ func (s *State) SystemMap(ctx context.Context, id gbnet.Identity, number int) (e
 		v := engine.SystemMap{ID: number, Name: star.Name, Planets: []engine.Orbit{}}
 		for i := 0; i < int(star.NumPlanets); i++ {
 			orbit := engine.Orbit{Orbit: i + 1}
-			if p := s.exploredPlanet(id.PlayerNum, star, i); p != nil {
-				orbit.Known = &engine.PlanetDetails{Name: star.PlanetNames[i], Type: planetTypeName(p.Type), X: p.XPos, Y: p.YPos}
+			if p := s.planetAtOrbit(star, i); p != nil {
+				kind := planetTypeName(p.Type)
+				if includeTypes {
+					orbit.Type = kind
+				}
+				if p.Info[id.PlayerNum-1].Explored {
+					orbit.Known = &engine.PlanetDetails{Name: star.PlanetNames[i], Type: kind, X: p.XPos, Y: p.YPos}
+				}
 			}
 			v.Planets = append(v.Planets, orbit)
 		}

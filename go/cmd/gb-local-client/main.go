@@ -86,7 +86,7 @@ func localHandler(addr string, gamePort int, dist string, timeout time.Duration,
 	}
 	mux.Handle("GET /api/v1/me/console", consoleProxy(addr, game, timeout))
 	// Fixed paths and methods only. Do not forward browser cookies, query
-	// strings or headers other than the home view's bearer credential.
+	// strings. Rebuild only the credentials and opt-ins used by each route.
 	type gameRoute struct{ method, path string }
 	routes := []gameRoute{
 		{"GET", "/status"}, {"GET", "/readyz"}, {"POST", "/auth/login"}, {"GET", "/api/v1/me/home-system"},
@@ -186,6 +186,9 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 			return
 		}
 		req.Header.Set("Authorization", r.Header.Get("Authorization"))
+		if (r.Pattern == browserapi.System || path == "/api/v1/me/home-system") && r.Header.Get(browserapi.OrbitTypesHeader) == "1" {
+			req.Header.Set(browserapi.OrbitTypesHeader, "1")
+		}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
