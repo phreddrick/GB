@@ -62,23 +62,29 @@ export function SolarSystem({ system, select }: { system: System; select: (orbit
               <circle r="3.4"/>
             </g>
           </svg>
-          {points.map(p => <button type="button" key={p.orbit} className="solar-planet"
-            style={{ left: (50 + p.marker.x / 2.4) + "%", top: (50 + p.marker.y / 2.4) + "%" }}
-            data-explored={!!p.known} aria-pressed={p.orbit === orbit} aria-controls="orbit-detail"
-            aria-label={`Orbit ${p.orbit}, ${p.known ? p.known.name + ", " : ""}${typeLabel(p.kind)}, ${p.known ? "explored" : "unexplored"}`}
-            onClick={() => setOrbit(p.orbit)}><PlanetIcon kind={p.kind}/><span className="planet-number">{p.orbit}</span></button>)}
+          {points.map(p => {
+            const label = p.known ? `Survey ${p.known.name}, ${typeLabel(p.kind)}, orbit ${p.orbit} (explored)`
+              : `Inspect orbit ${p.orbit}, ${typeLabel(p.kind)}, unexplored`;
+            return <button type="button" key={p.orbit} className="solar-planet"
+              style={{ left: (50 + p.marker.x / 2.4) + "%", top: (50 + p.marker.y / 2.4) + "%" }}
+              data-explored={!!p.known} data-selected={p.orbit === orbit} aria-controls={p.known ? undefined : "orbit-detail"}
+              aria-label={label} title={label} onFocus={() => setOrbit(p.orbit)}
+              onClick={() => p.known ? select(p.orbit) : setOrbit(p.orbit)}>
+              <PlanetIcon kind={p.kind}/><span className="planet-number">{p.orbit}</span>
+            </button>;
+          })}
         </div>
-        <figcaption id="solar-caption">Orbits not to scale. Dashed markers show unexplored orbits at schematic positions.</figcaption>
+        <figcaption id="solar-caption">Orbits not to scale. Select an explored planet to open Survey. Dashed markers show unexplored orbits at schematic positions.</figcaption>
       </figure>
       <div id="orbit-detail" className="orbit-detail">
-        {selected ? <><div aria-live="polite" aria-atomic="true">
+        {selected ? <div aria-live="polite" aria-atomic="true">
           <p className="orbit-number">Orbit {orbit}</p>
           <h3>{known?.name ?? "Unexplored"}</h3>
           <p className="orbit-type"><PlanetIcon kind={kind}/>{typeLabel(kind)}</p>
           {known && <dl className="coordinates" aria-label="Planet position relative to star">
             <div><dt>X</dt><dd>{known.x.toFixed(1)}</dd></div><div><dt>Y</dt><dd>{known.y.toFixed(1)}</dd></div>
           </dl>}
-        </div>{known && <button aria-label={`Survey ${known.name}, orbit ${orbit}`} onClick={() => select(orbit)}>Survey planet</button>}</>
+        </div>
           : <p>No planets orbit this star.</p>}
       </div>
     </div>

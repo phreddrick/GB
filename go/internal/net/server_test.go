@@ -642,7 +642,7 @@ func (f *fakeEngine) WelcomeSession(ctx context.Context, ident Identity) (string
 	return f.WelcomeMessage(ctx, ident.PlayerNum, ident.Governor), e
 }
 
-func (f *fakeEngine) HomeSystem(context.Context, Identity) (engine.HomeView, error) {
+func (f *fakeEngine) HomeSystem(context.Context, Identity, bool) (engine.HomeView, error) {
 	return engine.HomeView{}, engine.ErrNotServing
 }
 

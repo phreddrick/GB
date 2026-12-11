@@ -37,11 +37,14 @@ func TestHomeSystemActorProjection(t *testing.T) {
 		}
 		return result.Token
 	}
-	read := func(token string, want int) engine.HomeView {
+	read := func(token string, want int, includeTypes bool) engine.HomeView {
 		t.Helper()
 		req, err := http.NewRequest(http.MethodGet, server.URL+"/api/v1/me/home-system", nil)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if includeTypes {
+			req.Header.Set("X-GB-Orbit-Types", "1")
 		}
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
@@ -65,8 +68,8 @@ func TestHomeSystemActorProjection(t *testing.T) {
 		return view
 	}
 	token := login()
-	read("", 401)
-	read("invalid", 401)
+	read("", 401, true)
+	read("invalid", 401, true)
 	if a.Star == b.Star {
 		t.Fatal("expected independent home systems")
 	}
@@ -82,16 +85,21 @@ func TestHomeSystemActorProjection(t *testing.T) {
 			home.PlanetNames[n] = "Undisclosed"
 		}
 		home.PlanetNames[a.Planet] = "Hearth"
+		f.state.planets[a.Star][a.Planet].Type = model.PlanetGasGiant
 		// Place a foreign ship at the caller's home alongside the visible one.
 		other := f.state.ships[b.GovernmentShip]
 		other.StOrbits, other.PNumOrbits, other.Name = a.Star, a.Planet, "Private vessel"
 	})
 	before := actorEnrollmentSnapshot(t, f)
-	view := read(token, 200)
+	view := read(token, 200, true)
 	if view.Race != "operator species" || view.System == nil || view.System.Name != "Aster" ||
-		len(view.System.Planets) != 1 || view.System.Planets[0].Name != "Hearth" || !view.System.Planets[0].Home ||
+		len(view.System.Planets) != 1 || view.System.Planets[0].Name != "Hearth" || view.System.Planets[0].Type != "Jovian" || !view.System.Planets[0].Home ||
 		len(view.System.Ships) != 1 || view.System.Ships[0].Number != a.GovernmentShip {
 		t.Fatal("incorrect projection")
+	}
+	legacy := read(token, 200, false)
+	if legacy.System == nil || len(legacy.System.Planets) != 1 || legacy.System.Planets[0].Type != "" {
+		t.Fatal("unexpected legacy home planet")
 	}
 	if actorEnrollmentSnapshot(t, f) != before {
 		t.Fatal("view modified actor state")
@@ -118,14 +126,14 @@ func TestHomeSystemActorProjection(t *testing.T) {
 	surveyStatus(token, 200)
 	onEnrollmentActor(t, f, func() { f.state.races[0].Governor[0].HomeLevel = model.LevelUniv })
 	surveyStatus(token, 404)
-	if read(token, 200).System != nil {
+	if read(token, 200, true).System != nil {
 		t.Fatal("missing home selected star zero")
 	}
 	onEnrollmentActor(t, f, func() { f.state.races[0].Governor[0].Password = f.state.races[0].Password })
 	surveyStatus(token, 401)
-	read(token, 401)
+	read(token, 401, true)
 	onEnrollmentActor(t, f, func() { f.state.races[0].Governor[0].Active = false })
-	read(token, 401)
+	read(token, 401, true)
 }
 
 func TestHomeSystemDuringUpdates(t *testing.T) {
@@ -145,14 +153,14 @@ func TestHomeSystemDuringUpdates(t *testing.T) {
 	go func() { update <- f.state.TriggerUpdate(ctx) }()
 	<-entered
 	wait, stopWaiting := context.WithTimeout(ctx, 50*time.Millisecond)
-	blocked, busy := f.state.HomeSystem(wait, ident)
+	blocked, busy := f.state.HomeSystem(wait, ident, true)
 	stopWaiting()
 	close(release)
 	if !errors.Is(busy, ErrNotExecuted) || blocked.System != nil {
 		t.Fatal("a blocked turn must never serve a partial world", busy)
 	}
 	for i := 0; i < 30; i++ {
-		v, err := f.state.HomeSystem(ctx, ident)
+		v, err := f.state.HomeSystem(ctx, ident, true)
 		if err != nil || v.System == nil || len(v.System.Ships) != 1 || v.System.Ships[0].Number != a.GovernmentShip || v.System.Ships[0].Name == "client-only" || v.System.Planets[0].Name == "client-only" {
 			t.Fatalf("read during update: %v", err)
 		}
@@ -168,7 +176,7 @@ func TestHomeSystemDuringUpdates(t *testing.T) {
 	} {
 		bad := ident
 		mutate(&bad)
-		if v, err := f.state.HomeSystem(ctx, bad); !errors.Is(err, ErrSessionRevoked) || v.System != nil {
+		if v, err := f.state.HomeSystem(ctx, bad, true); !errors.Is(err, ErrSessionRevoked) || v.System != nil {
 			t.Fatal("invalid identity admitted")
 		}
 	}
@@ -191,17 +199,17 @@ func TestHomeSystemGovernorRevisionAtAdmission(t *testing.T) {
 		t.Fatal("delegated login failed")
 	}
 	id := gbnet.Identity{PlayerNum: 1, Governor: 1, God: true, Revision: login.Revision, ExpiresAt: time.Now().Add(time.Hour).Unix()}
-	view, err := f.state.HomeSystem(ctx, id)
+	view, err := f.state.HomeSystem(ctx, id, true)
 	if err != nil || view.System != nil {
 		t.Fatal("unassigned governor saw system")
 	}
 	onEnrollmentActor(t, f, func() { f.state.stars[a.Star].Governor[0] = 1 })
-	view, err = f.state.HomeSystem(ctx, id)
+	view, err = f.state.HomeSystem(ctx, id, true)
 	if err != nil || view.System == nil || len(view.System.Ships) != 0 {
 		t.Fatal("another governor's ship appeared")
 	}
 	onEnrollmentActor(t, f, func() { f.state.ships[a.GovernmentShip].Governor = 1 })
-	view, err = f.state.HomeSystem(ctx, id)
+	view, err = f.state.HomeSystem(ctx, id, true)
 	if err != nil || view.System == nil || len(view.System.Ships) != 1 {
 		t.Fatal("assigned ship missing")
 	}
@@ -219,7 +227,7 @@ func TestHomeSystemGovernorRevisionAtAdmission(t *testing.T) {
 	<-entered
 	result := make(chan error, 1)
 	go func() {
-		v, e := f.state.HomeSystem(ctx, id)
+		v, e := f.state.HomeSystem(ctx, id, true)
 		if v.System != nil {
 			e = errors.New("revoked read returned assets")
 		}

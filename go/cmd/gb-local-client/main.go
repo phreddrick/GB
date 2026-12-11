@@ -186,7 +186,7 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 			return
 		}
 		req.Header.Set("Authorization", r.Header.Get("Authorization"))
-		if r.Pattern == browserapi.System && r.Header.Get(browserapi.OrbitTypesHeader) == "1" {
+		if (r.Pattern == browserapi.System || path == "/api/v1/me/home-system") && r.Header.Get(browserapi.OrbitTypesHeader) == "1" {
 			req.Header.Set(browserapi.OrbitTypesHeader, "1")
 		}
 	}

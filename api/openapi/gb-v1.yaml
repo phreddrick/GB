@@ -417,7 +417,20 @@
           "503": {
             "description": "Game unavailable"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "X-GB-Orbit-Types",
+            "in": "header",
+            "description": "Send 1 to include the optional per-orbit type. Omit for the original strict response shape.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ]
       }
     },
     "/api/v1/me/home-system/planets/{orbit}/survey": {
@@ -1709,6 +1722,9 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 65535
+          },
+          "type": {
+            "$ref": "#/components/schemas/OrbitPlanetType"
           }
         },
         "required": [

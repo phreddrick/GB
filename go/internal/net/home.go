@@ -82,7 +82,7 @@ func (srv *Server) playerViewRead(w http.ResponseWriter, r *http.Request, key []
 		}
 		view, err = srv.game.PlanetSurvey(ctx, claims.identity(), orbit)
 	case r.URL.Path == "/api/v1/me/home-system":
-		view, err = srv.game.HomeSystem(ctx, claims.identity())
+		view, err = srv.game.HomeSystem(ctx, claims.identity(), r.Header.Get(browserapi.OrbitTypesHeader) == "1")
 	default:
 		http.NotFound(w, r)
 		return

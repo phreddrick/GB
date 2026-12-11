@@ -143,8 +143,9 @@
 .solar-planet .planet-icon { width: 72%; height: 72%; transform: translate(-5%, -5%); }
 .planet-number { position: absolute; right: -1px; bottom: -1px; padding: 0 .1rem; border-radius: .2rem;
   background: #10251c; color: #f0faf5; font-size: .7rem; }
+.home-planet-link { display: inline-flex; align-items: center; gap: .35rem; max-width: 100%; overflow-wrap: anywhere; }
 .orbit-type { display: flex; align-items: center; gap: .4rem; }
-.solar-planet[aria-pressed=true] { box-shadow: 0 0 0 2px #172522, 0 0 0 4px #e5bf78; }
+.solar-planet[data-selected=true] { box-shadow: 0 0 0 2px #172522, 0 0 0 4px #e5bf78; }
 .solar-planet:focus-visible { z-index: 1; outline: 3px solid var(--mint); outline-offset: 5px; }
 .orbit-detail { border-left: 2px solid #91b6a4; padding: .25rem 1rem; }
 .orbit-detail h3 { margin: .35rem 0; font: 1.7rem/1.15 Georgia, serif; }

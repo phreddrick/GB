@@ -7,6 +7,7 @@ import { isHomeView, isSystemChart, isSystemMap, isRaceProfile, isLoginToken, is
 import { PlanetSurvey, surveyForOrbit } from "./PlanetSurvey";
 import { CommandConsole, type ConsoleUnavailable } from "./CommandConsole";
 import { UniverseMap, RaceProfile } from "./PlayerDisplays";
+import { PlanetIcon, typeLabel } from "./PlanetIcon";
 import { SolarSystem } from "./SolarSystem";
 import "./style.css";
 
@@ -91,7 +92,8 @@ function SystemView({ view, select }: { view: View; select: (orbit: number) => v
     <div className="system-columns">
       <section className="panel"><h2>Explored planets</h2>
         {system.planets.length ? <ol className="orbits">{system.planets.map(p =>
-          <li key={p.orbit}><span className="orbit-number">Orbit {p.orbit}</span><div><button className="planet-link" aria-label={`Survey ${p.name}, orbit ${p.orbit}`} onClick={() => select(p.orbit)}>{p.name}</button>
+          <li key={p.orbit}><span className="orbit-number">Orbit {p.orbit}</span><div><button className="planet-link home-planet-link" aria-label={`Survey ${p.name}, orbit ${p.orbit}`} onClick={() => select(p.orbit)}><PlanetIcon kind={p.type ?? "unknown"}/>{p.name}</button>
+            <small>{typeLabel(p.type ?? "unknown")}</small>
             {p.home && <small>Homeworld</small>}</div><span>{p.sectors} controlled {p.sectors === 1 ? "sector" : "sectors"}</span></li>
         )}</ol> : <p>No explored planets in view.</p>}
       </section>
@@ -171,7 +173,7 @@ function Home() {
       else if (selected.page === "system") path = systems + "/" + selected.system;
       else path = (selected.system === undefined ? home : systems + "/" + selected.system) + "/planets/" + selected.orbit + "/surface";
       const headers = new Headers({ Authorization: "Bearer " + token.current });
-      if (typeof selected === "object" && selected.page === "system") headers.set("X-GB-Orbit-Types", "1");
+      if (selected === "home" || (typeof selected === "object" && selected.page === "system")) headers.set("X-GB-Orbit-Types", "1");
       const response = await fetch(path, { ...options, headers });
       if (controller.signal.aborted) return;
       if (response.status === 401) { clearSession("Session expired or revoked. Sign in again."); return; }
