@@ -55,7 +55,7 @@ The game actor checks the browser credential, serving state and exploration befo
 
 ## Universe and race profile
 
-After signing in, open **Universe** to chart the systems explored by your race. Click a star to open its system, or select it in the keyboard-accessible list and choose **Open system**. X increases to the right and Y increases upward. The chart fits the explored coordinates and centers a lone system. Explored planets show names, types and relative positions. An unexplored orbit shows only its orbit number and exploration status.
+After signing in, open **Universe** to chart the systems explored by your race. Click a star to open its system, or select it in the keyboard-accessible list and choose **Open system**. X increases to the right and Y increases upward. The chart fits the explored coordinates and centers a lone system. In a solar system, select a numbered planet marker to inspect its name, type and star-relative coordinates, then choose **Survey planet**. Tab moves through the orbits in order, and Enter or Space selects one. Ring spacing is schematic. Explored planets follow their bearings. When numbered markers crowd together, a dot and line mark the original bearing. Dashed unexplored markers use schematic positions and expose only their orbit number and exploration status.
 
 **Race profile** shows the signed-in race’s current standing and species attributes. Its emblem is generated from the player number and stays the same as statistics change. Moving between these views, Home and Survey keeps the console connection, scope and transcript.
 

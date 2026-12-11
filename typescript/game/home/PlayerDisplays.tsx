@@ -41,16 +41,6 @@ export function UniverseMap({ chart, open }: { chart: Chart; open: (id: number) 
   </section>;
 }
 
-export function SolarSystem({ system, select }: { system: components["schemas"]["SystemMap"]; select: (orbit: number) => void }) {
-  return <section className="panel solar-system"><div className="chart-heading"><h2>{system.name}</h2><span>{system.planets.length} orbits</span></div>
-    {system.planets.length ? <ol className="orbits">{system.planets.map(({ orbit, known }) =>
-      <li key={orbit}><span className="orbit-number">Orbit {orbit}</span>
-        {known ? <><div><button className="planet-link" aria-label={`Survey ${known.name}, orbit ${orbit}`} onClick={() => select(orbit)}>{known.name}</button>
-          <small>{known.type}</small></div><span>X {known.x.toFixed(1)} · Y {known.y.toFixed(1)}</span></> : <span>Unexplored</span>}
-      </li>)}</ol> : <p>No planets orbit this star.</p>}
-  </section>;
-}
-
 // A mirrored, two-tone insignia derived solely from the public-facing player
 // number. It stays recognizable when a race's name or statistics change.
 function RaceEmblem({ profile }: { profile: Profile }) {

@@ -1,3 +1,4 @@
+import { inspectRealOrbits } from "./system-orbits.mjs";
 import assert from "node:assert/strict";
 
 const nav = page => page.getByRole("navigation", { name: "Signed-in views" });
@@ -39,16 +40,17 @@ export async function checkPlayerDisplays(page, base, player, placement, homeNam
     }));
   }, {id:(stars[0].id+1)%256,orbit:system.planets.find(p => p.known === null).orbit,auth:await response.request().headerValue("authorization")});
   assert.ok(denied.every(([status,cache,body]) => status === 404 && cache === "no-store" && body === denied[0][2]));
-  await page.getByText("Unexplored", { exact: true }).first().waitFor();
-  assert.equal(await page.getByText("Unexplored", { exact: true }).count(), system.planets.length - 1);
+  await inspectRealOrbits(page, system);
+  const surface = page.waitForResponse(base + "/api/v1/me/systems/" + system.id + "/planets/" + known[0].orbit + "/surface");
   await page.getByRole("button", {name: "Survey " + known[0].known.name + ", orbit " + known[0].orbit}).click();
+  assert.equal((await surface).status(), 200);
   await page.getByRole("heading", {name:"Planetary holdings"}).waitFor();
   if (transcript !== null) {
     assert.equal(await log.textContent(), transcript);
     assert.equal(await scope.textContent(), beforeScope);
   }
   await page.getByRole("button", {name:"Back to solar system"}).click();
-  await page.getByText("Unexplored", {exact:true}).first().waitFor();
+  await page.getByRole("group", {name:"Planet orbits"}).waitFor();
   await page.getByRole("button", {name:"Back to universe"}).click();
   await picker.waitFor();
   const profile = page.waitForResponse(base + "/api/v1/me/race-profile");

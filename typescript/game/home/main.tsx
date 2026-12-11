@@ -6,7 +6,8 @@ import type { components } from "../../shared/contract";
 import { isHomeView, isSystemChart, isSystemMap, isRaceProfile, isLoginToken, isLocalSignInOptions } from "../../shared/validators.js";
 import { PlanetSurvey, surveyForOrbit } from "./PlanetSurvey";
 import { CommandConsole, type ConsoleUnavailable } from "./CommandConsole";
-import { UniverseMap, RaceProfile, SolarSystem } from "./PlayerDisplays";
+import { UniverseMap, RaceProfile } from "./PlayerDisplays";
+import { SolarSystem } from "./SolarSystem";
 import "./style.css";
 
 type Login = components["schemas"]["Login"];
