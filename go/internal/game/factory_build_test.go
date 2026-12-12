@@ -246,7 +246,7 @@ func TestPlanetFactoryBuildGrammarAndAuthority(t *testing.T) {
 	}
 }
 func TestPlanetFactoryBuildLegacyClassification(t *testing.T) {
-	for _, which := range []string{"God", "multiple", "special", "ship", "info"} {
+	for _, which := range []string{"God", "special", "ship", "info"} {
 		t.Run(which, func(t *testing.T) {
 			f := newFactoryBuildFixture(t, false)
 			args := []string{"F", "0,0"}
@@ -255,8 +255,6 @@ func TestPlanetFactoryBuildLegacyClassification(t *testing.T) {
 				switch which {
 				case "God":
 					f.state.races[0].God = true
-				case "multiple":
-					args = append(args, "2")
 				case "special":
 					args[0] = "w"
 				case "ship":
@@ -522,9 +520,9 @@ func TestPlanetFactoryBuildLateWriterAndPostcommitFailures(t *testing.T) {
 	}
 }
 
-func TestPlanetFactoryBuildRealLegacyFuelDefers(t *testing.T) {
+func TestPlanetFactoryBuildRealLegacyDestructDefers(t *testing.T) {
 	f := newFactoryBuildFixture(t, false)
-	prepareLegacyFuelLoad(t, f.actorEnrollmentFixture, f.star, f.planet, 77, 100)
+	prepareLegacyDestructLoad(t, f.actorEnrollmentFixture, f.star, f.planet, 77, 100)
 	onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
 		st := f.state.stars[f.star]
 		st.AP[0] = 10
@@ -537,8 +535,8 @@ func TestPlanetFactoryBuildRealLegacyFuelDefers(t *testing.T) {
 			t.Error(e)
 		}
 	})
-	text := f.command(t, "load #77 f 1")
-	if !strings.Contains(text, "fuel transferred") {
+	text := f.command(t, "load #77 d 1")
+	if !strings.Contains(text, "destruct transferred") {
 		t.Fatal("legacy load not exercised", text)
 	}
 	before := factoryBuildRecords(t, f)
@@ -1016,4 +1014,138 @@ func TestPlanetFactoryBuildAutoloadAdmissionAndUncertainty(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLandedFuelThenFactoryActivation(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		reuse, batch, turn bool
+	}{
+		{"fresh", false, false, false}, {"recycled-designed", true, false, false}, {"after-turn", true, false, true}, {"batch", true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFactoryBuildFixture(t, false)
+			if tc.reuse {
+				if err := f.store.DeleteShip(7); err != nil {
+					t.Fatal(err)
+				}
+			}
+			enableFactoryAutoload(t, f, 50, 0)
+			gov := f.state.races[0].GovShip
+			onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
+				star := f.state.stars[f.star]
+				star.AP[0] = 5
+				pl := f.state.planets[f.star][f.planet]
+				pl.Info[0].Fuel = 100
+				sh := f.state.ships[gov]
+				sh.MaxFuel = 20
+				sh.Fuel = .5
+				for _, err := range []error{f.store.PutStar(star), f.store.PutPlanet(pl), f.store.PutShip(sh)} {
+					if err != nil {
+						t.Error(err)
+					}
+				}
+			})
+			id := factoryBuildInput(t, f).Input.Number
+			if tc.reuse && id != 7 {
+				t.Fatal(id)
+			}
+			cmd := "build F 0,0"
+			if tc.batch {
+				cmd += " 2"
+			}
+			if msg := f.command(t, cmd); msg != "" {
+				t.Fatal(msg)
+			}
+			if tc.batch {
+				pl, err := f.store.GetPlanet(f.star, f.planet)
+				if err != nil || pl.Ships == id {
+					t.Fatal("second factory absent", err)
+				}
+				head, err := f.store.GetShip(pl.Ships)
+				if err != nil || head == nil || head.NextShip != id {
+					t.Fatal("incorrect factory chain", err)
+				}
+			}
+			before, err := f.store.GetPlanet(f.star, f.planet)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ship, err := f.store.GetShip(gov)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if msg := f.command(t, fmt.Sprintf("load #%d f 1", gov)); !strings.Contains(msg, "1 fuel transferred") {
+				t.Fatal(msg)
+			}
+			after, err := f.store.GetPlanet(f.star, f.planet)
+			if err != nil {
+				t.Fatal(err)
+			}
+			st, err := f.store.GetStar(f.star)
+			if err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := f.store.GetShip(gov)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if after.Info[0].Fuel+1 != before.Info[0].Fuel || st.AP[0] != 4 || loaded.Fuel != ship.Fuel+1 || loaded.Mass != ship.Mass+f.cfg.MassFuel {
+				t.Fatal("fuel, mass, stockpile or AP differs")
+			}
+			assertActorStoreAgreement(t, f.actorEnrollmentFixture)
+			if tc.reuse {
+				f.command(t, fmt.Sprintf("cs #%d", id))
+				if msg := f.command(t, "make C"); !strings.Contains(msg, "designated") {
+					t.Fatal(msg)
+				}
+			}
+			if tc.turn {
+				if err := f.state.TriggerSegment(ctxT(t, 10*time.Second)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, err = f.store.GetPlanet(f.star, f.planet)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if msg := f.command(t, fmt.Sprintf("order #%d on", id)); !strings.Contains(msg, "Factory activated") {
+				t.Fatal(msg)
+			}
+			factory, err := f.store.GetShip(id)
+			if err != nil || !factory.On {
+				t.Fatal("activation not durable", err)
+			}
+			after, err = f.store.GetPlanet(f.star, f.planet)
+			if err != nil || int(before.Info[0].Resource)-int(after.Info[0].Resource) != 2*int(factory.BuildCost) || f.state.Mode() != ModeServing {
+				t.Fatal("incorrect activation debit or mode", err)
+			}
+			assertActorStoreAgreement(t, f.actorEnrollmentFixture)
+		})
+	}
+}
+
+func TestLandedFuelPendingAndRetry(t *testing.T) {
+	f := newCargoFixture(t, false)
+	onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
+		sh := f.state.ships[f.factory]
+		sh.MaxFuel = 20
+		sh.Fuel = 3.5
+		if err := f.store.PutShip(sh); err != nil {
+			t.Error(err)
+		}
+		f.state.stars[f.star].AP[0]-- // a pending, actor-owned AP debit
+	})
+	text := fmt.Sprintf("unload #%d f 1", f.factory)
+	before := enrollmentDBSnapshot(t, f.actorEnrollmentFixture)
+	if msg := f.command(t, text); !strings.Contains(msg, "next persisted turn") || f.state.Mode() != ModeServing || before != enrollmentDBSnapshot(t, f.actorEnrollmentFixture) {
+		t.Fatal("pending records", msg)
+	}
+	if err := f.state.TriggerSegment(ctxT(t, 10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if msg := f.command(t, text); !strings.Contains(msg, "-1 fuel transferred") || f.state.Mode() != ModeServing {
+		t.Fatal(msg)
+	}
+	assertActorStoreAgreement(t, f.actorEnrollmentFixture)
 }

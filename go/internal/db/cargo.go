@@ -15,8 +15,8 @@ import (
 
 // CargoTransfer is a closed actor-only resource/crystal operation. Exactly one
 // partner ship or planet participates, together with complete immutable context.
-// Scope and rates are authoritative server inputs, not player claims. AP is
-// read-only: the owner approved original-C zero-AP behavior. No creation,
+// Scope and rates are authoritative server inputs, not player claims. Landed fuel costs one stellar AP.
+// Resource/crystal transfers use original-C zero-AP behavior. No creation,
 // allocation, metadata, orbit rewrite or other commodity/effect is supported.
 type CargoTransfer struct {
 	Player, Governor int
@@ -124,9 +124,12 @@ func prepareCargo(in CargoTransfer) (preparedCargo, error) {
 	}
 	wantF := *f
 	wantF.Mass = change.SelectedMass
-	if in.Request.Commodity == 'r' {
+	switch in.Request.Commodity {
+	case 'r':
 		wantF.Resource = change.Selected
-	} else {
+	case 'f':
+		wantF.Fuel = change.SelectedFuel
+	default:
 		wantF.Crystals = change.Selected
 	}
 	if !reflect.DeepEqual(&wantF, n) {
@@ -145,9 +148,12 @@ func prepareCargo(in CargoTransfer) (preparedCargo, error) {
 		}
 	} else {
 		want := *planet
-		if in.Request.Commodity == 'r' {
+		switch in.Request.Commodity {
+		case 'r':
 			want.Info[in.Player-1].Resource = change.Other
-		} else {
+		case 'f':
+			want.Info[in.Player-1].Fuel = change.Other
+		default:
 			want.Info[in.Player-1].Crystals = change.Other
 		}
 		if !reflect.DeepEqual(&want, in.Planet.Proposed) {
@@ -203,7 +209,15 @@ func prepareCargo(in CargoTransfer) (preparedCargo, error) {
 	ships := append([]*model.Ship(nil), in.Context.Ships...)
 	sort.Slice(ships, func(i, j int) bool { return ships[i].Number < ships[j].Number })
 	for _, s := range stars {
-		if e := add(BucketStars, StarKey(s.Number), s, s, false); e != nil {
+		after := *s
+		debit := in.Request.Commodity == 'f' && s.Number == f.StOrbits
+		if debit {
+			if after.AP[in.Player-1] == 0 {
+				return invalid()
+			}
+			after.AP[in.Player-1]--
+		}
+		if e := add(BucketStars, StarKey(s.Number), s, &after, debit); e != nil {
 			return invalid()
 		}
 	}
@@ -227,7 +241,7 @@ func prepareCargo(in CargoTransfer) (preparedCargo, error) {
 }
 
 // CommitCargoTransfer checks every preimage and writes selected then recipient
-// in one transaction. AP remains read-only. Durable maintenance refuses writes.
+// in one transaction, including the stellar AP for landed fuel. Durable maintenance refuses writes.
 func (s *Store) CommitCargoTransfer(in CargoTransfer) (outcome CommandOutcome, err error) {
 	outcome = CommandNotCommitted
 	if e := s.writeAllowed("CommitCargoTransfer"); e != nil {

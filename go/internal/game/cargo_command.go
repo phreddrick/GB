@@ -124,9 +124,27 @@ func (s *State) cargoStage(p, g int, id uint32, request commandrules.CargoReques
 		return nil, in, "Invalid or unsupported cargo state/amount; no changes made.\n", nil
 	}
 	f.Mass = change.SelectedMass
-	if request.Commodity == 'r' {
+	switch request.Commodity {
+	case 'r':
 		f.Resource = change.Selected
-	} else {
+	case 'f':
+		// A legacy command may still have a valid pending change in this orbit.
+		// Validate both chains before deferring. The transaction repeats every
+		// byte-level precondition after admission.
+		pending, err := s.constructionAdmission(w, 0)
+		if err != nil {
+			return nil, in, "", err
+		}
+		if pending {
+			return nil, in, "Fuel transfer deferred; retry after the next persisted turn.\n", nil
+		}
+		star := w.stars[f.StOrbits].next
+		if star.AP[p-1] == 0 {
+			return nil, in, "Not enough stellar action points.\n", nil
+		}
+		star.AP[p-1]--
+		f.Fuel = change.SelectedFuel
+	default:
 		f.Crystals = change.Selected
 	}
 	in = db.CargoTransfer{Player: p, Governor: g, Selected: db.CommandShip{Expected: w.ships[id].before, Proposed: f}, Context: db.CommandContext{Race: race}, Scope: w.scope.before, Request: request}
@@ -143,16 +161,21 @@ func (s *State) cargoStage(p, g int, id uint32, request commandrules.CargoReques
 			_ = w.effects.Send(fmt.Sprintf("Player %d owns that ship.\n", other.Owner))
 		}
 	} else {
-		if request.Commodity == 'r' {
+		switch request.Commodity {
+		case 'r':
 			planet.Info[p-1].Resource = change.Other
-		} else {
+		case 'f':
+			planet.Info[p-1].Fuel = change.Other
+		default:
 			planet.Info[p-1].Crystals = change.Other
 		}
 		in.Planet = &db.CommandPlanet{Expected: w.planets[[2]uint8{f.StOrbits, f.PNumOrbits}].before, Proposed: planet}
 		_ = w.effects.Send(fmt.Sprintf("%s at %d,%d\n", shipDisplayName(f), f.LandX, f.LandY))
 	}
 	unit := "resources"
-	if request.Commodity != 'r' {
+	if request.Commodity == 'f' {
+		unit = "fuel"
+	} else if request.Commodity != 'r' {
 		unit = "crystal(s)"
 	}
 	_ = w.effects.Send(fmt.Sprintf("%d %s transferred.\n", change.Amount, unit))
@@ -184,8 +207,15 @@ func (w *commandWorkspace) cargoReadOnly(in db.CargoTransfer) bool {
 			return false
 		}
 	}
-	for _, r := range w.stars {
-		if !reflect.DeepEqual(r.before, r.next) {
+	for n, r := range w.stars {
+		want := *r.before
+		if in.Request.Commodity == 'f' && n == in.Selected.Expected.StOrbits {
+			if want.AP[in.Player-1] == 0 {
+				return false
+			}
+			want.AP[in.Player-1]--
+		}
+		if !reflect.DeepEqual(&want, r.next) {
 			return false
 		}
 	}
@@ -241,7 +271,7 @@ func (s *State) runCargo(p, g int, id uint32, request commandrules.CargoRequest,
 			_ = sess.Send("Cargo transfer records committed; reconciliation required; the engine has halted.\n")
 			return commandCommittedError
 		}
-		// All checks finish before these two non-callback assignments. Do not
+		// All checks finish before installing the committed records. Do not
 		// install read-only witnesses from the workspace.
 		*w.ships[id].actor = *input.Selected.Proposed
 		if input.Partner != nil {
@@ -249,6 +279,10 @@ func (s *State) runCargo(p, g int, id uint32, request commandrules.CargoRequest,
 		} else {
 			p := input.Planet.Expected
 			*w.planets[[2]uint8{p.StarNum, p.PlanetNum}].actor = *input.Planet.Proposed
+		}
+		if request.Commodity == 'f' {
+			star := w.stars[input.Selected.Expected.StOrbits]
+			*star.actor = *star.next
 		}
 		if s.testHooks != nil && s.testHooks.afterCommandInstall != nil {
 			s.testHooks.afterCommandInstall()

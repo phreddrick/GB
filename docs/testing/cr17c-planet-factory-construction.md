@@ -18,7 +18,9 @@ class and all initialization notices match the legacy path.
 There is **zero AP cost**: C build ignores its AP argument; Go also has no
 AP check/debit. The complete star (including AP) is an immutable witness.
 
-God builds, multiple effective builds, every other type (including
+A positive count greater than one repeats the single-factory transaction, including admission and allocation, for each factory. A refusal stops construction and any completed prefix remains durable.
+
+God builds, every other type (including
 special types), ship-scope factory production, upgrades, make/mod and commodities
 are outside this planet-factory handler. A separate transaction covers
 [one Carrier built by a cargo ship](cr17c-cargo-carrier-construction.md).

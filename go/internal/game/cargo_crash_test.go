@@ -68,7 +68,11 @@ func TestCargoCrashChild(t *testing.T) {
 			return nil
 		})
 	}
-	if e := state.HandleCommand(ctxT(t, 20*time.Second), 1, 0, fmt.Sprintf("load #%d r 2", number), &recordingResponder{}); e != nil {
+	commodity := "r"
+	if os.Getenv("CR17C_CARGO_FUEL") == "true" {
+		commodity = "f"
+	}
+	if e := state.HandleCommand(ctxT(t, 20*time.Second), 1, 0, fmt.Sprintf("load #%d %s 2", number, commodity), &recordingResponder{}); e != nil {
 		t.Fatal(e)
 	}
 	t.Fatal("child escaped selected cargo transaction boundary")
@@ -82,16 +86,36 @@ func TestCargoCrashChild(t *testing.T) {
 func TestCargoRealProcessCrash(t *testing.T) {
 	for _, ships := range []bool{false, true} {
 		t.Run(fmt.Sprintf("ships=%t", ships), func(t *testing.T) {
-			testCargoRealProcessCrash(t, ships)
+			testCargoRealProcessCrash(t, ships, false)
 		})
 	}
+	t.Run("landed-fuel", func(t *testing.T) { testCargoRealProcessCrash(t, false, true) })
 }
 
-func testCargoRealProcessCrash(t *testing.T, ships bool) {
+func testCargoRealProcessCrash(t *testing.T, ships, fuel bool) {
 	t.Helper()
-	for _, stage := range []string{"cargo.before", "cargo.write:1", "cargo.write:2", "cargo.before-commit", "cargo.after-commit", cargoInstallStage} {
+	stages := []string{"cargo.before", "cargo.write:1", "cargo.write:2", "cargo.before-commit", "cargo.after-commit", cargoInstallStage}
+	if fuel {
+		stages = append(stages, "cargo.write:3")
+	}
+	for _, stage := range stages {
 		t.Run(stage, func(t *testing.T) {
 			f := newCargoFixture(t, ships)
+			if fuel {
+				onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
+					sh := f.state.ships[f.factory]
+					sh.MaxFuel = 20
+					sh.Fuel = .5
+					pl := f.state.planets[f.star][f.planet]
+					pl.Info[0].Fuel = 100
+					if e := f.store.PutShip(sh); e != nil {
+						t.Error(e)
+					}
+					if e := f.store.PutPlanet(pl); e != nil {
+						t.Error(e)
+					}
+				})
+			}
 			if e := f.state.Stop(ctxT(t, 10*time.Second)); e != nil {
 				t.Fatal(e)
 			}
@@ -100,12 +124,19 @@ func testCargoRealProcessCrash(t *testing.T, ships bool) {
 				t.Fatal("missing fixture schedule", e)
 			}
 			wantWorld := cargoStoredWorld(t, f)
-			wantWorld.Ships[f.factory].Resource = 12
-			wantWorld.Ships[f.factory].Mass += 2 * f.cfg.MassResource
-			if ships {
-				wantWorld.Ships[f.partner].Resource = 28
+			if fuel {
+				wantWorld.Ships[f.factory].Fuel += 2
+				wantWorld.Ships[f.factory].Mass += 2 * f.cfg.MassFuel
+				wantWorld.Planets[f.star][f.planet].Info[0].Fuel -= 2
+				wantWorld.Stars[f.star].AP[0]--
 			} else {
-				wantWorld.Planets[f.star][f.planet].Info[0].Resource = 98
+				wantWorld.Ships[f.factory].Resource = 12
+				wantWorld.Ships[f.factory].Mass += 2 * f.cfg.MassResource
+				if ships {
+					wantWorld.Ships[f.partner].Resource = 28
+				} else {
+					wantWorld.Planets[f.star][f.planet].Info[0].Resource = 98
+				}
 			}
 			before := enrollmentDBSnapshot(t, f.actorEnrollmentFixture)
 			freeBefore, e := f.store.FreeShipNums()
@@ -120,7 +151,7 @@ func testCargoRealProcessCrash(t *testing.T, ships bool) {
 			// Linux host/CI: execute this exact Go test binary without a
 			// variable executable path or a process-execution lint exception.
 			cmd := exec.CommandContext(ctx, "/proc/self/exe", "-test.run=^TestCargoCrashChild$", "-test.v")
-			cmd.Env = append(os.Environ(), "CR17C_CARGO_CHILD=1", "CR17C_CARGO_PATH="+f.path, "CR17C_CARGO_STAGE="+stage, "CR17C_CARGO_NUMBER="+strconv.FormatUint(uint64(f.factory), 10), "CR17C_CARGO_NOW="+schedule.SavedAt.Format(time.RFC3339Nano))
+			cmd.Env = append(os.Environ(), "CR17C_CARGO_CHILD=1", "CR17C_CARGO_FUEL="+strconv.FormatBool(fuel), "CR17C_CARGO_PATH="+f.path, "CR17C_CARGO_STAGE="+stage, "CR17C_CARGO_NUMBER="+strconv.FormatUint(uint64(f.factory), 10), "CR17C_CARGO_NOW="+schedule.SavedAt.Format(time.RFC3339Nano))
 			stdout, e := cmd.StdoutPipe()
 			if e != nil {
 				t.Fatal(e)
@@ -200,7 +231,7 @@ func testCargoRealProcessCrash(t *testing.T, ships bool) {
 				assertCargoLinks(t, f)
 				x, e := f.store.GetShip(f.factory)
 				wantResource := uint16(10)
-				if committed {
+				if committed && !fuel {
 					wantResource = 12
 				}
 				if e != nil || x.Resource != wantResource {
@@ -218,7 +249,7 @@ func testCargoRealProcessCrash(t *testing.T, ships bool) {
 				} else {
 					p, e := f.store.GetPlanet(f.star, f.planet)
 					want := uint16(100)
-					if committed {
+					if committed && !fuel {
 						want = 98
 					}
 					if e != nil || p.Info[0].Resource != want {

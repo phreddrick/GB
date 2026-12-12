@@ -372,7 +372,6 @@ go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int ->
 go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).cmdJettison	ship.Troops -= uint16(amt)
 go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doLoad	planet.Info[p-1].Crystals -= uint16(amt)
 go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doLoad	planet.Info[p-1].Destruct -= uint16(amt)
-go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doLoad	planet.Info[p-1].Fuel -= uint16(amt)
 go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doLoad	planet.Info[p-1].Resource -= uint16(amt)
 go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doLoad	s2.Crystals -= uint16(amt)
 go/internal/game/commands_load.go	gosec	G115: integer overflow conversion int -> uint16	func (*State).doLoad	s2.Destruct -= uint16(amt)

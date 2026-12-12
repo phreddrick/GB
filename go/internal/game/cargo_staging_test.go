@@ -609,16 +609,16 @@ func cargoTestWord(t *testing.T, n int64) uint16 {
 	return uint16(n)
 }
 
-// Existing stale-state regressions now exercise fuel, which intentionally
-// remains legacy. Resource transfers must no longer create that disagreement.
-func prepareLegacyFuelLoad(t *testing.T, f *actorEnrollmentFixture, star, planet uint8, ship uint32, stock uint16) {
+// Existing stale-state regressions now exercise destruct, which intentionally
+// remains legacy. Landed fuel and resource transfers must no longer create that disagreement.
+func prepareLegacyDestructLoad(t *testing.T, f *actorEnrollmentFixture, star, planet uint8, ship uint32, stock uint16) {
 	t.Helper()
 	onEnrollmentActor(t, f, func() {
 		s := f.state.ships[ship]
-		s.MaxFuel = 100
-		s.Fuel = 0
+		s.MaxDestruct = 100
+		s.Destruct = 0
 		p := f.state.planets[star][planet]
-		p.Info[0].Fuel = stock
+		p.Info[0].Destruct = stock
 		if e := f.store.PutShip(s); e != nil {
 			t.Error(e)
 		}
