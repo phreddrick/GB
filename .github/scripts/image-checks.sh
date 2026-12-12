@@ -88,6 +88,16 @@ for t in gb-server gbctl; do
     fail "$t rootfs contains source-tree or credential-looking files (listed above)"
   fi
   tar -xOf "$WORK/$t.rootfs.tar" etc/passwd | grep -q '^nonroot:x:65532:65532:' || fail "$t /etc/passwd lacks nonroot 65532"
+  if [ "$t" = gb-server ]; then
+    python3 - "$WORK/$t.rootfs.tar" "$HERE/../../source" <<'CHECK_NAMES'
+import pathlib, sys, tarfile
+with tarfile.open(sys.argv[1]) as image:
+    for name in ("star.list", "planet.list"):
+        member = image.getmember("usr/share/gb/universe/" + name)
+        assert member.isfile() and member.mode == 0o444 and member.uid == member.gid == 0, name
+        assert image.extractfile(member).read() == (pathlib.Path(sys.argv[2]) / name).read_bytes(), name
+CHECK_NAMES
+  fi
   docker rm "$cid" >/dev/null
   ok "$t rootfs: binary present, other target absent, no shell or package manager, no credential-looking file, nonroot in /etc/passwd ($(wc -l < "$WORK/$t.files") entries)"
 
@@ -163,6 +173,13 @@ rc=$?
 set -e
 [ "$rc" -eq 3 ] || fail "gbctl with a wrong token exited $rc, expected 3"
 ok "gbctl image administers the server: status UNINITIALIZED, wrong token exit 3"
+
+# This exact release binary has filesystem-only defaults. Exercise both
+# through the old request shape, on this check's fresh tmpfs database.
+docker run --rm --network host -e GBCTL_SERVER="http://$ADMIN" -e GBCTL_TOKEN gbctl:ci -json universe init \
+  -seed 42 -stars 2 -min-planets 1 -max-planets 1 > "$WORK/init.json"
+jq -e '.ok and .result.generator == "makeuniv-go/2" and .result.stars == 2 and .result.planets == 2 and .status.mode == "SERVING"' "$WORK/init.json" >/dev/null
+ok "authenticated init used both packaged name lists on the disposable read-only-root server"
 
 # Orderly stop.
 docker stop -t 60 "$srv" >/dev/null

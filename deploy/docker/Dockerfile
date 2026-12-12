@@ -46,7 +46,7 @@ COPY . .
 # -trimpath removes the build directory, -buildid= removes the per-build id,
 # -s -w strips symbol and DWARF tables. CGO is off, so the binaries are
 # static and run on distroless/static.
-RUN go build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o /out/gb-server ./cmd/gb-server \
+RUN go build -tags gb_packaged_names -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o /out/gb-server ./cmd/gb-server \
  && go build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o /out/gbctl     ./cmd/gbctl \
  && ls -l /out
 
@@ -58,6 +58,8 @@ RUN go build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o /out/gb-ser
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS server
 
 COPY --from=builder --chown=65532:65532 /out/gb-server /usr/local/bin/gb-server
+
+COPY --chmod=0444 --chown=0:0 internal/universe/classic/star.list internal/universe/classic/planet.list /usr/share/gb/universe/
 
 # The code default (localhost:8080) is unreachable from outside a container;
 # the image binds the player listener on all interfaces. The admin listener

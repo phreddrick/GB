@@ -2,6 +2,9 @@
 
 **Status: specification plus CI artifacts. No image has been published and nothing here is approved for deployment.** The development host runs no container runtime by policy, so the Dockerfile has only been checked statically there. Phase 2C added the hosted build: the `docker build from checkout (no push)` job of `.github/workflows/ci.yml` builds both targets with buildx (context `go/`, `linux/amd64`, `provenance=false`, `sbom=false`, `SOURCE_DATE_EPOCH` = commit time, layer timestamps rewritten, no remote cache) and runs `.github/scripts/image-checks.sh` on them; `image-scan`, `image-sbom` and `kind-e2e` consume the archives; the manual `publish-images.yml` is the only path to GHCR. Whether a hosted run has executed yet is recorded in `docs/testing/phase2c-handoff.md`, not here.
 
+The server target builds with `gb_packaged_names` and physically ships `/usr/share/gb/universe/star.list` and `planet.list` (root-owned, mode 0444). The Go build context contains byte-identical copies under `go/internal/universe/classic/`. When updating the canonical `source/` lists, update both copies. Go and image checks compare their bytes. The release server opens the files only when a new world needs the corresponding default. The admin CLI sends local overrides as values. The [local run guide](../../docs/operations/local-server.md) describes the inputs.
+
+
 ## Targets
 
 | Target | Binary | Base | User | Entrypoint | Intended name |

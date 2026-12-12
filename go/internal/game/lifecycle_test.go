@@ -3,6 +3,7 @@ package game
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -676,5 +677,37 @@ func TestCanonicalVerbUsesDispatchCatalog(t *testing.T) {
 		if got := resolvePlayerCommand(in).label; got != want {
 			t.Errorf("resolvePlayerCommand(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestNamedUniversePathsReachEveryGeneratedPlanet(t *testing.T) {
+	s, _, _ := newTestEngine(t, false)
+	ctx := ctxT(t, 10*time.Second)
+	params := universe.Params{Stars: 2, MinPlanets: 2, MaxPlanets: 2,
+		StarNames: []string{"Solaris", "Sol"}, PlanetNames: []string{"Helene", "Hel", "R'lyeh", "R'lyeh-II"}}
+	if _, err := s.InitUniverse(ctx, params, 42); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.request(ctx, opTest, func() error {
+		count := 0
+		for number, star := range s.stars {
+			if star == nil {
+				continue
+			}
+			for orbit, name := range star.PlanetNames[:star.NumPlanets] {
+				path := "/" + star.Name + "/" + name
+				got := s.getplace(1, 0, path, true)
+				if got.Err || got.Level != model.LevelPlan || int(got.StarNum) != number || int(got.PlanetNum) != orbit {
+					return fmt.Errorf("path %q resolved to %+v, want star %d orbit %d", path, got, number, orbit)
+				}
+				count++
+			}
+		}
+		if count != 4 {
+			return fmt.Errorf("resolved %d paths, want 4", count)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

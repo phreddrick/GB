@@ -3,10 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -134,4 +137,54 @@ func startHandler(t *testing.T) http.HandlerFunc {
 		t.Fatal(err)
 	}
 	return s.Handler().ServeHTTP
+}
+
+func TestUniverseInitOverrideFilesStayLocal(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "operator-only.list")
+	if err := os.WriteFile(file, []byte("  Alder\r\n\n O'Brien \n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	handler := startHandler(t)
+	for _, tc := range []struct{ flag, key string }{{"", ""}, {"--starlist", "star_names"}, {"--planlist", "planet_names"}} {
+		var sent []byte
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			sent, _ = io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(sent))
+			handler(w, r)
+		}))
+		args := []string{"universe", "init", "-seed", "7"}
+		if tc.flag != "" {
+			args = append(args, tc.flag, file)
+		}
+		var stderr bytes.Buffer
+		code := run(args, io.Discard, &stderr, env(map[string]string{"GBCTL_TOKEN": token, "GBCTL_SERVER": ts.URL}))
+		ts.Close()
+		if code != exitOK || bytes.Contains(sent, []byte(file)) {
+			t.Fatalf("%d %s", code, stderr.String())
+		}
+		var req map[string]json.RawMessage
+		if err := json.Unmarshal(sent, &req); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range []string{"star_names", "planet_names"} {
+			if k == tc.key {
+				var names []string
+				if json.Unmarshal(req[k], &names) != nil || !slices.Equal(names, []string{"Alder", "O'Brien"}) {
+					t.Fatal(k, string(req[k]))
+				}
+			} else if _, ok := req[k]; ok {
+				t.Fatal("client supplied default", k)
+			}
+		}
+	}
+	// No contact with a server on a malformed/empty file, or an unsupported dry run.
+	if err := os.WriteFile(file, []byte("Name\nNAME"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range [][]string{{"--starlist", file}, {"--planlist", file + ".missing"}, {"--starlist", ""}, {"--dry-run"}, {"unexpected", "--dry-run"}} {
+		if code := run(append([]string{"universe", "init", "-seed", "7"}, extra...), io.Discard, io.Discard, env(map[string]string{"GBCTL_TOKEN": token, "GBCTL_SERVER": "http://127.0.0.1:1"})); code != exitUsage {
+			t.Fatal(extra, code)
+		}
+	}
 }

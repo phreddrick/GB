@@ -31,6 +31,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -42,6 +43,7 @@ import (
 	"github.com/phreddrick/GB/go/internal/operatorenroll"
 	"github.com/phreddrick/GB/go/internal/platform/metrics"
 	"github.com/phreddrick/GB/go/internal/universe"
+	"github.com/phreddrick/GB/go/internal/wirejson"
 )
 
 // Engine is what the admin listener needs from the game actor. *game.State
@@ -268,23 +270,31 @@ var errBadRequest = errors.New("bad request")
 
 // InitRequest is the body of POST /admin/v1/universe/init.
 type InitRequest struct {
-	Seed       int64 `json:"seed"`
-	Stars      int   `json:"stars"`
-	MinPlanets int   `json:"min_planets"`
-	MaxPlanets int   `json:"max_planets"`
+	Seed        int64    `json:"seed"`
+	Stars       int      `json:"stars,omitempty"`
+	StarNames   []string `json:"star_names,omitempty"`
+	PlanetNames []string `json:"planet_names,omitempty"`
+	MinPlanets  int      `json:"min_planets,omitempty"`
+	MaxPlanets  int      `json:"max_planets,omitempty"`
 }
 
 func (s *Server) universeInit(ctx context.Context, r *http.Request) (any, error) {
 	var req InitRequest
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4<<10))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		return nil, fmt.Errorf("%w: %v", errBadRequest, err)
+	// Both maximum-size name arrays fit; bound even whitespace/trailing data.
+	data, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, 128<<10))
+	if err != nil || wirejson.Decode(data, &req) != nil {
+		return nil, fmt.Errorf("%w: invalid universe init request", errBadRequest)
+	}
+	if err := universe.ValidateNames(req.StarNames); err != nil {
+		return nil, fmt.Errorf("%w: star names: %v", errBadRequest, err)
+	}
+	if err := universe.ValidateNames(req.PlanetNames); err != nil {
+		return nil, fmt.Errorf("%w: planet names: %v", errBadRequest, err)
 	}
 	if req.Seed == 0 {
 		return nil, fmt.Errorf("%w: seed is required and must be non-zero (record it: the same seed regenerates the same universe)", errBadRequest)
 	}
-	params := universe.Params{Stars: req.Stars, MinPlanets: req.MinPlanets, MaxPlanets: req.MaxPlanets}
+	params := universe.Params{Stars: req.Stars, MinPlanets: req.MinPlanets, MaxPlanets: req.MaxPlanets, StarNames: req.StarNames, PlanetNames: req.PlanetNames}
 	if err := params.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %v", errBadRequest, err)
 	}

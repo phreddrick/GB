@@ -231,3 +231,37 @@ func TestOpTimeoutAndMetrics(t *testing.T) {
 		t.Fatalf("status lacks persistence note: %s", b)
 	}
 }
+
+func TestInitAcceptsOnlyBoundedNamesAfterAuthentication(t *testing.T) {
+	fe := &fakeEngine{mode: engine.ModeUninitialized}
+	s, _, _ := newTest(t, fe)
+	for _, tc := range []struct {
+		body, bearer string
+		code         int
+	}{
+		{`{"seed":3}`, token, 200}, // pre-list client
+		{`{"seed":3,"planet_names":["Lake"]}`, token, 200},
+		{`{"seed":3,"star_names":["Sol"]}`, "", 401},
+		{`{"seed":3,"starlist":"/tmp/secret"}`, token, 400},
+		{`{"seed":3,"planlist":"/etc/passwd"}`, token, 400},
+		{`{"seed":3,"star_names":["../bad"]}`, token, 400},
+		{`{"seed":3,"planet_names":["A","a"]}`, token, 400},
+		{`{"seed":3,"star_names":null}`, token, 400},
+		{`{"seed":3,"star_names":[]}`, token, 400},
+		{`{"seed":3,"dry_run":true}`, token, 400},
+		{`{"seed":3} {"dry_run":true}`, token, 400},
+		{`{"seed":3,"seed":4}`, token, 400},
+		{`{"seed":3}` + strings.Repeat(" ", 128<<10), token, 400},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/admin/v1/universe/init", strings.NewReader(tc.body))
+		r.Header.Set("Authorization", "Bearer "+tc.bearer)
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		if w.Code != tc.code {
+			t.Fatalf("body length %d: %d want %d", len(tc.body), w.Code, tc.code)
+		}
+	}
+	if len(fe.calls) != 2 {
+		t.Fatalf("engine calls: %v", fe.calls)
+	}
+}

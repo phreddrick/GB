@@ -72,9 +72,21 @@ export GBCTL_TOKEN="$GB_ADMIN_TOKEN"        # or GBCTL_TOKEN_FILE=/path/to/file
 ./gbctl universe init -seed 4242 -stars 100 -min-planets 2 -max-planets 10
 ```
 
-The seed is required and recorded with the parameters, generator version and
-time in the `meta/universe` record (`gbctl status` shows it); the same seed
-and parameters regenerate the identical universe. The write is **one bbolt
+Omit both list flags to use the classic `source/star.list` and `source/planet.list`. The release server reads the corresponding root-owned, read-only files under `/usr/share/gb/universe/` at initialization. Source builds carry the same bytes so they also work outside the checkout.
+
+Each override replaces one list independently. For example, on an empty disposable world:
+
+```sh
+./gbctl universe init -seed 4242 --starlist ./my-stars.txt
+# Alternatively, for a different empty world:
+./gbctl universe init -seed 4242 --planlist ./my-planets.txt
+```
+
+Both flags may be used together. The operator's **gbctl** opens the files locally and sends only the validated names to the authenticated admin endpoint. The server uses its own packaged list for each omitted field. A packaged-file error stops initialization. The admin token comes from `GBCTL_TOKEN` or `GBCTL_TOKEN_FILE`. Player and God logins do not authorize this operation.
+
+Supply one name per line, in a file of at most 64 KiB. Surrounding whitespace and blank lines are ignored. Each list takes 1–2550 distinct names, compared case-insensitively. Start with an ASCII letter and use up to 17 ASCII letters, digits, apostrophes, underscores or hyphens in total. `Star-` and `Planet-` followed entirely by digits are reserved for unique fallbacks such as `Planet-0728`. Shorter sibling names precede names that begin with them so command paths can address both.
+
+The seed, dimensions, generator version and timestamp are recorded in `meta/universe` (`gbctl status`). To reproduce names, keep the same generator version and ordered input lists as well as the seed and dimensions. Star and planet names have separate random streams. Changing either list preserves the other category and the seed's physical world. The write is **one bbolt
 transaction** (universe records and metadata together), so a failed or
 interrupted initialisation leaves the store empty, never partially filled.
 After a successful initialisation the running server loads the new world and
@@ -92,7 +104,13 @@ reset: `dev-volume-recovery.md`, ADR-0008.)
 The offline `makeuniv -db PATH -seed N ...` tool does the same against a
 database no server has open (it refuses a running server's file after the
 bbolt lock timeout) and refuses an initialised database with exit 3;
-`-skip-if-initialized` turns that into an exit-0 no-op for bootstrap scripts.
+`-skip-if-initialized` turns that into an exit-0 no-op for bootstrap scripts. For example:
+
+```sh
+./makeuniv -db ./new-world.db -seed 4242 --starlist ./my-stars.txt --planlist ./my-planets.txt
+```
+
+Standalone defaults match the admin path. Standalone `--legacy-names` selects the earlier numeric naming and original explicit-list shuffle for reproducing version 1 worlds using valid input lists. The admin listener keeps its existing init request and reply shape for callers that omit overrides. Init is a write on an empty world. An unsupported `--dry-run` flag or `dry_run` request field is refused.
 
 Race creation uses the explicitly configured private operator path (section 6).
 `racegen` is now an offline species designer and cannot write a game database.
