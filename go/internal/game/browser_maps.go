@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"strings"
 
+	"github.com/phreddrick/GB/go/internal/commandrules"
 	"github.com/phreddrick/GB/go/internal/engine"
 	"github.com/phreddrick/GB/go/internal/model"
 	gbnet "github.com/phreddrick/GB/go/internal/net"
@@ -43,6 +45,22 @@ func mapShip(sh *model.Ship) engine.MapShip {
 	return engine.MapShip{Number: sh.Number, Name: sh.Name, Type: kind}
 }
 
+// Only opted-in charts offer orders. Copy speed out of actor-owned state.
+func (s *State) chartShip(sh *model.Ship, opts engine.MapOptions) engine.MapShip {
+	v := mapShip(sh)
+	if opts.Orders && mapOrderEligible(sh) {
+		v.Navigation = &engine.MapNavigation{Key: s.mapOrderKey(sh), Speed: sh.Speed}
+		if opts.ProbeOrders && sh.Type == model.OtypeProbe {
+			v.Navigation.Probe = &engine.MapProbeNavigation{
+				Mode:      probeModeValue(sh),
+				CanScout:  commandrules.CanStartProbeExploration(sh, model.ProbeScout, nil),
+				CanSurvey: commandrules.CanStartProbeExploration(sh, model.ProbeSurvey, s.probeSystem(sh)),
+			}
+		}
+	}
+	return v
+}
+
 func (s *State) SystemChart(ctx context.Context, id gbnet.Identity, opts engine.MapOptions) (engine.SystemChart, error) {
 	return call(s, ctx, opBrowserMaps, func() (engine.SystemChart, error) {
 		if err := s.authorizeBrowserRead(id); err != nil {
@@ -50,7 +68,7 @@ func (s *State) SystemChart(ctx context.Context, id gbnet.Identity, opts engine.
 		}
 		v := engine.SystemChart{Stars: []engine.ChartStar{}}
 		if opts.Unexplored {
-			v.Unexplored = []engine.StarPosition{}
+			v.Unexplored = []engine.UnexploredStar{}
 		}
 		for number, star := range s.stars {
 			if star == nil || int(star.Number) != number {
@@ -59,10 +77,14 @@ func (s *State) SystemChart(ctx context.Context, id gbnet.Identity, opts engine.
 			if star.IsExplored(id.PlayerNum) {
 				v.Stars = append(v.Stars, engine.ChartStar{KnownStar: engine.KnownStar{Name: star.Name, X: star.XPos, Y: star.YPos}, ID: number})
 			} else if opts.Unexplored {
-				v.Unexplored = append(v.Unexplored, engine.StarPosition{X: star.XPos, Y: star.YPos})
+				point := engine.UnexploredStar{StarPosition: engine.StarPosition{X: star.XPos, Y: star.YPos}}
+				if opts.StarNames && strings.TrimSpace(star.Name) != "" {
+					point.Name = star.Name
+				}
+				v.Unexplored = append(v.Unexplored, point)
 			}
 		}
-		// Return only positions, independent of the numbered star slots.
+		// Sort chart points independently of their numbered star slots.
 		sort.Slice(v.Unexplored, func(i, j int) bool {
 			a, b := v.Unexplored[i], v.Unexplored[j]
 			if a.X == b.X {
@@ -74,7 +96,7 @@ func (s *State) SystemChart(ctx context.Context, id gbnet.Identity, opts engine.
 			held := s.heldMapShips()
 			for n, sh := range s.ships {
 				if visibleMapShip(id, n, sh, held) && !sh.Docked && sh.WhatOrbits == model.LevelUniv {
-					v.Interstellar = append(v.Interstellar, engine.InterstellarShip{MapShip: mapShip(sh), StarPosition: engine.StarPosition{X: sh.XPos, Y: sh.YPos}})
+					v.Interstellar = append(v.Interstellar, engine.InterstellarShip{MapShip: s.chartShip(sh, opts), StarPosition: engine.StarPosition{X: sh.XPos, Y: sh.YPos}})
 				}
 			}
 			sort.Slice(v.Interstellar, func(i, j int) bool { return v.Interstellar[i].Number < v.Interstellar[j].Number })
@@ -123,14 +145,20 @@ func (s *State) SystemMap(ctx context.Context, id gbnet.Identity, number int, op
 		if opts.Ships {
 			held := s.heldMapShips()
 			for n, sh := range s.ships {
-				if !visibleMapShip(id, n, sh, held) || sh.Docked || sh.WhatOrbits != model.LevelPlan ||
-					sh.StOrbits != star.Number || int(sh.PNumOrbits) >= len(v.Planets) {
+				if !visibleMapShip(id, n, sh, held) || sh.Docked || sh.StOrbits != star.Number {
+					continue
+				}
+				if opts.StarOrbit && sh.WhatOrbits == model.LevelStar {
+					v.StarOrbit = append(v.StarOrbit, s.chartShip(sh, opts))
+				}
+				if sh.WhatOrbits != model.LevelPlan || int(sh.PNumOrbits) >= len(v.Planets) {
 					continue
 				}
 				if known := v.Planets[sh.PNumOrbits].Known; known != nil {
-					known.Orbiting = append(known.Orbiting, mapShip(sh))
+					known.Orbiting = append(known.Orbiting, s.chartShip(sh, opts))
 				}
 			}
+			sortMapShips(v.StarOrbit)
 			for _, orbit := range v.Planets {
 				if orbit.Known != nil {
 					sortMapShips(orbit.Known.Orbiting)

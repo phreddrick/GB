@@ -13,6 +13,116 @@ async function run(page, command, click = false) {
   return panel.getByRole("log").textContent();
 }
 
+export function trackConsoleCommands(page) {
+  const commands = [];
+  page.on("websocket", ws => {
+    if (new URL(ws.url()).pathname !== "/api/v1/me/console") return;
+    let awaitingTicket = true;
+    ws.on("framesent", ({ payload }) => {
+      if (awaitingTicket) awaitingTicket = false;
+      else commands.push(payload);
+    });
+  });
+  return commands;
+}
+
+export async function checkEmptyHistory(page) {
+  const input = consoleRegion(page).getByLabel("GB command");
+  const draft = "unsent sign-in draft";
+  await input.fill(draft);
+  await input.press("ArrowUp");
+  await input.press("Control+p");
+  await input.press("ArrowDown");
+  assert.equal(await input.inputValue(), draft);
+  await input.fill("");
+}
+
+export async function checkCommandHistory(page, sent, checkLimit = false) {
+  const panel = consoleRegion(page);
+  const input = panel.getByLabel("GB command");
+  const list = panel.getByRole("listbox", { name: "Command completions" });
+  const start = sent.length;
+  const older = "  ExAmInE T  ", newer = "eXaMiNe t", refused = "UnKnOwN-History";
+  await checkEmptyHistory(page);
+  assert.match(await run(page, older), /=== T - Terraform Device ===/);
+  assert.match(await run(page, newer, true), /=== t - Tanker ===/);
+  const reply = await run(page, refused);
+  assert.match(reply, /Unknown command 'UnKnOwN-History'/i);
+  assert.deepEqual(sent.slice(start), [older, newer, refused]);
+
+  const draft = "ExAmInE T  ";
+  const key = async (name, expected) => {
+    await input.press(name);
+    assert.equal(await input.inputValue(), expected, name);
+  };
+  await input.fill(draft);
+  await key("ArrowDown", draft);
+  await key("ArrowUp", refused);
+  await key("Control+p", newer);
+  await key("ArrowUp", older);
+  await key("ArrowUp", older);
+  await key("ArrowDown", newer);
+  await key("ArrowDown", refused);
+  await key("ArrowDown", draft);
+  await key("ArrowDown", draft);
+
+  await key("ArrowUp", refused);
+  const edited = refused + " draft";
+  await input.fill(edited);
+  await key("ArrowDown", edited);
+  await key("ArrowUp", refused);
+  await key("ArrowDown", edited);
+  assert.deepEqual(await input.evaluate(field => [
+    { key: "ArrowUp", shiftKey: true }, { key: "ArrowDown", altKey: true },
+    { key: "p", ctrlKey: true, shiftKey: true }, { key: "p", metaKey: true },
+    { key: "ArrowUp", isComposing: true }, { key: "p", ctrlKey: true, isComposing: true },
+    { key: "Enter", isComposing: true }, { key: "ArrowUp", keyCode: 229 },
+  ].map(init => field.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })))),
+  [true, true, true, true, true, true, true, true]);
+  assert.equal(await input.inputValue(), edited);
+
+  await input.fill("ex");
+  await input.press("Control+Space");
+  await list.waitFor();
+  await key("ArrowUp", "ex");
+  const explore = list.getByRole("option", { selected: true, name: "explore", exact: true });
+  await explore.waitFor();
+  // A real Shift+ArrowUp may change the text selection and dismiss the menu.
+  // Check that the console leaves the native shortcut uncanceled.
+  assert.ok(await input.evaluate(field => field.dispatchEvent(new KeyboardEvent("keydown",
+    { key: "ArrowUp", shiftKey: true, bubbles: true, cancelable: true }))));
+  assert.equal(await explore.count(), 1);
+  await key("ArrowDown", "ex");
+  await list.getByRole("option", { selected: true, name: "examine", exact: true }).waitFor();
+  await key("Enter", "examine ");
+  await key("ArrowUp", refused);
+  await key("ArrowDown", "examine ");
+  await input.fill("ex");
+  await input.press("Control+Space");
+  await list.waitFor();
+  await key("Control+p", refused);
+  await list.waitFor({ state: "hidden" });
+  await key("ArrowDown", "ex");
+
+  await page.getByRole("navigation", { name: "Signed-in views" }).getByRole("button", { name: "Universe" }).click();
+  await page.getByRole("group", { name: "Star positions" }).waitFor();
+  await key("ArrowUp", refused);
+  await key("ArrowDown", "ex");
+  await page.getByRole("navigation", { name: "Signed-in views" }).getByRole("button", { name: "Home system" }).click();
+  await page.getByText("Homeworld", { exact: true }).waitFor();
+  assert.equal(await panel.getByRole("log").textContent(), reply);
+  assert.deepEqual(sent.slice(start), [older, newer, refused], "recall and completion send no commands");
+
+  if (checkLimit) {
+    const burst = Array.from({length: 51}, (_, index) => "history-probe-" + index);
+    for (const command of burst) await run(page, command);
+    for (let i = 50; i >= 1; i--) await key("ArrowUp", burst[i]);
+    await key("ArrowUp", burst[1]);
+    assert.deepEqual(sent.slice(start), [older, newer, refused, ...burst]);
+  }
+  await input.fill("");
+}
+
 export async function checkConsoleHome(page, player, number, frames) {
   const panel = consoleRegion(page);
   await panel.getByText("Ready for a command.").waitFor();
@@ -203,7 +313,7 @@ export async function checkLocalScope(page, system, commitSegment) {
   assert.equal(await panel.getByRole("log").textContent(), transcript);
 }
 
-export async function checkConsoleLifecycle(browser, url, player) {
+export async function checkConsoleLifecycle(browser, url, player, otherPlayer) {
   const page = await browser.newPage({ viewport: { width: 375, height: 720 } });
   try {
     const path = "/api/v1/me/console";
@@ -223,12 +333,13 @@ export async function checkConsoleLifecycle(browser, url, player) {
       });
     });
     await page.goto(url + "/game/home/");
-    const signIn = async () => {
-      await page.getByLabel("Race name", {exact:true}).fill(player.name);
-      await page.getByLabel("Race password", {exact:true}).fill(player.passwords[0]);
-      await page.getByLabel("Governor password", {exact:true}).fill(player.passwords[1]);
+    const signIn = async (identity = player) => {
+      await page.getByLabel("Race name", {exact:true}).fill(identity.name);
+      await page.getByLabel("Race password", {exact:true}).fill(identity.passwords[0]);
+      await page.getByLabel("Governor password", {exact:true}).fill(identity.passwords[1]);
       await page.getByRole("button", {name:"Sign in",exact:true}).click();
-      await consoleRegion(page).getByText("Ready for a command.").waitFor();
+      const status = identity === player ? "Ready for a command." : "This account is not eligible for the command console.";
+      await consoleRegion(page).getByText(status).waitFor();
     };
     assert.equal(await consoleRegion(page).count(), 0);
     await signIn();
@@ -241,6 +352,10 @@ export async function checkConsoleLifecycle(browser, url, player) {
     await panel.getByLabel("GB command").press("Enter");
     await panel.getByText("Waiting for the server…").waitFor();
     assert.ok(await panel.getByRole("button", {name:"Send"}).isDisabled());
+    await panel.getByLabel("GB command").press("ArrowUp");
+    assert.equal(await panel.getByLabel("GB command").inputValue(), "who");
+    await panel.getByLabel("GB command").press("Enter");
+    assert.equal(sent, 1);
     // Wait for the real game to produce a reply before dropping it in transit.
     for (let i = 0; !drop && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.ok(drop);
@@ -251,6 +366,10 @@ export async function checkConsoleLifecycle(browser, url, player) {
     assert.deepEqual([sockets, sent], [1, 1]);
     await page.getByRole("button", {name:"Sign out"}).click();
     assert.equal(await consoleRegion(page).count(), 0);
+    await signIn(otherPlayer);
+    assert.ok(await panel.getByLabel("GB command").isDisabled());
+    assert.equal(await panel.getByRole("log").count(), 0);
+    await page.getByRole("button", {name:"Sign out"}).click();
     await page.clock.install();
     await page.route("**/auth/login", async route => {
       const response = await route.fetch();
@@ -260,6 +379,7 @@ export async function checkConsoleLifecycle(browser, url, player) {
     }, {times:1});
     await signIn();
     assert.ok(!(await panel.getByRole("log").textContent()).includes("Governor"));
+    await checkEmptyHistory(page);
     await page.clock.fastForward(61000);
     await page.getByText("Session expired. Sign in again.").waitFor();
     assert.equal(await consoleRegion(page).count(), 0);

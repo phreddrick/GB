@@ -1,7 +1,8 @@
+import { checkUniverseZoom } from "./universe-zoom.mjs";
 import { checkShipMaps } from "./ship-maps.mjs";
 import { checkCommandCompletion } from "./command-completion.mjs";
 import { checkDenseOrbits } from "./system-orbits.mjs";
-import { checkLocalScope, checkConsoleLifecycle, checkConsoleFeedback } from "./command-console.mjs";
+import { checkLocalScope, checkConsoleLifecycle, checkConsoleFeedback, checkCommandHistory, trackConsoleCommands } from "./command-console.mjs";
 import { checkPlayerDisplays, checkChartInteraction } from "./player-displays.mjs";
 import { httpsFixture, checkDevHTTPS, checkBasicConsole } from "./dev-https.mjs";
 import assert from "node:assert/strict";
@@ -58,9 +59,12 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
   await t.test("private HTTPS serves real Go cost, status and two actor-scoped home and survey views", () => checkDevHTTPS(hosted, players, placements, playerURL));
   await manual.stop();
   for (const [transport, url] of [["loopback", defaultURL], ["private HTTPS", hosted.url]]) {
-    await t.test(transport + " launch and order refresh the three ship maps", () =>
+    await t.test(transport + " map ship selection, exact destination, separate start, read-only access and ship refresh", () =>
       checkShipMaps({browser, dir, url, spki: transport === "private HTTPS" ? hosted.spki : undefined,
         player: players[1], placement: placements[1], gameEnv, startGame}));
+    await t.test(transport + " probe map review, durable mode controls, old projection and stale selection", () =>
+      checkShipMaps({browser, dir, url, spki: transport === "private HTTPS" ? hosted.spki : undefined,
+        player: players[1], placement: placements[1], gameEnv, startGame, probe: true, ctl}));
   }
   const legacy = await httpsFixture(t, dir, await freePort(), true);
   const basicGame = await startGame({ ...gameEnv, ...legacy.env }, ["-dev-browser"]);
@@ -74,6 +78,7 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
     checkDevHTTPS(hosted, players, placements, playerURL, listed));
 
   const page = await browser.newPage();
+  const commands = trackConsoleCommands(page);
   const errors = [];
   page.on("pageerror", e => errors.push(e.name));
   const optionsPath = "/api/local/sign-in-options";
@@ -126,7 +131,7 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
     assert.equal((await fetch(readURL)).status, 401);
     await signIn(players[0], false);
     await page.getByRole("alert").filter({ hasText: "Sign-in refused" }).waitFor();
-    const systems = [], emblems = [], surveyWidths = [];
+    const systems = [], displays = [], surveyWidths = [];
     for (const [i, player] of players.entries()) {
       const view = page.waitForResponse(readURL);
       await signIn(player);
@@ -143,10 +148,11 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
       assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie]), [0, 0, ""]);
       assert.equal(page.url(), url + "/game/home/");
       if (i === 1) {
+        await checkCommandHistory(page, commands, true);
         await checkCommandCompletion(page, data.system, placements[i].government_ship);
         await checkLocalScope(page, data.system, () => ctl("segment"));
       }
-      emblems.push(await checkPlayerDisplays(page, url, player, placements[i], data.system));
+      displays.push(await checkPlayerDisplays(page, url, player, placements[i], data.system));
       lastSurvey = await checkPlayerSurvey(page, readURL, data.system, await response.request().headerValue("authorization"));
       surveyWidths.push(lastSurvey.width);
       if (i === 0) {
@@ -158,10 +164,12 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
     }
     assert.ok(surveyWidths.includes(23), "desktop fixtures must exercise the 23-column surface");
     assert.notEqual(systems[0], systems[1]);
-    assert.notEqual(emblems[0], emblems[1]);
+    assert.notEqual(displays[0].mark, displays[1].mark);
+    assert.deepEqual(displays.map(d => d.inspected), [systems[1], systems[0]]);
   });
   await t.test("ten numbered orbits preserve bearings, mobile fit and keyboard inspection", () => checkDenseOrbits(page, url));
   await t.test("exploration chart loading, empty, retry, pointer and keyboard selection on mobile", () => checkChartInteraction(page, url));
+  await t.test("Universe zoom, drag, touch, keyboard and actor refresh preserve map selection", () => checkUniverseZoom(page, url));
   await t.test("survey tiles preserve coordinates, unknowns, contrast and keyboard scrolling", () =>
     checkSurveyTiles(page, readURL, lastSurvey));
   await t.test("planet survey loading, empty surface, malformed reply, paused game and return",
@@ -183,8 +191,8 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
     await page.getByText("Homeworld", { exact: true }).waitFor();
   });
   await checkConsoleFeedback(t, browser, defaultURL, players[1]);
-  await t.test("loopback console clears on expiry and never resends after a lost reply", () =>
-    checkConsoleLifecycle(browser, defaultURL, players[1]));
+  await t.test("loopback console clears on account change and expiry and never resends after a lost reply", () =>
+    checkConsoleLifecycle(browser, defaultURL, players[1], players[0]));
   await t.test("server loss clears the view; replacement server rejects the old session", async () => {
     await game.stop();
     await page.getByRole("button", { name: "Refresh" }).click();

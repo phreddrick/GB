@@ -30,6 +30,14 @@ import (
 //
 // Mirrors order() in order.c.
 func (s *State) cmdOrder(p, g int, args []string, sess net.Responder) {
+	if len(args) >= 2 && args[1] == "map" && browserSession(sess) {
+		s.mapNavigationOrder(p, g, args, sess)
+		return
+	}
+	if len(args) >= 2 && strings.EqualFold(args[1], "explore") {
+		s.orderProbeExploration(p, g, args, sess)
+		return
+	}
 	if s.handleTelescopeOrder(p, g, args, sess) {
 		return
 	}
@@ -81,7 +89,7 @@ func (s *State) giveOrders(p, g int, args []string, ship *model.Ship, sess net.R
 			shipDisplayName(ship), ship.Rad)
 		return
 	}
-	if ship.Type != model.OtypeTransDev && ship.Popn == 0 && shipMaxCrew(ship) > 0 {
+	if orderNeedsCrew(ship) {
 		sendf(sess, "%s has no crew and is not a robotic ship.\n", shipDisplayName(ship))
 		return
 	}
@@ -140,6 +148,10 @@ func (s *State) giveOrders(p, g int, args []string, ship *model.Ship, sess net.R
 		if len(args) > 1 && matchCmd(strings.ToLower(args[1]), "off") {
 			ship.HyperDrive.On = false
 		} else {
+			if ship.ProbeOrder.Mode != model.ProbeOff {
+				_ = sess.Send("Set a manual destination or turn probe exploration off before jumping.\n")
+				return
+			}
 			if ship.WhatDest != model.LevelStar && ship.WhatDest != model.LevelPlan {
 				sess.Send("Destination must be star or planet.\n")
 				return
@@ -181,6 +193,7 @@ func (s *State) giveOrders(p, g int, args []string, ship *model.Ship, sess net.R
 			var bearing, turns int
 			fmt.Sscanf(args[1], "%d", &bearing)
 			fmt.Sscanf(args[2], "%d", &turns)
+			ship.StopProbeExploration()
 			ship.Navigate.On = true
 			ship.Navigate.Bearing = uint16(bearing)
 			ship.Navigate.Turns = uint16(turns)
@@ -244,6 +257,7 @@ func (s *State) giveOrders(p, g int, args []string, ship *model.Ship, sess net.R
 				sess.Send("Warning: that ship is out of range.\n")
 				return
 			}
+			ship.StopProbeExploration()
 			ship.DestShipNo = place.ShipNo
 			ship.WhatDest = model.LevelShip
 		} else {
@@ -257,9 +271,7 @@ func (s *State) giveOrders(p, g int, args []string, ship *model.Ship, sess net.R
 					return
 				}
 			}
-			ship.WhatDest = place.Level
-			ship.DestStar = place.StarNum
-			ship.DestPNum = place.PlanetNum
+			setPlaceDestination(ship, place)
 		}
 
 	case matchCmd(sub, "evade"):
@@ -343,6 +355,10 @@ func (s *State) giveOrders(p, g int, args []string, ship *model.Ship, sess net.R
 			}
 			if j < 0 || j > model.MaxRoutes {
 				sess.Send("Bad route number.\n")
+				return
+			}
+			if j != 0 && ship.ProbeOrder.Mode != model.ProbeOff {
+				_ = sess.Send("Turn probe exploration off before assigning a merchant route.\n")
 				return
 			}
 			ship.Merchant = uint8(j)
@@ -675,6 +691,8 @@ func (s *State) dispOrders(p, g int, ship *model.Ship, sess net.Responder) {
 		} else {
 			destStr = fmt.Sprintf("L%2d,%-2d", ship.LandX, ship.LandY)
 		}
+	} else if ship.Type == model.OtypeProbe && ship.ProbeOrder.Mode != model.ProbeOff {
+		destStr = "auto"
 	} else {
 		destStr = s.prinShipDest(p, g, ship)
 	}
@@ -695,6 +713,9 @@ func (s *State) dispOrders(p, g int, ship *model.Ship, sess net.Responder) {
 		s.dispShipLocBrief(ship),
 		destStr)
 
+	if ship.Type == model.OtypeProbe {
+		line += probeOrderStatus(ship)
+	}
 	if ship.HyperDrive.On {
 		readyStr := "charging"
 		if ship.HyperDrive.Ready {

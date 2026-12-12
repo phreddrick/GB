@@ -5,26 +5,39 @@ import { copyFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export async function checkShipMaps({browser, dir, url, spki, player, placement, gameEnv, startGame}) {
+export async function checkShipMaps({browser, dir, url, spki, player, placement, gameEnv, startGame, probe = false, ctl}) {
   const database = join(dir, "browser-ships.db");
   await copyFile(gameEnv.GB_DB_PATH, database); // source engine has stopped
   const seed = join(dir, "seed-browser-ships");
   execFileSync("go", ["build", "-o", seed, "./test/testdata/browser-ships"], {
     cwd:fileURLToPath(new URL("../../go/", import.meta.url)),
   });
-  execFileSync(seed, [], {cwd:dir});
+  execFileSync(seed, probe ? ["probes"] : [], {cwd:dir});
   const game = await startGame({...gameEnv, GB_DB_PATH:database}, ["-dev-browser"]);
   const tlsBrowser = spki && await chromium.launch({executablePath: process.env.CHROME_BIN || undefined,
     args: ["--ignore-certificate-errors-spki-list=" + spki]});
   const page = await (tlsBrowser || browser).newPage();
-  try {
-    await page.goto(url + "/game/home/");
+  const orders = [];
+  const frames = [];
+  page.on("websocket", socket => socket.on("framesent", ({payload}) => {
+    frames.push(payload);
+    if (typeof payload === "string" && payload.startsWith("order #") && payload.includes(" map ")) orders.push(payload);
+  }));
+  async function signIn() {
     await page.getByLabel("Race name", {exact:true}).fill(player.name);
     await page.getByLabel("Race password", {exact:true}).fill(player.passwords[0]);
     await page.getByLabel("Governor password", {exact:true}).fill(player.passwords[1]);
     await page.getByRole("button", {name:"Sign in", exact:true}).click();
     await page.getByText("Homeworld", {exact:true}).waitFor();
-    await page.getByRole("button", {name:/^Survey .*orbit/}).click();
+  }
+  try {
+    await page.goto(url + "/game/home/");
+    await signIn();
+    if (probe) {
+      await checkProbeOrders({page, url, placement, orders, frames, ctl});
+      return;
+    }
+    await page.getByRole("button", {name:new RegExp("Survey .*orbit " + (placement.home_planet+1) + "$")}).click();
     const ships = page.getByRole("list", {name:"Planetary ships"});
     const shuttle = ships.getByRole("listitem").filter({hasText:"#3 Skylark"});
     await shuttle.getByText(/^Landed · Sector/).waitFor();
@@ -52,8 +65,15 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     assert.match(await deep.textContent(), /#4 Far Scout/);
     assert.equal(await page.locator(".space-marker").count(), 1);
     if (process.env.GB_SHIP_CHART_SCREENSHOT) await page.locator(".universe-map").screenshot({path: process.env.GB_SHIP_CHART_SCREENSHOT});
+    await page.getByRole("button",{name:"Zoom in",exact:true}).click();
     const refreshed = await commandRead("who", url + "/api/v1/me/systems");
-    assert.deepEqual(refreshed.interstellar, [{number:4,name:"Far Scout",type:"Shuttle",x:14200.25,y:-12700.5}]);
+    const {navigation: scout, ...scoutIdentity} = refreshed.interstellar[0];
+    assert.equal(refreshed.interstellar.length, 1);
+    assert.equal(scout.speed, 2);
+    assert.match(scout.key, /^[A-Z2-7]{26,64}$/);
+    assert.deepEqual(scoutIdentity, {number:4,name:"Far Scout",type:"Shuttle",x:14200.25,y:-12700.5});
+    assert.equal(await page.getByLabel("Zoom level").textContent(), "2×");
+    await page.getByRole("button",{name:"Fit map",exact:true}).click();
     const all = [...refreshed.stars, ...refreshed.unexplored, ...refreshed.interstellar];
     const xs=all.map(p=>p.x), ys=all.map(p=>p.y);
     const x0=Math.min(...xs), x1=Math.max(...xs), y0=Math.min(...ys), y1=Math.max(...ys);
@@ -61,19 +81,268 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     const [left,top]=await page.locator(".space-marker").evaluate(el=>[parseFloat(el.style.left),parseFloat(el.style.top)]);
     assert.ok(Math.abs(left-(50+(14200.25-(x1+x0)/2)/extent/2))<0.001);
     assert.ok(Math.abs(top-(50-(-12700.5-(y1+y0)/2)/extent))<0.001);
+    const navigation = page.getByRole("region", {name:"Ship navigation"});
+    const response = page.getByRole("region", {name:"Map order response"});
+    const draft = panel.getByLabel("GB command");
+    await draft.fill("survey");
+    await page.locator(".space-marker").focus();
+    await page.locator(".space-marker").press("Enter");
+    assert.equal(await deep.getByRole("button").getAttribute("aria-pressed"), "true");
+    const star = String(placement.home_star);
+    const source = star + "/" + (placement.home_planet + 1);
+    const targetOrbit = placement.home_planet === 0 ? 2 : 1;
+    const target = star + "/" + targetOrbit;
+    const chartURL = url + "/api/v1/me/systems";
+    const systemURL = chartURL + "/" + star;
+    async function review(action) {
+      await navigation.getByRole("button",{name: action === "start" ? "Review start at speed 1" : "Review destination",exact:true}).click();
+    }
+    async function confirm(action, readURL, expected) {
+      const before = orders.length;
+      const read = page.waitForResponse(readURL);
+      const button = navigation.getByRole("button", {name:"Confirm " + action});
+      // Two activations before the browser receives the response must send once.
+      await button.evaluate(el => { el.click(); el.click(); });
+      await read;
+      await response.getByText(expected).waitFor();
+      assert.equal(orders.length, before + 1);
+      assert.equal(await draft.inputValue(), "survey");
+    }
+    await navigation.getByRole("button",{name:"Pick destination on map"}).click();
+    const unknown = refreshed.unexplored[0];
+    const inspect = page.getByRole("button", {name:`Inspect ${unknown.name}, unexplored, at ${unknown.x}, ${unknown.y}`});
+    await inspect.press("Enter");
+    await page.getByRole("status").filter({hasText:unknown.name + " · Unexplored"}).waitFor();
+    assert.equal(await navigation.getByLabel("Map destination").inputValue(), "");
+    assert.equal(await navigation.getByLabel("Map destination").getByRole("option",{name:unknown.name}).count(), 0);
+    assert.deepEqual(orders, []);
+    await page.getByRole("button",{name:/^Choose .* as destination, star/}).press("Space");
+    assert.equal(await navigation.getByLabel("Map destination").inputValue(), star);
+    await review("destination");
+    await navigation.getByRole("button",{name:"Cancel review"}).click();
+    await review("destination");
+    assert.deepEqual(orders, []);
+    await confirm("destination", chartURL, /#4 destination .*speed 2/);
+    assert.equal(await navigation.getByRole("button",{name:"Review start at speed 1"}).count(), 0);
     await page.getByRole("button",{name:/^Open .* system$/}).click();
+    await navigation.getByText(/#4 Far Scout/).waitFor();
+    await navigation.getByLabel("Map destination").selectOption(target);
+    await review("destination");
+    await confirm("destination", systemURL, /#4 destination .*speed 2/);
     const fleet = page.getByRole("list",{name:"Ships in orbit"});
     await fleet.getByText("#3 Skylark · Shuttle").waitFor();
-    assert.equal(await page.locator(".solar-planet .orbit-fleet-badge").count(), 1);
+    const badge = page.locator(".orbit-fleet-badge");
+    assert.equal(await badge.count(), 1);
     if (process.env.GB_SHIP_SYSTEM_SCREENSHOT) await page.locator("section").filter({has:fleet}).last().screenshot({path: process.env.GB_SHIP_SYSTEM_SCREENSHOT});
-    await commandRead("order #3 speed 1", url + "/api/v1/me/systems/" + placement.home_star);
-    assert.match(await panel.getByRole("log").textContent(), /Skylark\s+1\s/);
-    await page.locator(".solar-planet").filter({has:page.locator(".orbit-fleet-badge")}).press("Enter");
+    await badge.click();
+    assert.equal(await fleet.getByRole("button").getAttribute("aria-pressed"), "true");
+    await navigation.getByRole("button",{name:"Pick destination on map"}).click();
+    await page.getByRole("button",{name:new RegExp("Choose .* as destination, orbit " + targetOrbit + "$")}).click();
+    assert.equal(await navigation.getByLabel("Map destination").inputValue(), target);
+    await review("start");
+    await confirm("start", systemURL, /Speed unchanged/);
+    await review("destination");
+    await confirm("destination", systemURL, /#3 destination .*speed 0/);
+    await review("start");
+    await confirm("start", systemURL, /#3 destination .*speed 1/);
+    await navigation.getByText(/Last seen speed 1/).waitFor();
+    assert.equal(orders[0].split(" ").at(-1), scout.key);
+    assert.equal(orders[1].split(" ").at(-1), scout.key);
+    const shuttleKey = orders[2].split(" ").at(-1);
+    assert.notEqual(shuttleKey, scout.key);
+    assert.ok(orders.slice(2).every(line => line.endsWith(" " + shuttleKey)));
+    assert.deepEqual(orders.map(line => line.slice(0, line.lastIndexOf(" "))), [
+      "order #4 map space destination " + star, "order #4 map space destination " + target,
+      "order #3 map " + source + " start " + target, "order #3 map " + source + " destination " + target,
+      "order #3 map " + source + " start " + target]);
+    await page.getByRole("button",{name:new RegExp("^Survey .*orbit " + (placement.home_planet+1) + " ") }).press("Enter");
     await shuttle.getByText("In orbit", {exact:true}).waitFor();
     assert.match(await panel.getByRole("log").textContent(), /launched from planet/);
+    // A legacy/read-only login gets the real actor views, but no command ticket.
+    await page.getByRole("button",{name:"Sign out"}).click();
+    await page.route("**/auth/login", async route => {
+      const request = route.request();
+      const headers = { ...request.headers() };
+      delete headers["x-gb-console"];
+      await route.continue({headers});
+    }, {times:1});
+    const login = page.waitForResponse(url + "/auth/login");
+    await signIn();
+    assert.equal((await (await login).json()).command_ticket, undefined);
+    await nav.getByRole("button",{name:"Universe"}).click();
+    await deep.getByRole("button").press("Enter");
+    await navigation.getByLabel("Map destination").selectOption(star);
+    assert.ok(await navigation.getByRole("button",{name:"Review destination"}).isDisabled());
+    await navigation.getByText("Command access is unavailable for this sign-in.").waitFor();
+    assert.equal(await response.count(), 0, "new session has no previous order feedback");
+    assert.equal(orders.length, 5);
   } finally {
     await page.close();
     if (tlsBrowser) await tlsBrowser.close();
     await game.stop();
   }
+}
+
+async function checkProbeOrders({page, url, placement, orders, frames, ctl}) {
+  const consoleRegion = page.getByRole("region", {name:"Command console"});
+  const navigation = page.getByRole("region", {name:"Ship navigation"});
+  const reply = page.getByRole("region", {name:"Map order response"});
+  const draft = consoleRegion.getByLabel("GB command");
+  const button = name => navigation.getByRole("button", {name, exact:true});
+  const chartURL = url + "/api/v1/me/systems";
+  const systemURL = chartURL + "/" + placement.home_star;
+  const ready = () => consoleRegion.getByText("Ready for a command.", {exact:true}).waitFor();
+  await ready();
+  // Only an explicit console submission belongs in command history.
+  const beforeTyped = frames.length;
+  await draft.fill("wHo");
+  await draft.press("Enter");
+  await consoleRegion.getByRole("log").getByText(/Vesper/).waitFor();
+  await ready();
+  assert.deepEqual(frames.slice(beforeTyped), ["wHo"]);
+  const preOrdersFrames = frames.length;
+  await draft.fill("ExAmInE T");
+  const chartRead = page.waitForResponse(chartURL);
+  await page.getByRole("navigation", {name:"Signed-in views"}).getByRole("button", {name:"Universe"}).click();
+  const chart = await chartRead;
+  const projection = await chart.json();
+  const scout = projection.interstellar.find(ship => ship.name === "Scout Probe");
+  assert.deepEqual(scout.navigation.probe, {mode:"off", can_scout:true, can_survey:false});
+  // Ask the real server for its older map-order schema using the same player
+  // session. No probe field may leak into the prior bundle's strict decoder.
+  const authorization = await chart.request().headerValue("authorization");
+  assert.ok(authorization);
+  const legacy = await page.evaluate(async ({url, authorization}) => {
+    const result = await fetch(url, {headers: {
+      authorization, "X-GB-Map-Ships":"1", "X-GB-Map-Orders":"1",
+    }});
+    return result.ok ? result.json() : null;
+  }, {url:chartURL, authorization});
+  assert.deepEqual(legacy?.interstellar.find(ship => ship.number === scout.number)?.navigation,
+    {key:scout.navigation.key, speed:2});
+  await page.getByRole("list", {name:"Interstellar ships"}).getByRole("button", {name:/Scout Probe/}).click();
+  assert.ok(await button("Survey this system").isDisabled());
+  assert.ok(await button("Stop automation").isDisabled());
+  await button("Scout nearest star").press("Space");
+  await navigation.getByText(/Starts a stopped probe at speed 1/).waitFor();
+  assert.ok(await button("Confirm scout").evaluate(el => document.activeElement === el));
+  const point = projection.unexplored[0];
+  await page.getByRole("button", {name:`Inspect ${point.name}, unexplored, at ${point.x}, ${point.y}`}).press("Enter");
+  await page.getByText(`${point.name} · Unexplored · X ${point.x} · Y ${point.y}`,{exact:true}).waitFor();
+  assert.equal(await navigation.getByLabel("Map destination").inputValue(), "");
+  assert.deepEqual(frames.slice(preOrdersFrames), []);
+  await page.getByRole("button",{name:"Zoom in",exact:true}).click();
+  await button("Cancel review").press("Space");
+  assert.deepEqual(orders, []);
+
+  async function confirm(name, readURL, text, keyboard = false) {
+    const count = orders.length;
+    const read = page.waitForResponse(readURL);
+    if (keyboard) await button(name).press("Space");
+    else await button(name).evaluate(el => { el.click(); el.click(); });
+    await reply.getByText(text).waitFor();
+    const refreshed = await read;
+    assert.equal(refreshed.status(), 200);
+    await ready();
+    assert.equal(orders.length, count + 1);
+    assert.equal(await draft.inputValue(), "ExAmInE T");
+    return refreshed.json();
+  }
+
+  await button("Scout nearest star").click();
+  assert.equal(orders.length, 0);
+  let refreshed = await confirm("Confirm scout", chartURL, /\/explore scout/);
+  assert.deepEqual(refreshed.interstellar[0].navigation, {
+    ...scout.navigation, probe:{...scout.navigation.probe, mode:"scout"},
+  });
+  await navigation.getByText("Last seen automation: Scout nearest unexplored star", {exact:true}).waitFor();
+  assert.equal(await page.getByLabel("Zoom level").textContent(), "2×");
+  await page.getByText(`${point.name} · Unexplored · X ${point.x} · Y ${point.y}`,{exact:true}).waitFor();
+  await draft.press("Control+p");
+  assert.equal(await draft.inputValue(), "wHo");
+  await draft.press("ArrowDown");
+  assert.equal(await draft.inputValue(), "ExAmInE T");
+  assert.equal(orders.length, 1);
+  await button("Stop automation").press("Space");
+  assert.equal(orders.length, 1);
+  refreshed = await confirm("Confirm stop automation", chartURL, /\/explore off/, true);
+  assert.deepEqual(refreshed.interstellar[0].navigation, scout.navigation);
+
+  await page.getByLabel("Selected star").selectOption(String(placement.home_star));
+  const open = page.getByRole("button", {name:/^Open .* system$/}).first();
+  await open.click();
+  const fleet = page.getByRole("list", {name:"Ships in orbit"});
+  const survey = fleet.getByRole("button", {name:/Survey Probe/});
+  await survey.press("Enter");
+  await navigation.getByText(/Last seen speed 0/).waitFor();
+  await button("Survey this system").click();
+  assert.equal(orders.length, 2);
+  // A real disposable scheduled-engine segment reloads the actor's ship
+  // instance between review and confirmation. The stopped probe remains in
+  // the same physical place. The old capability must still be refused.
+  ctl("segment");
+  refreshed = await confirm("Confirm survey", systemURL, /Ship selection expired/);
+  const readSurvey = () => refreshed.planets[placement.home_planet].known.orbiting.find(ship => ship.number === 3);
+  assert.equal(readSurvey().navigation.probe.mode, "off");
+  assert.equal(readSurvey().navigation.speed, 0);
+  await navigation.waitFor({state:"hidden"});
+
+  await survey.click();
+  await button("Survey this system").press("Space");
+  assert.equal(orders.length, 3);
+  refreshed = await confirm("Confirm survey", systemURL, /\/explore survey/, true);
+  assert.equal(readSurvey().navigation.probe.mode, "survey");
+  assert.equal(readSurvey().navigation.speed, 1);
+  await navigation.getByText("Last seen automation: Survey this system", {exact:true}).waitFor();
+  await navigation.getByText(/Last seen speed 1/).waitFor();
+
+  await page.getByRole("button", {name:"Back to universe"}).click();
+  await page.getByRole("list", {name:"Interstellar ships"}).getByRole("button", {name:/Scout Probe/}).click();
+  await button("Scout nearest star").click();
+  await confirm("Confirm scout", chartURL, /\/explore scout/);
+  ctl("segment");
+  const arrived = page.waitForResponse(chartURL);
+  await page.getByRole("button", {name:"Refresh", exact:true}).click();
+  const discovered = await (await arrived).json();
+  const star = discovered.stars.find(st => st.name === point.name && st.x === point.x && st.y === point.y);
+  assert.ok(star, "real Scout movement discovered the inspected star");
+  assert.ok(!discovered.interstellar?.some(ship => ship.number === scout.number));
+  const arrivedURL = chartURL + "/" + star.id;
+  const systemRead = page.waitForResponse(arrivedURL);
+  await page.getByRole("button", {name:`Open ${star.name} at ${star.x}, ${star.y}`}).press("Enter");
+  const res = await systemRead;
+  assert.equal(await res.request().headerValue("X-GB-Star-Orbit-Ships"), "1");
+  const arrivedSystem = await res.json();
+  assert.deepEqual(arrivedSystem.star_orbit.map(sh => sh.number), [scout.number]);
+  assert.ok(arrivedSystem.planets.every(p => !p.known));
+  assert.equal(await page.locator(".solar-plot .orbit-fleet-badge").count(), 0);
+  const older = await page.evaluate(async ({url, authorization}) => (await fetch(url, {headers:{
+    authorization, "X-GB-Map-Ships":"1", "X-GB-Map-Orders":"1", "X-GB-Probe-Orders":"1", "X-GB-Orbit-Types":"1",
+  }})).json(), {url:arrivedURL, authorization});
+  const {star_orbit, ...priorShape} = arrivedSystem;
+  assert.deepEqual(older, priorShape);
+  const atStar = page.getByRole("list",{name:"Ships in star orbit"}).getByRole("button",{name:/Scout Probe/});
+  await atStar.press("Enter");
+  await navigation.getByText(star.name + " · Star orbit", {exact:false}).waitFor();
+  await button("Survey this system").press("Space");
+  assert.equal(orders.length, 5);
+  refreshed = await confirm("Confirm survey", arrivedURL, /\/explore survey/, true);
+  assert.equal(refreshed.star_orbit[0].navigation.probe.mode, "survey");
+  await button("Stop automation").click();
+  refreshed = await confirm("Confirm stop automation", arrivedURL, /\/explore off/);
+  assert.equal(refreshed.star_orbit[0].navigation.probe.mode, "off");
+  assert.equal(refreshed.star_orbit[0].navigation.speed, 2);
+
+  const origin = placement.home_star + "/" + (placement.home_planet + 1);
+  assert.deepEqual(orders.map(line => line.slice(0, line.lastIndexOf(" "))), [
+    "order #4 map space explore scout",
+    "order #4 map space explore off",
+    "order #3 map " + origin + " explore survey",
+    "order #3 map " + origin + " explore survey",
+    "order #4 map space explore scout",
+    "order #4 map " + star.id + " explore survey",
+    "order #4 map " + star.id + " explore off",
+  ]);
+  assert.notEqual(orders[2].split(" ").at(-1), orders[3].split(" ").at(-1));
+  assert.deepEqual(frames.slice(preOrdersFrames), orders, "no other gameplay command frames were sent");
 }

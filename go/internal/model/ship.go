@@ -9,6 +9,31 @@ type NavigateState struct {
 	Bearing uint16 `json:"bearing"` // course in degrees (9 bits in C)
 }
 
+// ProbeMode is the persisted automatic order for a Space Probe.
+// A missing order on an older ship record has the zero (off) mode.
+type ProbeMode string
+
+const (
+	ProbeOff    ProbeMode = ""
+	ProbeScout  ProbeMode = "scout"
+	ProbeSurvey ProbeMode = "survey"
+)
+
+type ProbeOrder struct {
+	Mode  ProbeMode `json:"mode"`
+	Owner uint8     `json:"owner"`
+	Star  uint8     `json:"star,omitempty"` // fixed system for a survey
+}
+
+// StopProbeExploration preserves a real dock or hold link. Only a flying
+// probe's automatic course is canceled. With no automatic order it is a no-op.
+func (sh *Ship) StopProbeExploration() {
+	if sh.ProbeOrder.Mode != ProbeOff && !sh.Docked && sh.WhatOrbits != LevelShip {
+		sh.WhatDest, sh.DestStar, sh.DestPNum, sh.DestShipNo = LevelUniv, 0, 0, 0
+	}
+	sh.ProbeOrder = ProbeOrder{}
+}
+
 // ProtectState holds autoshoot/defense configuration.
 // Corresponds to the protect bitfield struct in ships.h.
 type ProtectState struct {
@@ -205,8 +230,9 @@ type Ship struct {
 	Merchant uint8 `json:"merchant"` // route number
 
 	// Navigation and defense modes
-	Navigate NavigateState `json:"navigate"`
-	Protect  ProtectState  `json:"protect"`
+	Navigate   NavigateState `json:"navigate"`
+	Protect    ProtectState  `json:"protect"`
+	ProbeOrder ProbeOrder    `json:"probe_order,omitzero"`
 
 	// Type-specific data (only one field non-nil)
 	Special ShipSpecial `json:"special"`

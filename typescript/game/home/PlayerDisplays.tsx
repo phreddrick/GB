@@ -1,58 +1,5 @@
-import { shipLabel } from "./ship-label";
-import { useState } from "react";
 import type { components } from "../../shared/contract";
-
-type Chart = components["schemas"]["SystemChart"];
 type Profile = components["schemas"]["RaceProfile"];
-
-// Both layers share a 2:1 field and the same world-to-screen scale.
-function positions(stars: { x: number; y: number }[]) {
-  if (!stars.length) return [];
-  let left = stars[0].x, right = left, bottom = stars[0].y, top = bottom;
-  for (const {x, y} of stars) {
-    left = Math.min(left, x); right = Math.max(right, x);
-    bottom = Math.min(bottom, y); top = Math.max(top, y);
-  }
-  const extent = Math.max((right - left) / 160, (top - bottom) / 76) || 1;
-  return stars.map(s => ({
-    left: (50 + (s.x - (left + right) / 2) / extent / 2) + "%",
-    top: (50 - (s.y - (bottom + top) / 2) / extent) + "%",
-  }));
-}
-
-export function UniverseMap({ chart, open }: { chart: Chart; open: (id: number) => void }) {
-  const [selected, setSelected] = useState(0);
-  const { stars, unexplored = [], interstellar = [] } = chart;
-  const star = stars[selected];
-  const points = positions([...stars, ...unexplored, ...interstellar]);
-  return <section className="panel universe-map" aria-labelledby="chart-title">
-    <h2 id="chart-title">{stars.length ? "Star chart" : "No explored systems"}</h2>
-    <p className="chart-legend">
-      <span><i className="explored-key" aria-hidden="true" />{stars.length} explored</span>
-      {chart.unexplored && <span><i className="unexplored-dot" aria-hidden="true" />{unexplored.length} unexplored</span>}
-      {interstellar.length > 0 && <span><i className="space-ship" aria-hidden="true" />{interstellar.length} interstellar</span>}
-    </p>
-    {points.length > 0 && <div className="star-field" role="group" aria-label="Star positions">
-      <span className="axis axis-y" aria-hidden="true">+Y ↑</span><span className="axis axis-x" aria-hidden="true">+X →</span>
-      {points.slice(stars.length, stars.length + unexplored.length).map((point, i) =>
-        <span key={i} className="unexplored-dot" aria-hidden="true" style={point} />)}
-      {interstellar.map((ship, i) => <span key={ship.number} className="space-marker" aria-hidden="true" style={points[stars.length + unexplored.length + i]}><i className="space-ship" /><small>#{ship.number}</small></span>)}
-      {stars.map((s, i) => <button key={s.id} type="button" className="map-star" style={points[i]}
-        aria-label={`Open ${s.name} at ${s.x}, ${s.y}`} data-selected={i === selected}
-        onFocus={() => setSelected(i)} onClick={() => open(s.id)} title={`Open ${s.name} system`}><span /></button>)}
-      {star && <div className={"map-label" + (parseFloat(points[selected].left) > 50 ? " align-left" : "")} style={points[selected]} aria-hidden="true"><b>{star.name}</b></div>}
-    </div>}
-    {star ? <div className="chart-controls"><label>Selected system<select value={selected} onChange={e => setSelected(Number(e.target.value))}>
-      {stars.map((s, i) => <option key={s.id} value={i}>{s.name} ({s.x}, {s.y})</option>)}
-    </select></label>
-      <button onClick={() => open(star.id)}>Open {star.name} system</button>
-      <dl className="coordinates" aria-label="System coordinates"><div><dt>X</dt><dd>{star.x}</dd></div><div><dt>Y</dt><dd>{star.y}</dd></div></dl>
-    </div> : <p>Explore a star to open its system.</p>}
-    {interstellar.length > 0 && <><h3>Interstellar ships</h3><ul className="fleet" aria-label="Interstellar ships">
-      {interstellar.map(sh => <li key={sh.number}><strong>{shipLabel(sh)}</strong><span>X {sh.x} · Y {sh.y}</span></li>)}
-    </ul></>}
-  </section>;
-}
 
 // A mirrored, two-tone insignia derived solely from the public-facing player
 // number. It stays recognizable when a race's name or statistics change.

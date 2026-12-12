@@ -1,13 +1,26 @@
 package engine
 
 type MapOptions struct {
-	Unexplored, OrbitTypes, Ships bool
+	Unexplored, StarNames, OrbitTypes, Ships, Orders, ProbeOrders, StarOrbit bool
+}
+
+type MapNavigation struct {
+	Probe *MapProbeNavigation `json:"probe,omitempty"`
+	Key   string              `json:"key"`
+	Speed uint8               `json:"speed"`
+}
+
+type MapProbeNavigation struct {
+	Mode      string `json:"mode"`
+	CanScout  bool   `json:"can_scout"`
+	CanSurvey bool   `json:"can_survey"`
 }
 
 type MapShip struct {
-	Number uint32 `json:"number"`
-	Name   string `json:"name"`
-	Type   string `json:"type"`
+	Navigation *MapNavigation `json:"navigation,omitempty"`
+	Number     uint32         `json:"number"`
+	Name       string         `json:"name"`
+	Type       string         `json:"type"`
 }
 
 type InterstellarShip struct {
@@ -19,12 +32,18 @@ type InterstellarShip struct {
 type SystemChart struct {
 	Interstellar []InterstellarShip `json:"interstellar,omitempty"`
 	Stars        []ChartStar        `json:"stars"`
-	Unexplored   []StarPosition     `json:"unexplored,omitzero"`
+	Unexplored   []UnexploredStar   `json:"unexplored,omitzero"`
 }
 
 type StarPosition struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
+}
+
+// UnexploredStar carries no navigation identity. The name is a chart-only opt-in.
+type UnexploredStar struct {
+	StarPosition
+	Name string `json:"name,omitempty"`
 }
 
 type ChartStar struct {
@@ -33,9 +52,10 @@ type ChartStar struct {
 }
 
 type SystemMap struct {
-	ID      int     `json:"id"`
-	Name    string  `json:"name"`
-	Planets []Orbit `json:"planets"`
+	StarOrbit []MapShip `json:"star_orbit,omitempty"`
+	ID        int       `json:"id"`
+	Name      string    `json:"name"`
+	Planets   []Orbit   `json:"planets"`
 }
 
 type Orbit struct {

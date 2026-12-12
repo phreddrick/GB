@@ -1,6 +1,6 @@
 import { checkCommandCompletion } from "./command-completion.mjs";
 import { checkPlayerDisplays } from "./player-displays.mjs";
-import { checkConsoleHome, checkConsoleSurvey } from "./command-console.mjs";
+import { checkConsoleHome, checkConsoleSurvey, checkCommandHistory, trackConsoleCommands } from "./command-console.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -165,6 +165,7 @@ export async function checkBasicConsole(fixture, player) {
     args: ["--ignore-certificate-errors-spki-list=" + fixture.spki] });
   try {
     const page = await browser.newPage();
+    const commands = trackConsoleCommands(page);
     const offers = [];
     const sentCounts = new Map();
     const cdp = await page.context().newCDPSession(page);
@@ -182,11 +183,9 @@ export async function checkBasicConsole(fixture, player) {
     const panel = page.getByRole("region", { name: "Command console" });
     await panel.getByText("Scope and AP are unavailable on this connection.").waitFor();
     await panel.getByText("Ready for a command.").waitFor();
-    await panel.getByLabel("GB command").fill("who");
-    await panel.getByLabel("GB command").press("Enter");
-    await panel.getByRole("log").filter({ hasText: "Governor" }).waitFor();
+    await checkCommandHistory(page, commands);
     assert.deepEqual(offers, ["gb.scope.v1", ""]);
-    assert.deepEqual([...sentCounts.values()], [0, 2]); // One ticket, one command.
+    assert.deepEqual([...sentCounts.values()], [0, 4]); // One ticket, three explicit commands.
     assert.equal(await panel.getByLabel("Command scope and action points").count(), 0);
   } finally { await browser.close(); }
 }

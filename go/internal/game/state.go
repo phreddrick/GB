@@ -71,14 +71,15 @@ type State struct {
 
 	// In-memory game data (owned exclusively by the actor goroutine).
 	// Populated at startup from the DB and refreshed at turn start.
-	stars       []*model.Star
-	planets     map[uint8]map[uint8]*model.Planet
-	races       []*model.Race // index 0 = player 1
-	ships       map[uint32]*model.Ship
-	sdata       *model.StarData
-	power       [model.MaxPlayers]model.Power
-	blocks      [model.MaxPlayers]model.Block
-	powerBlocks model.PowerBlocks
+	stars        []*model.Star
+	planets      map[uint8]map[uint8]*model.Planet
+	races        []*model.Race // index 0 = player 1
+	ships        map[uint32]*model.Ship
+	mapOrderRefs map[uint32]mapOrderRef
+	sdata        *model.StarData
+	power        [model.MaxPlayers]model.Power
+	blocks       [model.MaxPlayers]model.Block
+	powerBlocks  model.PowerBlocks
 
 	// Directories: Dir[playerNum-1][governor]
 	dirs [model.MaxPlayers][model.MaxGovernors + 1]model.Directory

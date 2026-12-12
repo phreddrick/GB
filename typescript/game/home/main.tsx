@@ -6,8 +6,10 @@ import type { components } from "../../shared/contract";
 import { isHomeView, isSystemChart, isSystemMap, isRaceProfile, isLoginToken, isLocalSignInOptions } from "../../shared/validators.js";
 import { PlanetSurvey, surveyForOrbit } from "./PlanetSurvey";
 import { CommandConsole, type ConsoleUnavailable } from "./CommandConsole";
-import { UniverseMap, RaceProfile } from "./PlayerDisplays";
+import { UniverseMap } from "./UniverseMap";
+import { RaceProfile } from "./PlayerDisplays";
 import { PlanetIcon, typeLabel } from "./PlanetIcon";
+import type { SelectedShip } from "./MapOrders";
 import { SolarSystem } from "./SolarSystem";
 import "./style.css";
 
@@ -123,12 +125,16 @@ function Home() {
   const [chart, setChart] = useState<components["schemas"]["SystemChart"]>();
   const [profile, setProfile] = useState<components["schemas"]["RaceProfile"]>();
   const [survey, setSurvey] = useState<components["schemas"]["SurfaceMap"]>();
+  const [selection, setSelection] = useState<SelectedShip>();
+  const [targetId, setTargetId] = useState("");
+  const [picking, setPicking] = useState(false);
+  function resetTarget() { setPicking(false); setTargetId(""); }
   const clearSession = useCallback((reason = "") => {
     window.clearTimeout(expiryTimer.current);
     ticket.current = "";
     pending.current?.abort();
     token.current = "";
-    setSignedIn(false); setView(undefined); setSurvey(undefined); setDestination("home"); setChart(undefined); setSystem(undefined); setProfile(undefined); setMessage(reason); setBusy(false);
+    resetTarget(); setSelection(undefined); setSignedIn(false); setView(undefined); setSurvey(undefined); setDestination("home"); setChart(undefined); setSystem(undefined); setProfile(undefined); setMessage(reason); setBusy(false);
   }, []);
   useEffect(() => {
     // Clear the view and credentials before the browser can cache a page for Back.
@@ -145,7 +151,7 @@ function Home() {
     function clearView() {
       setChart(undefined); setSystem(undefined); setProfile(undefined); setSurvey(undefined); setView(undefined);
     }
-    if (!inPlace) clearView();
+    if (!inPlace) { clearView(); resetTarget(); }
     setDestination(selected); setMessage(""); setBusy(true);
     try {
       if (login) {
@@ -178,7 +184,15 @@ function Home() {
       else path = (selected.system === undefined ? home : systems + "/" + selected.system) + "/planets/" + selected.orbit + "/surface";
       const headers = new Headers({ Authorization: "Bearer " + token.current });
       if (selected === "universe" || typeof selected === "object") headers.set("X-GB-Map-Ships", "1");
-      if (selected === "universe") headers.set("X-GB-Unexplored-Positions", "1");
+      if (selected === "universe" || (typeof selected === "object" && selected.page === "system")) {
+        headers.set("X-GB-Map-Orders", "1");
+        headers.set("X-GB-Probe-Orders", "1");
+      }
+      if (typeof selected === "object" && selected.page === "system") headers.set("X-GB-Star-Orbit-Ships", "1");
+      if (selected === "universe") {
+        headers.set("X-GB-Unexplored-Positions", "1");
+        headers.set("X-GB-Unexplored-Names", "1");
+      }
       if (selected === "home" || (typeof selected === "object" && selected.page === "system")) headers.set("X-GB-Orbit-Types", "1");
       const response = await fetch(path, { ...options, headers });
       if (controller.signal.aborted) return;
@@ -189,6 +203,11 @@ function Home() {
       if (controller.signal.aborted) return;
       if (selected === "universe") {
         if (!isSystemChart(data) || data.stars.length + (data.unexplored?.length ?? 0) > 256 || new Set(data.stars.map(s => s.id)).size !== data.stars.length) throw new Error();
+        setSelection(prev => {
+          if (prev?.origin !== "space") return prev;
+          const ship = data.interstellar?.find(s => s.number === prev.ship.number);
+          return ship && ship.navigation?.key === prev.ship.navigation?.key ? { ...prev, ship } : undefined;
+        });
         setChart(data);
       } else if (selected === "profile") {
         if (!isRaceProfile(data)) throw new Error();
@@ -196,6 +215,13 @@ function Home() {
       } else if (typeof selected === "object" && selected.page === "system") {
         if (!isSystemMap(data) || data.id !== selected.system || !data.planets.every((p, i) =>
           p.orbit === i + 1 && (!p.known || p.type === undefined || p.type === p.known.type))) throw new Error();
+        setSelection(prev => {
+          if (prev?.origin.split("/")[0] !== String(data.id)) return prev;
+          const ships = prev.origin === String(data.id) ? data.star_orbit :
+            data.planets.find(p => prev.origin === data.id + "/" + p.orbit)?.known?.orbiting;
+          const ship = ships?.find(s => s.number === prev.ship.number);
+          return ship && ship.navigation?.key === prev.ship.navigation?.key ? { ...prev, ship } : undefined;
+        });
         setSystem(data);
       } else if (typeof selected === "object") {
         if (!surveyForOrbit(data, selected.orbit, selected.system)) throw new Error();
@@ -214,6 +240,18 @@ function Home() {
       if (!controller.signal.aborted) setBusy(false);
     }
   }
+  function setTarget(id: string) { setTargetId(id); setPicking(false); }
+  const fleet = { selected: selection, onSelect: (ship: SelectedShip) => {
+    flushSync(() => { resetTarget(); setSelection(ship); });
+    document.getElementById("map-orders-title")?.focus();
+  },
+    pickTarget: picking && selection ? (id: string) => {
+      setTarget(id);
+      document.getElementById("ship-map-destination")?.focus();
+    } : undefined };
+
+  const targets = chart ? chart.stars.map(s => ({ id: String(s.id), label: s.name + " · Star " + s.id })) :
+    system?.planets.flatMap(p => p.known ? [{ id: system.id + "/" + p.orbit, label: system.name + " / " + p.known.name + " · Orbit " + p.orbit }] : []);
   return <Layout title={titleFor(destination)} onHome={signedIn ? () => void request() : undefined}>{signedIn ? <>
     <div className="session-bar"><nav className="player-views" aria-label="Signed-in views">{(["home", "universe", "profile"] as const).map(page =>
       <button key={page} aria-current={destination === page ? "page" : undefined} onClick={() => void request(page)}>{titleFor(page)}</button>
@@ -221,17 +259,22 @@ function Home() {
     <span>{typeof destination === "object" && <button className="planet-link" onClick={() => void request(
       destination.page === "system" ? "universe" : destination.system === undefined ? "home" : { page: "system", system: destination.system }
     )}>{destination.page === "system" ? "Back to universe" : destination.system === undefined ? "Back to home system" : "Back to solar system"}</button>}{view && <>{view.race} · Governor {view.governor}</>}</span><div>
-      <button disabled={busy} onClick={() => void request(destination)}>{message ? "Retry" : "Refresh"}</button>
+      <button disabled={busy} onClick={() => void request(destination, undefined, destination === "universe")}>{message ? "Retry" : "Refresh"}</button>
       <button className="secondary" onClick={() => clearSession()}>Sign out</button>
     </div></div>
     {busy && <p role="status">{`Reading ${titleFor(destination).toLowerCase()}…`}</p>}
     {message && <p role="alert" className="problem">{message}</p>}
     {view && <SystemView view={view} select={orbit => void request({ page: "survey", orbit })} />}
-    {system && <SolarSystem system={system} select={orbit => void request({ page: "survey", system: system.id, orbit })} />}
+    {system && <SolarSystem system={system} fleet={fleet} select={orbit => void request({ page: "survey", system: system.id, orbit })} />}
     {survey && <PlanetSurvey survey={survey} />}
-    {chart && <UniverseMap chart={chart} open={id => void request({ page: "system", system: id })} />}
+    {chart && <UniverseMap chart={chart} fleet={fleet} open={id => void request({ page: "system", system: id })} />}
     {profile && <RaceProfile profile={profile} />}
-    <CommandConsole token={token} ticket={ticket} unavailable={consoleUnavailable} maxBytes={maxBytes} endSession={clearSession}
+    <CommandConsole mapPage={chart ? "universe" : String(system?.id)}
+      orders={selection && targets && {
+        selection, targets, targetId, setTarget, picking, setPicking, busy,
+        atSource: chart ? selection.origin === "space" : !!system && selection.origin.split("/")[0] === String(system.id),
+        clear: () => { resetTarget(); setSelection(undefined); } }}
+      token={token} ticket={ticket} unavailable={consoleUnavailable} maxBytes={maxBytes} endSession={clearSession}
       onCommandComplete={() => {
         if (destination === "universe" || typeof destination === "object") void request(destination, undefined, true);
       }} />
