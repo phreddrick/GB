@@ -50,6 +50,11 @@ RUN go build -tags gb_packaged_names -trimpath -buildvcs=false -ldflags='-s -w -
  && go build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o /out/gbctl     ./cmd/gbctl \
  && ls -l /out
 
+# Keep list files read-only and their directories traversable. A COPY mode
+# override would also apply to directories created for its destination.
+RUN install -d -m 0755 /out/classic-names/universe \
+ && install -m 0444 internal/universe/classic/star.list internal/universe/classic/planet.list /out/classic-names/universe/
+
 # ----------------------------------------------------------------- server --
 # distroless/static: CA certificates, tzdata, /etc/passwd with user nonroot
 # (UID/GID 65532), no shell, no package manager. The image's own default
@@ -59,7 +64,7 @@ FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c
 
 COPY --from=builder --chown=65532:65532 /out/gb-server /usr/local/bin/gb-server
 
-COPY --chmod=0444 --chown=0:0 internal/universe/classic/star.list internal/universe/classic/planet.list /usr/share/gb/universe/
+COPY --from=builder --chown=0:0 /out/classic-names/ /usr/share/gb/
 
 # The code default (localhost:8080) is unreachable from outside a container;
 # the image binds the player listener on all interfaces. The admin listener

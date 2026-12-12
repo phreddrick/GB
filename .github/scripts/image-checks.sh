@@ -92,10 +92,20 @@ for t in gb-server gbctl; do
     python3 - "$WORK/$t.rootfs.tar" "$HERE/../../source" <<'CHECK_NAMES'
 import pathlib, sys, tarfile
 with tarfile.open(sys.argv[1]) as image:
+    # These root-owned 0755 directories are traversable by the server's
+    # unprivileged UID/GID 65532. Checking file readability alone misses EACCES.
+    for path in ("usr", "usr/share", "usr/share/gb", "usr/share/gb/universe"):
+        member = image.getmember(path)
+        if not member.isdir() or (member.mode, member.uid, member.gid) != (0o755, 0, 0):
+            raise SystemExit(f"{path}: expected root-owned 0755 directory, "
+                             f"got type {member.type!r}, mode {member.mode:04o}, owner {member.uid}:{member.gid}")
     for name in ("star.list", "planet.list"):
         member = image.getmember("usr/share/gb/universe/" + name)
-        assert member.isfile() and member.mode == 0o444 and member.uid == member.gid == 0, name
-        assert image.extractfile(member).read() == (pathlib.Path(sys.argv[2]) / name).read_bytes(), name
+        if not member.isfile() or (member.mode, member.uid, member.gid) != (0o444, 0, 0):
+            raise SystemExit(f"{member.name}: expected root-owned 0444 regular file, "
+                             f"got type {member.type!r}, mode {member.mode:04o}, owner {member.uid}:{member.gid}")
+        if image.extractfile(member).read() != (pathlib.Path(sys.argv[2]) / name).read_bytes():
+            raise SystemExit(f"{member.name}: differs from the canonical source list")
 CHECK_NAMES
   fi
   docker rm "$cid" >/dev/null
