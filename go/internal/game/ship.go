@@ -284,7 +284,9 @@ func (s *State) doShip(ship *model.Ship, update bool, presence []turnStarPresenc
 	}
 
 	// --- Movement -----------------------------------------------------------
-	if ship.Active {
+	if ship.Type == model.OtypeProbe && ship.ProbeOrder.Mode != model.ProbeOff {
+		s.moveExploringProbe(ship, update)
+	} else if ship.Active {
 		s.moveShip(ship, update, true, false)
 	}
 
@@ -1095,6 +1097,11 @@ const apFactorConst = 50.0
 
 // ---- Ship movement ---------------------------------------------------------
 
+func (s *State) impulseFuel(ship *model.Ship) float64 {
+	return 0.5 * float64(ship.Speed) * float64(1+btoi(ship.Protect.Evade)) *
+		ship.Mass * s.cfg.FuelUse / float64(s.cfg.MovesPerUpdate)
+}
+
 // moveShip moves a ship one tick toward its destination.
 // mode=true means this is an update tick (hyperdrive will fire).
 // sendMessages=true means OOF and arrival telegrams are sent.
@@ -1168,8 +1175,7 @@ func (s *State) moveShip(ship *model.Ship, mode bool, sendMessages bool, checkin
 		return
 	}
 
-	fuse := 0.5 * float64(ship.Speed) * float64(1+btoi(ship.Protect.Evade)) *
-		ship.Mass * s.cfg.FuelUse / float64(segments)
+	fuse := s.impulseFuel(ship)
 
 	if ship.Fuel < fuse {
 		if sendMessages {
@@ -1233,6 +1239,7 @@ func (s *State) moveShip(ship *model.Ship, mode bool, sendMessages bool, checkin
 	// ---- Destination-following mode ----------------------------------------
 	destLevel := int(ship.WhatDest)
 	var xdest, ydest float64
+	probeFlight := !checkingFuel && ship.Type == model.OtypeProbe && ship.ProbeOrder.Mode != model.ProbeOff
 	destStar := int(ship.DestStar)
 	destPNum := int(ship.DestPNum)
 
@@ -1277,7 +1284,13 @@ func (s *State) moveShip(ship *model.Ship, mode bool, sendMessages bool, checkin
 			ydest = dst.YPos + dpl.YPos
 		}
 		if math.Hypot(ship.XPos-xdest, ship.YPos-ydest) <= s.cfg.DistToLand {
-			destLevel = model.LevelUniv
+			// A survey may start within landing distance of a planet it
+			// has not yet entered into orbit around (e.g. orbital motion).
+			arriving := probeFlight && ship.ProbeOrder.Mode == model.ProbeSurvey && dst != nil && dpl != nil &&
+				(ship.WhatOrbits != model.LevelPlan || int(ship.PNumOrbits) != destPNum)
+			if !arriving {
+				destLevel = model.LevelUniv
+			}
 		}
 	}
 
@@ -1323,19 +1336,23 @@ func (s *State) moveShip(ship *model.Ship, mode bool, sendMessages bool, checkin
 		}
 	}
 
-	if trueDist > s.cfg.DistToLand {
+	// Even if an automatic probe starts inside the arrival radius, spend
+	// a normal impulse step to enter orbit and discover the target.
+	if trueDist > s.cfg.DistToLand || (probeFlight && destLevel != model.LevelUniv) {
 		s.useFuel(ship, fuse)
-		sn := math.Sin(heading)
-		cs := math.Cos(heading)
-		dx := sn * mfactor
-		dy := -cs * mfactor
-		// Don't overshoot.
-		if math.Hypot(dx, dy) > moveDist && moveDist > 0 {
-			dx = sn * moveDist
-			dy = -cs * moveDist
+		if trueDist > 0 {
+			sn := math.Sin(heading)
+			cs := math.Cos(heading)
+			dx := sn * mfactor
+			dy := -cs * mfactor
+			// Don't overshoot.
+			if math.Hypot(dx, dy) > moveDist && moveDist > 0 {
+				dx = sn * moveDist
+				dy = -cs * moveDist
+			}
+			ship.XPos += dx
+			ship.YPos += dy
 		}
-		ship.XPos += dx
-		ship.YPos += dy
 	}
 
 	// Check for orbit break after moving.

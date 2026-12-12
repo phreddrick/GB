@@ -459,6 +459,11 @@ func (s *State) showFuelEstimate(p, g int, sh *model.Ship, destArgs []string, se
 	sendf(sess, "Ship %s: fuel=%.1f/%.0f\n",
 		shipDisplayName(sh), sh.Fuel, float64(sh.MaxFuel))
 
+	if sh.Type == model.OtypeProbe && sh.ProbeOrder.Mode != model.ProbeOff && !sh.Docked {
+		_ = sess.Send("  A manual destination is needed for a fuel estimate.\n")
+		return
+	}
+
 	if len(destArgs) == 0 || sh.WhatDest == model.LevelUniv {
 		sendf(sess, "  No destination set.\n")
 		return

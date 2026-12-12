@@ -193,8 +193,21 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 		if (path == browserapi.Chart || r.Pattern == browserapi.System || strings.HasSuffix(path, "/surface")) && r.Header.Get(browserapi.MapShipsHeader) == "1" {
 			req.Header.Set(browserapi.MapShipsHeader, "1")
 		}
+		if path == browserapi.Chart || r.Pattern == browserapi.System {
+			for _, header := range []string{browserapi.MapOrdersHeader, browserapi.ProbeOrdersHeader} {
+				if r.Header.Get(header) == "1" {
+					req.Header.Set(header, "1")
+				}
+			}
+		}
+		if r.Pattern == browserapi.System && r.Header.Get(browserapi.StarOrbitHeader) == "1" {
+			req.Header.Set(browserapi.StarOrbitHeader, "1")
+		}
 		if path == browserapi.Chart && r.Header.Get(browserapi.UnexploredHeader) == "1" {
 			req.Header.Set(browserapi.UnexploredHeader, "1")
+			if r.Header.Get(browserapi.StarNamesHeader) == "1" {
+				req.Header.Set(browserapi.StarNamesHeader, "1")
+			}
 		}
 		if (r.Pattern == browserapi.System || path == "/api/v1/me/home-system") && r.Header.Get(browserapi.OrbitTypesHeader) == "1" {
 			req.Header.Set(browserapi.OrbitTypesHeader, "1")

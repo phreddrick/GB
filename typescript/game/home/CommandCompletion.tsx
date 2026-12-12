@@ -110,7 +110,8 @@ export function useCommandCompletion(token: RefObject<string>, enabled: boolean,
     } else if (event.ctrlKey && !event.altKey && !event.metaKey && event.code === "Space") {
       event.preventDefault();
       void open();
-    } else if (menu && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    } else if (menu && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey &&
+      (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
       const next = active < 0 ? (step > 0 ? 0 : menu.choices.length - 1) : (active + step + menu.choices.length) % menu.choices.length;
@@ -138,7 +139,7 @@ export function useCommandCompletion(token: RefObject<string>, enabled: boolean,
         input.current?.focus();
         void open();
       }}>Complete</button>
-      <div className="console-completion-results"><small id={listID + "-keys"}>Tab or Ctrl+Space for suggestions. Shift+Tab moves to the previous control.</small>
+      <div className="console-completion-results"><small id={listID + "-keys"}>Tab or Ctrl+Space for suggestions. Shift+Tab moves to the previous control. Use Up/Down outside the suggestions, or Ctrl+P, for command history.</small>
       {menu && <ul className="console-completions" role="listbox" aria-label="Command completions" id={listID}>
         {menu.choices.map((choice, index) => <li key={choice.value} id={listID + "-" + index} role="option" aria-selected={index === active}
           onPointerDown={event => event.preventDefault()} onClick={() => choose(menu, choice)}>

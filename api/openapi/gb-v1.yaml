@@ -585,7 +585,7 @@
     "/api/v1/me/systems": {
       "get": {
         "operationId": "getSystemChart",
-        "description": "Names, identifiers and positions of explored stars. The optional unexplored list contains coordinates only, sorted by x then y.",
+        "description": "Explored stars include their identifiers. Unexplored chart positions are sorted by x then y and can optionally include the name shown by explore.",
         "security": [
           {
             "playerBearer": []
@@ -628,9 +628,42 @@
             "in": "header"
           },
           {
+            "name": "X-GB-Unexplored-Names",
+            "description": "With X-GB-Unexplored-Positions: 1, send 1 to include a name for local inspection. System IDs and details still require exploration.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "in": "header"
+          },
+          {
             "name": "X-GB-Map-Ships",
             "in": "header",
             "description": "Send 1 to request authorized exterior ships for this view.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "X-GB-Map-Orders",
+            "in": "header",
+            "description": "With map ships, send 1 to include current speed for ships eligible for map navigation orders.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "X-GB-Probe-Orders",
+            "in": "header",
+            "description": "With map orders, send 1 to include the eligible probe's automation mode and available actions.",
             "schema": {
               "type": "string",
               "enum": [
@@ -676,6 +709,39 @@
             "name": "X-GB-Map-Ships",
             "in": "header",
             "description": "Send 1 to request authorized exterior ships for this view.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "X-GB-Map-Orders",
+            "in": "header",
+            "description": "With map ships, send 1 to include current speed for ships eligible for map navigation orders.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "X-GB-Probe-Orders",
+            "in": "header",
+            "description": "With map orders, send 1 to include the eligible probe's automation mode and available actions.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "X-GB-Star-Orbit-Ships",
+            "in": "header",
+            "description": "With X-GB-Map-Ships: 1, send 1 to list authorized exterior ships currently in orbit around this explored star.",
             "schema": {
               "type": "string",
               "enum": [
@@ -2219,6 +2285,10 @@
                 },
                 "y": {
                   "type": "number"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "\\S"
                 }
               },
               "required": [
@@ -2313,6 +2383,12 @@
             "maxItems": 10,
             "items": {
               "$ref": "#/components/schemas/SystemOrbit"
+            }
+          },
+          "star_orbit": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapShip"
             }
           }
         },
@@ -2761,6 +2837,9 @@
           },
           "type": {
             "type": "string"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/MapNavigation"
           }
         },
         "required": [
@@ -2789,6 +2868,9 @@
           },
           "y": {
             "type": "number"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/MapNavigation"
           }
         },
         "required": [
@@ -2797,6 +2879,53 @@
           "type",
           "x",
           "y"
+        ]
+      },
+      "MapProbeNavigation": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "scout",
+              "survey"
+            ]
+          },
+          "can_scout": {
+            "type": "boolean"
+          },
+          "can_survey": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode",
+          "can_scout",
+          "can_survey"
+        ]
+      },
+      "MapNavigation": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "probe": {
+            "$ref": "#/components/schemas/MapProbeNavigation"
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Z2-7]{26,64}$"
+          },
+          "speed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          }
+        },
+        "required": [
+          "key",
+          "speed"
         ]
       }
     }

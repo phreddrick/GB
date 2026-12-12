@@ -1,4 +1,5 @@
-import { useState } from "react";
+import type { FleetSelection } from "./MapOrders";
+import { Fragment, useState } from "react";
 import { shipLabel } from "./ship-label";
 import { PlanetIcon, orbitType, typeLabel } from "./PlanetIcon";
 import type { components } from "../../shared/contract";
@@ -36,13 +37,17 @@ function orbitLayout(planets: System["planets"]) {
   return points;
 }
 
-export function SolarSystem({ system, select }: { system: System; select: (orbit: number) => void }) {
+export function SolarSystem({ system, select, fleet }: { system: System; fleet: FleetSelection; select: (orbit: number) => void }) {
   const { planets } = system;
   const [orbit, setOrbit] = useState(planets.find(p => p.known)?.orbit ?? 1);
   const selected = planets.find(p => p.orbit === orbit);
   const known = selected?.known;
   const kind = selected ? orbitType(selected) : "unknown";
   const points = orbitLayout(planets);
+  function choose(ship: NonNullable<NonNullable<System["planets"][number]["known"]>["orbiting"]>[number], orbit: number) {
+    setOrbit(orbit);
+    fleet.onSelect({ ship, origin: system.id + "/" + orbit, location: system.name + " · Orbit " + orbit });
+  }
 
   return <section className="panel solar-system" aria-labelledby="solar-title">
     <div className="chart-heading"><h2 id="solar-title">{system.name}</h2>
@@ -66,17 +71,30 @@ export function SolarSystem({ system, select }: { system: System; select: (orbit
           {points.map(p => {
             const label = p.known ? `Survey ${p.known.name}, ${typeLabel(p.kind)}, orbit ${p.orbit} (explored)`
               : `Inspect orbit ${p.orbit}, ${typeLabel(p.kind)}, unexplored`;
-            return <button type="button" key={p.orbit} className="solar-planet"
+            const ships = p.known?.orbiting ?? [];
+            return <Fragment key={p.orbit}><button type="button" className="solar-planet"
               style={{ left: (50 + p.marker.x / 2.4) + "%", top: (50 + p.marker.y / 2.4) + "%" }}
               data-explored={!!p.known} data-selected={p.orbit === orbit} aria-controls={p.known ? undefined : "orbit-detail"}
-              aria-label={label} title={label} onFocus={() => setOrbit(p.orbit)}
-              onClick={() => p.known ? select(p.orbit) : setOrbit(p.orbit)}>
-              {!!p.known?.orbiting?.length && <small className="orbit-fleet-badge" aria-hidden="true">▴{p.known.orbiting.length}</small>}
+              aria-label={fleet.pickTarget && p.known ? `Choose ${p.known.name} as destination, orbit ${p.orbit}` : label} title={fleet.pickTarget && p.known ? "Choose destination" : label} onFocus={() => setOrbit(p.orbit)}
+              onClick={() => {
+                if (!p.known) setOrbit(p.orbit);
+                else if (fleet.pickTarget) fleet.pickTarget(system.id + "/" + p.orbit);
+                else select(p.orbit);
+              }}>
               <PlanetIcon kind={p.kind}/><span className="planet-number">{p.orbit}</span>
-            </button>;
+            </button>
+            {ships.length > 0 && <button type="button" className="orbit-fleet-badge"
+              style={{ left: (50 + p.marker.x / 2.4) + "%", top: (50 + p.marker.y / 2.4) + "%" }}
+              aria-label={ships.length === 1 ? "Select " + shipLabel(ships[0]) : "Choose among " + ships.length + " ships in orbit " + p.orbit}
+              aria-pressed={ships.some(sh => sh.number === fleet.selected?.ship.number)}
+              onClick={() => {
+                if (ships.length === 1) choose(ships[0], p.orbit);
+                else document.getElementById("orbital-ship-" + ships[0].number)?.focus();
+              }}>▴{ships.length}</button>}
+            </Fragment>;
           })}
         </div>
-        <figcaption id="solar-caption">Orbits not to scale. Select an explored planet to open Survey. Dashed markers show unexplored orbits at schematic positions.</figcaption>
+        <figcaption id="solar-caption">Orbits not to scale. {fleet.pickTarget ? "Pick an explored planet for ship #" + fleet.selected?.ship.number + "." : "Select an explored planet to open Survey."} Dashed markers show unexplored orbits at schematic positions.</figcaption>
       </figure>
       <div id="orbit-detail" className="orbit-detail">
         {selected ? <div aria-live="polite" aria-atomic="true">
@@ -90,9 +108,16 @@ export function SolarSystem({ system, select }: { system: System; select: (orbit
           : <p>No planets orbit this star.</p>}
       </div>
     </div>
+    {!!system.star_orbit?.length && <><h3>Ships in star orbit</h3><ul className="fleet" aria-label="Ships in star orbit">
+      {system.star_orbit.map(ship => <li key={ship.number}><button type="button"
+        aria-pressed={fleet.selected?.ship.number === ship.number}
+        onClick={() => fleet.onSelect({ship, origin: String(system.id), location: system.name + " · Star orbit"})}>
+        {shipLabel(ship)}
+      </button></li>)}
+    </ul></>}
     {planets.some(p => p.known?.orbiting?.length) && <><h3>Ships in orbit</h3><ul className="fleet" aria-label="Ships in orbit">
       {planets.flatMap(p => p.known?.orbiting?.map(sh => <li key={sh.number}>
-        <strong>{shipLabel(sh)}</strong><span>{p.known?.name} · Orbit {p.orbit}</span>
+        <button id={"orbital-ship-" + sh.number} type="button" aria-pressed={fleet.selected?.ship.number === sh.number} onClick={() => choose(sh, p.orbit)}>{shipLabel(sh)}</button><span>{p.known?.name} · Orbit {p.orbit}</span>
       </li>) ?? [])}
     </ul></>}
   </section>;

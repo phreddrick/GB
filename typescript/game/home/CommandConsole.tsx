@@ -1,11 +1,13 @@
-import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import type { components } from "../../shared/contract";
 import { isScopeStatus } from "../../shared/validators.js";
 
 import { useCommandCompletion } from "./CommandCompletion";
+import { MapOrders, type MapOrdersContext } from "./MapOrders";
 import { CommandHelp } from "./CommandHelp";
 
 const scopeProtocol = "gb.scope.v1";
+const historyLimit = 50;
 type Scope = components["schemas"]["ScopeStatus"];
 
 function decodeScope(data: ArrayBuffer): Scope | undefined {
@@ -43,20 +45,28 @@ const stateText: Record<Phase, string> = {
   uncertain: "Disconnected. The last command may have run. Sign in again to reconnect. Nothing was resent.",
 };
 
-export function CommandConsole({ token, ticket, endSession, maxBytes, unavailable, onCommandComplete }: { token: RefObject<string>; unavailable: ConsoleUnavailable; onCommandComplete: () => void; ticket: RefObject<string>; maxBytes: number; endSession: (reason: string) => void }) {
+export function CommandConsole({ token, ticket, endSession, maxBytes, unavailable, onCommandComplete, orders, mapPage }: { orders?: MapOrdersContext; mapPage?: string; token: RefObject<string>; unavailable: ConsoleUnavailable; onCommandComplete: () => void; ticket: RefObject<string>; maxBytes: number; endSession: (reason: string) => void }) {
   const notifyComplete = useEffectEvent(onCommandComplete);
   const socket = useRef<WebSocket | null>(null);
   const [phase, setPhase] = useState<Phase>(ticket.current ? "connecting" : unavailable);
   const [scope, setScope] = useState<Scope>();
   const [basicSocket, setBasicSocket] = useState(false);
   const [command, setCommand] = useState("");
+  const commandHistory = useRef<string[]>([]);
+  const historyCursor = useRef<{ index: number; draft: string } | undefined>(undefined);
   const [output, setOutput] = useState({ text: "", clipped: false });
   const transcript = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
+  const pendingMapOrder = useRef("");
+  const [mapReply, setMapReply] = useState<{ order: string; text: string }>();
   const submitted = useRef(false);
   const [announcement, setAnnouncement] = useState({ id: 0, text: "" });
   const [notices, setNotices] = useState<{ id: number; text: string }[]>([]);
-  const completion = useCommandCompletion(token, phase === "ready", maxBytes, setCommand, scope?.path, endSession);
+  function editCommand(value: string) {
+    historyCursor.current = undefined;
+    setCommand(value);
+  }
+  const completion = useCommandCompletion(token, phase === "ready", maxBytes, editCommand, scope?.path, endSession);
   const invalidateCompletion = useRef(completion.clear);
   useEffect(() => {
     if (!ticket.current) return;
@@ -82,6 +92,10 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
             return { text: text.slice(-65536), clipped: previous.clipped || text.length > 65536 };
           });
         } else if (data instanceof ArrayBuffer && !data.byteLength) {
+          if (pendingMapOrder.current) {
+            setMapReply({ order: pendingMapOrder.current, text: freshReply || "The server returned no text." });
+            pendingMapOrder.current = "";
+          }
           if (submitted.current) notifyComplete();
           submitted.current = false;
           if (freshReply) {
@@ -110,6 +124,10 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
           connect(false);
           return;
         }
+        if (pendingMapOrder.current) {
+          setMapReply({ order: pendingMapOrder.current, text: "Disconnected before the reply. This order may have run. Nothing was resent." });
+          pendingMapOrder.current = "";
+        }
         invalidateCompletion.current();
         setScope(undefined);
         setBasicSocket(false);
@@ -119,6 +137,7 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
           endSession(submitted.current ? "Command session ended. The last command may have run. Sign in again." :
             "Command session ended or was refused. Sign in again.");
         } else {
+          historyCursor.current = undefined;
           setCommand("");
           setPhase(submitted.current ? "uncertain" : "disconnected");
         }
@@ -137,17 +156,56 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
     if (follow.current && transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
   }, [output]);
   const tooLong = new TextEncoder().encode(command).length > maxBytes;
+  function onCommandKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    // Some IMEs still report key code 229 on the composition commit.
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    completion.inputProps.onKeyDown(event);
+    if (event.defaultPrevented || event.shiftKey || event.altKey || event.metaKey) return;
+
+    const previousShortcut = event.ctrlKey && event.key.toLowerCase() === "p";
+    const previous = previousShortcut || (!event.ctrlKey && event.key === "ArrowUp");
+    if (!previous && (event.ctrlKey || event.key !== "ArrowDown")) return;
+
+    const entries = commandHistory.current;
+    const cursor = historyCursor.current;
+    const canRecall = entries.length > 0 && (previous || cursor !== undefined);
+    if (canRecall || previousShortcut) event.preventDefault();
+    if (!canRecall) return;
+
+    completion.clear();
+    const position = cursor?.index ?? entries.length;
+    const index = previous ? Math.max(0, position - 1) : position + 1;
+    const draft = cursor?.draft ?? event.currentTarget.value;
+    historyCursor.current = index === entries.length ? undefined : { index, draft };
+    setCommand(index === entries.length ? draft : entries[index]);
+  }
+  function submitCommand(line: string, mapOrder = "") {
+    const ws = socket.current;
+    if (!line.trim() || new TextEncoder().encode(line).length > maxBytes || phase !== "ready" ||
+        submitted.current || ws?.readyState !== WebSocket.OPEN) return false;
+    completion.clear();
+    ws.send(line);
+    submitted.current = true;
+    pendingMapOrder.current = mapOrder;
+    if (mapOrder) setMapReply({ order: mapOrder, text: "Waiting for the server…" });
+    setPhase("pending");
+    return true;
+  }
   function send(event: FormEvent) {
     event.preventDefault();
-    const ws = socket.current;
-    if (tooLong || !command.trim() || phase !== "ready" || submitted.current || ws?.readyState !== WebSocket.OPEN) return;
-    completion.clear();
-    ws.send(command);
-    submitted.current = true;
-    setPhase("pending");
-    setCommand("");
+    if (submitCommand(command)) {
+      commandHistory.current.push(command);
+      if (commandHistory.current.length > historyLimit) commandHistory.current.shift();
+      editCommand("");
+    }
   }
-  return <section className="panel command-console" aria-labelledby="console-title">
+  return <>
+    {orders && <MapOrders key={mapPage + ":" + orders.selection.origin + ":" + orders.selection.ship.number +
+      ":" + (orders.selection.ship.navigation?.key ?? "")}
+      context={orders} ready={phase === "ready"} status={stateText[phase]} send={submitCommand} />}
+    {mapReply && <section className="panel map-order-reply" aria-label="Map order response">
+      <h3>{mapReply.order}</h3><pre role="status">{mapReply.text}</pre></section>}
+    <section className="panel command-console" aria-labelledby="console-title">
     <div className="chart-heading"><h2 id="console-title">Command console</h2><CommandHelp token={token} endSession={endSession} /></div>
     <p role="status">{stateText[phase]}</p>
     {scope && <ScopeReadout value={scope} />}
@@ -166,9 +224,10 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
     {tooLong && <p role="alert">Command exceeds the {maxBytes}-byte server limit.</p>}
     <form onSubmit={send} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) completion.clear(); }}>
       <label>GB command<input {...completion.inputProps} value={command} autoComplete="off" maxLength={maxBytes || undefined} spellCheck={false} autoCapitalize="none"
-        disabled={phase !== "ready" && phase !== "pending"} onChange={e => { completion.clear(); setCommand(e.target.value); }} /></label>
+        disabled={phase !== "ready" && phase !== "pending"} onKeyDown={onCommandKeyDown}
+        onChange={e => { completion.clear(); editCommand(e.target.value); }} /></label>
       <button disabled={phase !== "ready" || tooLong || !command.trim()}>Send</button>
       {completion.controls}
     </form>
-  </section>;
+  </section></>;
 }

@@ -10,17 +10,21 @@ import (
 )
 
 const (
-	MapShipsHeader   = "X-GB-Map-Ships"
-	UnexploredHeader = "X-GB-Unexplored-Positions"
-	OrbitTypesHeader = "X-GB-Orbit-Types"
-	Chart            = "/api/v1/me/systems"
-	System           = Chart + "/{system}"
-	Surface          = System + "/planets/{orbit}/surface"
-	HomeSurface      = "/api/v1/me/home-system/planets/{orbit}/surface"
-	Help             = "/api/v1/me/help"
-	Topic            = Help + "/{topic}"
-	ShipTypesTopic   = "ship-types"
-	Completion       = "/api/v1/me/completion"
+	StarOrbitHeader   = "X-GB-Star-Orbit-Ships"
+	ProbeOrdersHeader = "X-GB-Probe-Orders"
+	MapOrdersHeader   = "X-GB-Map-Orders"
+	MapShipsHeader    = "X-GB-Map-Ships"
+	StarNamesHeader   = "X-GB-Unexplored-Names"
+	UnexploredHeader  = "X-GB-Unexplored-Positions"
+	OrbitTypesHeader  = "X-GB-Orbit-Types"
+	Chart             = "/api/v1/me/systems"
+	System            = Chart + "/{system}"
+	Surface           = System + "/planets/{orbit}/surface"
+	HomeSurface       = "/api/v1/me/home-system/planets/{orbit}/surface"
+	Help              = "/api/v1/me/help"
+	Topic             = Help + "/{topic}"
+	ShipTypesTopic    = "ship-types"
+	Completion        = "/api/v1/me/completion"
 )
 
 func ReadPatterns() []string {
