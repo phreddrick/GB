@@ -1,11 +1,10 @@
 package universe
 
 import (
-	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -19,14 +18,20 @@ import (
 )
 
 func TestClassicAssetsAndOverrideValidation(t *testing.T) {
-	for _, file := range []string{"star.list", "planet.list"} {
-		original, err := fs.ReadFile(os.DirFS("../../../source"), file)
+	// Pin the bytes of the canonical source lists. The Go module's tests
+	// also run in reduced checkouts without source/. The hosted image gate
+	// independently compares the packaged files against source/.
+	defaultsFS := defaultLists()
+	for _, tc := range []struct{ file, sha string }{
+		{"star.list", "d28fd06f33434aff6e73de92efec96cf6c332693cebb71040bb63271b85a847a"},
+		{"planet.list", "958ec9f683206b164bffed0a3a54f708a74cb06b19c13056f3644466964e71e8"},
+	} {
+		content, err := fs.ReadFile(defaultsFS, tc.file)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("read default %s: %v", tc.file, err)
 		}
-		packaged, err := fs.ReadFile(os.DirFS("classic"), file)
-		if err != nil || !bytes.Equal(original, packaged) {
-			t.Fatalf("%s differs from original: %v", file, err)
+		if got := fmt.Sprintf("%x", sha256.Sum256(content)); got != tc.sha {
+			t.Errorf("classic %s SHA-256 = %s, want %s", tc.file, got, tc.sha)
 		}
 	}
 	good, err := readNames(strings.NewReader("  Alpha\r\n\nR'lyeh \nX-1\nA_B"))
