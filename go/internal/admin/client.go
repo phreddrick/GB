@@ -297,6 +297,14 @@ func (c *Client) Resume(ctx context.Context) (*Response, error) {
 // UniverseInit initialises the universe.
 // On success Response.Result is the validated *db.UniverseRecord.
 func (c *Client) UniverseInit(ctx context.Context, req InitRequest) (*Response, error) {
+	// An explicitly empty slice must not disappear through JSON omitempty
+	// and accidentally request packaged defaults.
+	if err := universe.ValidateNames(req.StarNames); err != nil {
+		return nil, fmt.Errorf("star names: %w", err)
+	}
+	if err := universe.ValidateNames(req.PlanetNames); err != nil {
+		return nil, fmt.Errorf("planet names: %w", err)
+	}
 	return c.doOp(ctx, http.MethodPost, "/admin/v1/universe/init", "universe.init", req, func(raw json.RawMessage) (any, error) {
 		return universeRecordFromReply(raw, req)
 	})

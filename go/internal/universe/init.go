@@ -8,8 +8,7 @@ import (
 	"github.com/phreddrick/GB/go/internal/db"
 )
 
-// GeneratorVersion is recorded with every initialisation so that a later
-// change to the algorithm is visible in the metadata.
+// GeneratorVersion identifies the original numeric or explicit-list generator.
 const GeneratorVersion = "makeuniv-go/1"
 
 // ErrAlreadyInitialized is returned when the store already holds a universe.
@@ -21,6 +20,15 @@ var ErrAlreadyInitialized = db.ErrAlreadyInitialized
 // existing universe is an offline operation on disposable data, documented
 // in docs/operations/local-server.md). Nothing is written on failure.
 func Init(store *db.Store, params Params, seed int64, tool string, now time.Time) (*db.UniverseRecord, error) {
+	return initialize(store, params, seed, tool, now, GeneratorVersion, Generate)
+}
+
+// InitNamed uses classic or operator-supplied names for a new world.
+func InitNamed(store *db.Store, params Params, seed int64, tool string, now time.Time) (*db.UniverseRecord, error) {
+	return initialize(store, params, seed, tool, now, "makeuniv-go/2", generateNamed)
+}
+
+func initialize(store *db.Store, params Params, seed int64, tool string, now time.Time, version string, generate func(Params, int64) (*Universe, error)) (*db.UniverseRecord, error) {
 	params = params.withDefaults()
 	if err := params.Validate(); err != nil {
 		return nil, fmt.Errorf("universe init: %w", err)
@@ -32,7 +40,7 @@ func Init(store *db.Store, params Params, seed int64, tool string, now time.Time
 	if initialized {
 		return nil, ErrAlreadyInitialized
 	}
-	u, err := Generate(params, seed)
+	u, err := generate(params, seed)
 	if err != nil {
 		return nil, fmt.Errorf("universe init: %w", err)
 	}
@@ -42,7 +50,7 @@ func Init(store *db.Store, params Params, seed int64, tool string, now time.Time
 		MinPlanets:    params.MinPlanets,
 		MaxPlanets:    params.MaxPlanets,
 		Planets:       len(u.Planets),
-		Generator:     GeneratorVersion,
+		Generator:     version,
 		InitializedAt: now.UTC(),
 		Tool:          tool,
 	}

@@ -3,8 +3,8 @@
 // (mirroring source/makeuniv.c, makestar.c and makeplanet.c) moved into a
 // library so that the authoritative server process can run it through an
 // administrative operation (CR-05) with a deterministic seed; the algorithm
-// itself is unchanged. All randomness comes from one seeded generator, so the
-// same Params and Seed always produce the same universe.
+// itself is unchanged. Generate retains the original single random stream.
+// InitNamed assigns operator-facing names independently of that physical world.
 package universe
 
 import (

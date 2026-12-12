@@ -10,7 +10,7 @@
 //	segment                      run a movement segment now
 //	quiesce                      pause turns and mutating commands
 //	resume                       resume a quiesced engine
-//	universe init -seed N [-stars N] [-min-planets N] [-max-planets N]
+//	universe init -seed N [-stars N] [-min-planets N] [-max-planets N] [--starlist FILE] [--planlist FILE]
 //
 // The server address comes from -server or GBCTL_SERVER (default
 // http://127.0.0.1:8081). The admin token is never a command-line argument:
@@ -39,6 +39,7 @@ import (
 	"github.com/phreddrick/GB/go/internal/admin"
 	"github.com/phreddrick/GB/go/internal/db"
 	"github.com/phreddrick/GB/go/internal/operatorenroll"
+	"github.com/phreddrick/GB/go/internal/universe"
 )
 
 const (
@@ -65,7 +66,7 @@ func run(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string
 	timeout := fs.Duration("timeout", 10*time.Minute, "overall request timeout")
 	asJSON := fs.Bool("json", false, "print the raw JSON reply")
 	fs.Usage = func() {
-		_, _ = fmt.Fprintf(stderr, "usage: gbctl [-server URL] [-timeout D] [-json] status|update|segment|quiesce|resume|enroll-game-id|enroll -f request.json|enroll-status -request-id ID -game GAME -account ACCOUNT|credentials prepare|universe init -seed N [-stars N] [-min-planets N] [-max-planets N]\n")
+		_, _ = fmt.Fprintf(stderr, "usage: gbctl [-server URL] [-timeout D] [-json] status|update|segment|quiesce|resume|enroll-game-id|enroll -f request.json|enroll-status -request-id ID -game GAME -account ACCOUNT|credentials prepare|universe init -seed N [-stars N] [-min-planets N] [-max-planets N] [--starlist FILE] [--planlist FILE]\n")
 		_, _ = fmt.Fprintf(stderr, "token: GBCTL_TOKEN or GBCTL_TOKEN_FILE (never a flag)\n")
 		fs.PrintDefaults()
 	}
@@ -125,7 +126,7 @@ func run(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string
 		resp, err = client.Resume(ctx)
 	case "universe":
 		if len(rest) < 2 || rest[1] != "init" {
-			_, _ = fmt.Fprintf(stderr, "gbctl: usage: universe init -seed N [-stars N] [-min-planets N] [-max-planets N]\n")
+			_, _ = fmt.Fprintf(stderr, "gbctl: usage: universe init -seed N [-stars N] [-min-planets N] [-max-planets N] [--starlist FILE] [--planlist FILE]\n")
 			return exitUsage
 		}
 		ifs := flag.NewFlagSet("universe init", flag.ContinueOnError)
@@ -134,14 +135,30 @@ func run(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string
 		stars := ifs.Int("stars", 0, "number of stars (default 100)")
 		minP := ifs.Int("min-planets", 0, "minimum planets per system (default 2)")
 		maxP := ifs.Int("max-planets", 0, "maximum planets per system (default 10)")
+		var req admin.InitRequest
+		ifs.Func("starlist", "local file of star names", func(path string) error {
+			var err error
+			req.StarNames, err = universe.ReadNameFile(path)
+			return err
+		})
+		ifs.Func("planlist", "local file of planet names", func(path string) error {
+			var err error
+			req.PlanetNames, err = universe.ReadNameFile(path)
+			return err
+		})
 		if err := ifs.Parse(rest[2:]); err != nil {
+			return exitUsage
+		}
+		if ifs.NArg() != 0 {
+			_, _ = fmt.Fprintln(stderr, "gbctl: unexpected universe init arguments")
 			return exitUsage
 		}
 		if *seed == 0 {
 			_, _ = fmt.Fprintf(stderr, "gbctl: universe init: -seed is required and must be non-zero\n")
 			return exitUsage
 		}
-		resp, err = client.UniverseInit(ctx, admin.InitRequest{Seed: *seed, Stars: *stars, MinPlanets: *minP, MaxPlanets: *maxP})
+		req.Seed, req.Stars, req.MinPlanets, req.MaxPlanets = *seed, *stars, *minP, *maxP
+		resp, err = client.UniverseInit(ctx, req)
 	default:
 		_, _ = fmt.Fprintf(stderr, "gbctl: unknown command %q\n", rest[0])
 		fs.Usage()

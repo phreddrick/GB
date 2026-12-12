@@ -330,7 +330,7 @@ func (s *State) InitUniverse(ctx context.Context, params universe.Params, seed i
 			return nil, fmt.Errorf("%w: universe init requires mode %s (current %s)", universe.ErrAlreadyInitialized, ModeUninitialized, s.Mode())
 		}
 		params.RatioXY = s.cfg.RatioXY
-		r, err := universe.Init(s.store, params, seed, "gb-server admin", s.now())
+		r, err := universe.InitNamed(s.store, params, seed, "gb-server admin", s.now())
 		if err != nil {
 			return nil, err
 		}

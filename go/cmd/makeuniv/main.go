@@ -13,14 +13,12 @@
 package main
 
 import (
-	"bufio"
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/phreddrick/GB/go/internal/db"
@@ -39,26 +37,25 @@ func run(args []string, stdout, stderr *os.File) int {
 	minPlanets := fs.Int("l", universe.DefaultMinPlanets, fmt.Sprintf("minimum planets per system (1-%d)", model.MaxPlanets))
 	maxPlanets := fs.Int("m", universe.DefaultMaxPlanets, fmt.Sprintf("maximum planets per system (min-%d)", model.MaxPlanets))
 	seed := fs.Int64("seed", 0, "generation seed (0 = choose a random seed and print it)")
-	starList := fs.String("starlist", "", "optional file with one star name per line")
-	planetList := fs.String("planlist", "", "optional file with one planet name per line")
+	var starList, planetList *string
+	fs.Func("starlist", "optional file with one star name per line", func(path string) error {
+		starList = &path
+		return nil
+	})
+	fs.Func("planlist", "optional file with one planet name per line", func(path string) error {
+		planetList = &path
+		return nil
+	})
+	legacy := fs.Bool("legacy-names", false, "reproduce numeric or explicit-list makeuniv-go/1 naming and RNG")
 	dbPath := fs.String("db", "./gb.db", "path to the bbolt database file (must not be open by a server)")
 	skipIfInit := fs.Bool("skip-if-initialized", false, "exit 0 without writing when the database already holds a universe (for idempotent bootstrap scripts)")
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return 1
 	}
 
 	params := universe.Params{Stars: *stars, MinPlanets: *minPlanets, MaxPlanets: *maxPlanets}
 	if err := params.Validate(); err != nil {
 		_, _ = fmt.Fprintf(stderr, "makeuniv: %v\n", err)
-		return 1
-	}
-	var err error
-	if params.StarNames, err = readNameList(*starList); err != nil {
-		_, _ = fmt.Fprintf(stderr, "makeuniv: star list: %v\n", err)
-		return 1
-	}
-	if params.PlanetNames, err = readNameList(*planetList); err != nil {
-		_, _ = fmt.Fprintf(stderr, "makeuniv: planet list: %v\n", err)
 		return 1
 	}
 	if *seed == 0 {
@@ -72,7 +69,35 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 	defer func() { _ = store.Close() }()
 
-	rec, err := universe.Init(store, params, *seed, "makeuniv", time.Now())
+	initialized, err := store.IsInitialized()
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "makeuniv: %v\n", err)
+		return 2
+	}
+	var rec *db.UniverseRecord
+	if initialized {
+		err = universe.ErrAlreadyInitialized
+	} else {
+		if starList != nil {
+			params.StarNames, err = universe.ReadNameFile(*starList)
+			if err != nil {
+				_, _ = fmt.Fprintf(stderr, "makeuniv: star list: %v\n", err)
+				return 1
+			}
+		}
+		if planetList != nil {
+			params.PlanetNames, err = universe.ReadNameFile(*planetList)
+			if err != nil {
+				_, _ = fmt.Fprintf(stderr, "makeuniv: planet list: %v\n", err)
+				return 1
+			}
+		}
+		initWorld := universe.InitNamed
+		if *legacy {
+			initWorld = universe.Init
+		}
+		rec, err = initWorld(store, params, *seed, "makeuniv", time.Now())
+	}
 	switch {
 	case errors.Is(err, universe.ErrAlreadyInitialized):
 		if *skipIfInit {
@@ -88,26 +113,6 @@ func run(args []string, stdout, stderr *os.File) int {
 	_, _ = fmt.Fprintf(stdout, "Universe generation complete: %d stars, %d planets written to %s (seed %d, %s)\n",
 		rec.Stars, rec.Planets, *dbPath, rec.Seed, rec.InitializedAt.Format(time.RFC3339))
 	return 0
-}
-
-// readNameList reads non-empty lines from filename; an empty filename yields nil.
-func readNameList(filename string) ([]string, error) {
-	if filename == "" {
-		return nil, nil
-	}
-	f, err := os.Open(filename) //nolint:gosec // G304: the operator names the list file on purpose
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	var names []string
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		if line := strings.TrimSpace(sc.Text()); line != "" {
-			names = append(names, line)
-		}
-	}
-	return names, sc.Err()
 }
 
 // randomSeed draws a non-zero seed from the operating system.

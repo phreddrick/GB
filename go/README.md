@@ -54,7 +54,7 @@ export GBCTL_TOKEN="$GB_ADMIN_TOKEN"
 ./gbctl status
 ```
 
-The seed is recorded; the same seed regenerates the same universe. Initialisation is refused on a database that already holds one. (`./makeuniv -db PATH -seed N` does the same offline against a database no server has open.)
+To reproduce a universe, use its recorded seed, generator version, size parameters and the same ordered name lists. See the [operator naming options](../docs/operations/local-server.md). Initialisation is refused on a database that already holds one. (`./makeuniv -db PATH -seed N` does the same offline against a database no server has open.)
 
 #### Connect a Client
 
