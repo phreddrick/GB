@@ -24,7 +24,7 @@ images:
   # --require-published-image). Merging deploys nothing: synchronisation is a
   # separately approved manual step (docs/operations/deploy.md).
   - name: ghcr.io/phreddrick/gb-server
-    digest: sha256:f6bd785b417014ed63c2eccb30c934c04d094a09653300966f7cc24d2464f341
+    digest: sha256:3ca1f8af1b77b5c7026395242c01b82a45856975d4d3b781eb3f5b667d5a961f
 
 configMapGenerator:
   - name: gb-engine-config
