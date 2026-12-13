@@ -333,6 +333,41 @@ async function checkProbeOrders({page, url, placement, orders, frames, ctl}) {
   assert.equal(refreshed.star_orbit[0].navigation.probe.mode, "off");
   assert.equal(refreshed.star_orbit[0].navigation.speed, 2);
 
+  // The same scheduled segment left the dry Survey Probe safely in place.
+  // Reopen its system and check the real actor projection, browser status and
+  // the stricter old decoder's unchanged response shape.
+  await page.getByRole("button", {name:"Back to universe"}).click();
+  await page.getByLabel("Selected star").selectOption(String(placement.home_star));
+  const fuelRead = page.waitForResponse(systemURL);
+  await open.click();
+  const fuelResponse = await fuelRead;
+  assert.equal(await fuelResponse.request().headerValue("X-GB-Probe-Fuel"), "1");
+  const fuelView = await fuelResponse.json();
+  const fuelProbeAt = view => view.planets[placement.home_planet].known.orbiting.find(ship => ship.number === 3).navigation.probe;
+  assert.deepEqual(fuelProbeAt(fuelView), {mode:"survey", can_scout:true, can_survey:true, fuel_state:"stranded"});
+  await survey.press("Enter");
+  await navigation.getByText("Paused. No reachable refueling stop has been confirmed. The probe checks again on later turns.", {exact:true}).waitFor();
+  const priorFuelShape = await page.evaluate(async ({url, authorization}) => (await fetch(url, {headers: {
+    authorization, "X-GB-Map-Ships":"1", "X-GB-Map-Orders":"1", "X-GB-Probe-Orders":"1",
+  }})).json(), {url:systemURL, authorization});
+  assert.deepEqual(fuelProbeAt(priorFuelShape), {mode:"survey", can_scout:true, can_survey:true});
+
+  // Give the new browser an actual legacy-shaped reply from the server's
+  // opt-in projection. The navigation control still works without fuel status.
+  await page.route(systemURL, async route => {
+    const headers = await route.request().allHeaders();
+    delete headers["x-gb-probe-fuel"];
+    await route.continue({headers});
+  });
+  const legacyRead = page.waitForResponse(systemURL);
+  await page.getByRole("button", {name:"Refresh", exact:true}).click();
+  assert.deepEqual(fuelProbeAt(await (await legacyRead).json()), fuelProbeAt(priorFuelShape));
+  await page.unroute(systemURL);
+  if (!await navigation.isVisible()) await survey.press("Enter");
+  await navigation.getByText("Last seen automation: Survey this system", {exact:true}).waitFor();
+  assert.equal(await navigation.getByText(/No reachable refueling stop/).count(), 0);
+  assert.equal(await draft.inputValue(), "ExAmInE T");
+
   const origin = placement.home_star + "/" + (placement.home_planet + 1);
   assert.deepEqual(orders.map(line => line.slice(0, line.lastIndexOf(" "))), [
     "order #4 map space explore scout",

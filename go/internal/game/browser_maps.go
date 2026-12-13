@@ -49,12 +49,23 @@ func mapShip(sh *model.Ship) engine.MapShip {
 func (s *State) chartShip(sh *model.Ship, opts engine.MapOptions) engine.MapShip {
 	v := mapShip(sh)
 	if opts.Orders && mapOrderEligible(sh) {
-		v.Navigation = &engine.MapNavigation{Key: s.mapOrderKey(sh), Speed: sh.Speed}
+		v.Navigation = &engine.MapNavigation{Key: s.mapOrderKey(sh), Speed: sh.OrderedSpeed()}
 		if opts.ProbeOrders && sh.Type == model.OtypeProbe {
+			canAutomate := s.commandPrincipal(int(sh.Owner), int(sh.Governor)) != nil
 			v.Navigation.Probe = &engine.MapProbeNavigation{
 				Mode:      probeModeValue(sh),
-				CanScout:  commandrules.CanStartProbeExploration(sh, model.ProbeScout, nil),
-				CanSurvey: commandrules.CanStartProbeExploration(sh, model.ProbeSurvey, s.probeSystem(sh)),
+				CanScout:  canAutomate && commandrules.CanStartProbeExploration(sh, model.ProbeScout, nil),
+				CanSurvey: canAutomate && commandrules.CanStartProbeExploration(sh, model.ProbeSurvey, s.probeSystem(sh)),
+			}
+			if opts.ProbeFuel && v.Navigation.Probe.Mode != "off" {
+				stage := sh.ProbeOrder.FuelState
+				switch stage {
+				case model.ProbeReturning, model.ProbeRefueling:
+					v.Navigation.Probe.RefuelAt = s.probeRefuelName(int(sh.Owner), probeFuelPlace(sh))
+					fallthrough
+				case model.ProbeStranded:
+					v.Navigation.Probe.FuelState = string(stage)
+				}
 			}
 		}
 	}

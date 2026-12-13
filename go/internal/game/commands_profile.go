@@ -251,7 +251,7 @@ func (s *State) cmdMax(p, g int, args []string, sess net.Responder) {
 		sendf(sess, "  Crew:     %d / %d\n", sh.Popn, sh.MaxCrew)
 		sendf(sess, "  Troops:   %d\n", sh.Troops)
 		sendf(sess, "  Hanger:   %d / %d\n", sh.Hanger, sh.MaxHanger)
-		sendf(sess, "  Speed:    %d / %d\n", sh.Speed, sh.MaxSpeed)
+		sendf(sess, "  Speed:    %d / %d\n", sh.OrderedSpeed(), sh.MaxSpeed)
 		sendf(sess, "  Damage:   %d%%\n", sh.Damage)
 		sendf(sess, "  Mass:     %.2f\n", sh.Mass)
 		if sh.Crystals > 0 || sh.Mounted {

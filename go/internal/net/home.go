@@ -51,6 +51,7 @@ func (srv *Server) playerViewRead(w http.ResponseWriter, r *http.Request, key []
 	opts := engine.MapOptions{
 		Orders:      r.Header.Get(browserapi.MapOrdersHeader) == "1",
 		ProbeOrders: r.Header.Get(browserapi.ProbeOrdersHeader) == "1",
+		ProbeFuel:   r.Header.Get(browserapi.ProbeFuelHeader) == "1",
 		Ships:       r.Header.Get(browserapi.MapShipsHeader) == "1",
 		OrbitTypes:  r.Header.Get(browserapi.OrbitTypesHeader) == "1",
 		Unexplored:  r.Header.Get(browserapi.UnexploredHeader) == "1",

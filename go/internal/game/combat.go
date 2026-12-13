@@ -139,7 +139,7 @@ func shipDisposition(ship *model.Ship) (evade, speed, body int) {
 		if ship.Protect.Evade {
 			evade = 1
 		}
-		speed = int(ship.Speed)
+		speed = int(ship.OrderedSpeed())
 	}
 	return
 }
@@ -452,7 +452,7 @@ func (s *State) doCriticalHits(penetrate int, ship *model.Ship, crithits, critda
 		ship.HyperDrive.Has = false
 	}
 	if ship.MaxSpeed > 0 && s.success(*critdam) {
-		ship.Speed = 0
+		ship.SetOrderedSpeed(0)
 		ship.MaxSpeed = uint16(s.intRand(0, int(ship.MaxSpeed)-1))
 		*critmsg += fmt.Sprintf("Speed=%d ", ship.MaxSpeed)
 	}

@@ -221,8 +221,7 @@ func TestBrowserMapProbeExploration(t *testing.T) {
 	}
 	nav = systemNav()
 	want := *savedAutoProbe(t, store, 11)
-	want.Speed = 1
-	want.ProbeOrder = model.ProbeOrder{Mode: model.ProbeSurvey, Owner: 1}
+	want.ProbeOrder = model.ProbeOrder{Mode: model.ProbeSurvey, Owner: 1, Speed: 1}
 	if out := send(1, 1, order(11, "0/1", "explore survey", nav.Key)); !strings.Contains(out, "/explore survey") ||
 		!reflect.DeepEqual(*savedAutoProbe(t, store, 11), want) {
 		t.Fatalf("expected the checked survey order only: %q", out)
@@ -231,7 +230,8 @@ func TestBrowserMapProbeExploration(t *testing.T) {
 		t.Fatalf("actor did not publish confirmed order: %+v", got)
 	}
 	want = *savedAutoProbe(t, store, 12)
-	want.ProbeOrder = model.ProbeOrder{Mode: model.ProbeScout, Owner: 1}
+	want.ProbeOrder = model.ProbeOrder{Mode: model.ProbeScout, Owner: 1, Speed: want.Speed}
+	want.Speed = 0
 	if out := send(1, 1, order(12, "space", "explore scout", spacedKey)); !strings.Contains(out, "/explore scout") ||
 		!reflect.DeepEqual(*savedAutoProbe(t, store, 12), want) {
 		t.Fatalf("scout displaced ship or changed its positive speed: %q", out)
@@ -246,12 +246,14 @@ func TestBrowserMapProbeExploration(t *testing.T) {
 	if out := send(1, 1, order(12, "space", "destination 3", spacedKey)); !strings.Contains(out, "(map 3)") {
 		t.Fatal(out)
 	}
+	want.Speed = want.OrderedSpeed()
 	want.ProbeOrder = model.ProbeOrder{}
 	want.WhatDest, want.DestStar = model.LevelStar, 3
 	if !reflect.DeepEqual(*savedAutoProbe(t, store, 12), want) {
 		t.Fatal("authorized manual destination did not replace auto flight")
 	}
 	want = *savedAutoProbe(t, store, 11)
+	want.Speed = want.OrderedSpeed()
 	want.ProbeOrder = model.ProbeOrder{}
 	if out := send(1, 1, order(11, "0/1", "explore off", nav.Key)); !strings.Contains(out, "/explore off") ||
 		!reflect.DeepEqual(*savedAutoProbe(t, store, 11), want) {
@@ -340,8 +342,8 @@ func TestBrowserMapScoutArrivesInStarOrbit(t *testing.T) {
 	if reply := send("2", "explore survey", key); !strings.Contains(reply, "/explore survey") {
 		t.Fatal(reply)
 	}
-	want := model.ProbeOrder{Owner: 1, Mode: model.ProbeSurvey, Star: 2}
-	if got := savedAutoProbe(t, store, 11); got.ProbeOrder != want || got.Speed != arrival.Speed || got.WhatOrbits != model.LevelStar {
+	want := model.ProbeOrder{Owner: 1, Mode: model.ProbeSurvey, Star: 2, Speed: arrival.OrderedSpeed()}
+	if got := savedAutoProbe(t, store, 11); got.ProbeOrder != want || got.OrderedSpeed() != arrival.OrderedSpeed() || got.WhatOrbits != model.LevelStar {
 		t.Fatalf("wrong persisted survey: %+v", got)
 	}
 	if reply := send("2", "explore off", key); !strings.Contains(reply, "/explore off") {
@@ -351,7 +353,7 @@ func TestBrowserMapScoutArrivesInStarOrbit(t *testing.T) {
 		t.Fatal(reply)
 	}
 	got := savedAutoProbe(t, store, 11)
-	if got.ProbeOrder.Mode != model.ProbeOff || got.WhatDest != model.LevelPlan || got.DestStar != 0 || got.DestPNum != 0 || got.Speed != arrival.Speed {
+	if got.ProbeOrder.Mode != model.ProbeOff || got.WhatDest != model.LevelPlan || got.DestStar != 0 || got.DestPNum != 0 || got.OrderedSpeed() != arrival.OrderedSpeed() {
 		t.Fatalf("manual course from star orbit: %+v", got)
 	}
 }

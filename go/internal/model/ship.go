@@ -19,17 +19,52 @@ const (
 	ProbeSurvey ProbeMode = "survey"
 )
 
+// ProbeFuelState is the flight phase of an automatic order. The empty state
+// preserves the exploration phase for existing orders and saves.
+type ProbeFuelState string
+
+const (
+	ProbeReturning ProbeFuelState = "returning"
+	ProbeRefueling ProbeFuelState = "waiting"
+	ProbeStranded  ProbeFuelState = "stranded"
+)
+
 type ProbeOrder struct {
-	Mode  ProbeMode `json:"mode"`
-	Owner uint8     `json:"owner"`
-	Star  uint8     `json:"star,omitempty"` // fixed system for a survey
+	Mode      ProbeMode      `json:"mode"`
+	Owner     uint8          `json:"owner"`
+	Star      uint8          `json:"star,omitempty"` // fixed system for a survey
+	FuelState ProbeFuelState `json:"fuel_state,omitempty"`
+	Speed     uint8          `json:"speed,omitempty"`
+}
+
+func (o ProbeOrder) Returning() bool { return o.FuelState == ProbeReturning }
+
+// OrderedSpeed keeps automated travel at the selected impulse speed. An older
+// engine sees the physical speed field as zero and cannot move the probe.
+// A legacy active order still carries its speed in the physical field.
+func (sh *Ship) OrderedSpeed() uint8 {
+	if sh.Type == OtypeProbe && sh.ProbeOrder.Mode != ProbeOff && sh.Speed == 0 {
+		return sh.ProbeOrder.Speed
+	}
+	return sh.Speed
+}
+
+func (sh *Ship) SetOrderedSpeed(speed uint8) {
+	if sh.Type == OtypeProbe && sh.ProbeOrder.Mode != ProbeOff {
+		sh.ProbeOrder.Speed, sh.Speed = speed, 0
+	} else {
+		sh.Speed = speed
+	}
 }
 
 // StopProbeExploration preserves a real dock or hold link. Only a flying
 // probe's automatic course is canceled. With no automatic order it is a no-op.
 func (sh *Ship) StopProbeExploration() {
-	if sh.ProbeOrder.Mode != ProbeOff && !sh.Docked && sh.WhatOrbits != LevelShip {
-		sh.WhatDest, sh.DestStar, sh.DestPNum, sh.DestShipNo = LevelUniv, 0, 0, 0
+	if sh.ProbeOrder.Mode != ProbeOff {
+		sh.Speed = sh.OrderedSpeed()
+		if !sh.Docked && sh.WhatOrbits != LevelShip {
+			sh.WhatDest, sh.DestStar, sh.DestPNum, sh.DestShipNo = LevelUniv, 0, 0, 0
+		}
 	}
 	sh.ProbeOrder = ProbeOrder{}
 }

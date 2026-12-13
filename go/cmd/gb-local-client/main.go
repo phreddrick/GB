@@ -194,7 +194,7 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 			req.Header.Set(browserapi.MapShipsHeader, "1")
 		}
 		if path == browserapi.Chart || r.Pattern == browserapi.System {
-			for _, header := range []string{browserapi.MapOrdersHeader, browserapi.ProbeOrdersHeader} {
+			for _, header := range []string{browserapi.MapOrdersHeader, browserapi.ProbeOrdersHeader, browserapi.ProbeFuelHeader} {
 				if r.Header.Get(header) == "1" {
 					req.Header.Set(header, "1")
 				}

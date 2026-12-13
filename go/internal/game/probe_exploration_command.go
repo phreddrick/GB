@@ -60,11 +60,15 @@ func (s *State) setProbeExploration(p, g int, id uint32, mode model.ProbeMode, s
 
 	var star *model.Star
 	if mode != model.ProbeOff {
+		if s.commandPrincipal(p, int(ship.Governor)) == nil {
+			_ = sess.Send("The assigned governor is no longer authorized to automate this probe.\n")
+			return
+		}
 		switch {
 		case ship.Docked || ship.WhatOrbits == model.LevelShip:
 			_ = sess.Send("Launch or undock the probe before enabling exploration.\n")
 			return
-		case !ship.Active || ship.WhatOrbits > model.LevelPlan || ship.Speed > 9:
+		case !ship.Active || ship.WhatOrbits > model.LevelPlan || ship.OrderedSpeed() > 9:
 			_ = sess.Send("This probe cannot receive a flight order right now.\n")
 			return
 		case ship.Merchant != 0:
@@ -177,18 +181,40 @@ func probeModeValue(ship *model.Ship) string {
 	return string(mode)
 }
 
-func probeOrderStatus(ship *model.Ship) string {
+func (s *State) probeOrderStatus(ship *model.Ship) string {
 	mode := probeModeValue(ship)
 	switch {
 	case mode == "off":
 		return "/explore off"
-	case ship.Docked || ship.WhatOrbits == model.LevelShip:
+	case ship.WhatOrbits == model.LevelShip || (ship.Docked && ship.ProbeOrder.FuelState != model.ProbeRefueling):
 		return "/explore " + mode + " (docked)"
-	case ship.Speed == 0:
+	case ship.OrderedSpeed() == 0:
 		return "/explore " + mode + " (paused at speed 0)"
 	case !ship.Active:
 		return "/explore " + mode + " (inactive)"
 	default:
-		return "/explore " + mode
+		switch ship.ProbeOrder.FuelState {
+		case model.ProbeReturning, model.ProbeRefueling:
+			at := probeFuelPlace(ship)
+			name := s.probeRefuelName(int(ship.Owner), at)
+			if name != "" {
+				name = " " + name
+			}
+			if ship.ProbeOrder.Returning() {
+				return "/explore " + mode + " (returning for fuel" + name + ")"
+			}
+			shortage := ""
+			if name != "" {
+				shortage = s.probeRefuelShortage(ship, at)
+				if shortage != "" {
+					shortage = ", " + shortage
+				}
+			}
+			return "/explore " + mode + " (waiting for manual refueling" + name + shortage + ")"
+		case model.ProbeStranded:
+			return "/explore " + mode + " (paused: no confirmed reachable refueling stop, checking again on later turns)"
+		default:
+			return "/explore " + mode
+		}
 	}
 }

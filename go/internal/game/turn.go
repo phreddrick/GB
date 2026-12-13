@@ -208,7 +208,7 @@ func (s *State) doTurn(update bool) error {
 			if ship == nil || !ship.Alive {
 				continue
 			}
-			if int(ship.Speed) != speed {
+			if int(ship.OrderedSpeed()) != speed {
 				continue
 			}
 			s.doShip(ship, update, presence)

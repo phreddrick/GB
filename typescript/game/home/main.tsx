@@ -187,6 +187,7 @@ function Home() {
       if (selected === "universe" || (typeof selected === "object" && selected.page === "system")) {
         headers.set("X-GB-Map-Orders", "1");
         headers.set("X-GB-Probe-Orders", "1");
+        headers.set("X-GB-Probe-Fuel", "1");
       }
       if (typeof selected === "object" && selected.page === "system") headers.set("X-GB-Star-Orbit-Ships", "1");
       if (selected === "universe") {

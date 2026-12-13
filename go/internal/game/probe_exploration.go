@@ -11,18 +11,45 @@ import (
 // ownership are refreshed. Orders and fuel estimates do not call it.
 func (s *State) moveExploringProbe(ship *model.Ship, update bool) {
 	order := ship.ProbeOrder
-	race := s.raceByNum(int(ship.Owner))
-	if order.Owner != ship.Owner || race == nil || race.PlayerNum != int(ship.Owner) || race.Dissolved ||
-		(order.Mode != model.ProbeScout && order.Mode != model.ProbeSurvey) {
+	if order.Owner != ship.Owner || (order.Mode != model.ProbeScout && order.Mode != model.ProbeSurvey) {
 		ship.StopProbeExploration()
 		return
 	}
-	if ship.Docked || ship.WhatOrbits == model.LevelShip || !ship.Active || ship.Speed == 0 {
+	race := s.commandPrincipal(int(ship.Owner), int(ship.Governor))
+	if race == nil {
+		ship.StopProbeExploration()
+		// Only the active race leader can act for a revoked governor.
+		// Commit this single inbox entry together with clearing the order.
+		if s.commandPrincipal(int(ship.Owner), 0) != nil {
+			_ = s.deliverTurnTelegram(int(ship.Owner), 0,
+				fmt.Sprintf("Ship %d stopped automatic exploration because its governor is no longer authorized.", ship.Number))
+		}
 		return
 	}
-	if ship.WhatOrbits > model.LevelPlan || int(ship.Speed) >= len(speedConsts) ||
+	speed := ship.OrderedSpeed()
+	ship.SetOrderedSpeed(speed)
+	if ship.Docked || ship.WhatOrbits == model.LevelShip || !ship.Active || speed == 0 {
+		return
+	}
+	if ship.WhatOrbits > model.LevelPlan || int(speed) >= len(speedConsts) ||
 		int(ship.StOrbits) >= len(s.stars) || ship.Navigate.On || ship.HyperDrive.On || ship.Merchant != 0 {
 		s.finishProbeExploration(ship, "incompatible flight orders or orbit")
+		return
+	}
+	switch order.FuelState {
+	case model.ProbeReturning, model.ProbeStranded:
+		s.returnExploringProbe(ship, race, update)
+		return
+	case model.ProbeRefueling:
+		at := probeFuelPlace(ship)
+		if !s.probeAtRefuelStop(ship, at) || s.probeRefuelPlanet(ship, race, at) == nil {
+			s.returnExploringProbe(ship, race, update)
+		}
+		return
+	case "":
+		// Existing or newly issued exploration order.
+	default:
+		s.finishProbeExploration(ship, "invalid refueling state")
 		return
 	}
 	if order.Mode == model.ProbeSurvey && (ship.WhatOrbits == model.LevelUniv || ship.StOrbits != order.Star) {
@@ -35,15 +62,17 @@ func (s *State) moveExploringProbe(ship *model.Ship, update bool) {
 		return
 	}
 
-	ship.WhatDest, ship.DestStar, ship.DestPNum, ship.DestShipNo = target.Level, target.StarNum, target.PlanetNum, 0
-	outOfFuel := ship.Fuel < s.impulseFuel(ship)
-	s.moveShip(ship, update, true, false)
-	if outOfFuel {
-		// The movement path already issued the normal fuel report and applied
-		// any ordinary deep-space loss. Do not retry or notify every tick.
-		ship.StopProbeExploration()
+	arrival, reachesTarget := s.forecastProbeLeg(probeFlight{ship: *ship}, target, false)
+	canReturn := false
+	if reachesTarget {
+		_, canReturn = s.findProbeRefuelStop(arrival, race)
+	}
+	if !canReturn {
+		s.returnExploringProbe(ship, race, update)
 		return
 	}
+	orderProbeDestination(ship, target)
+	s.moveShip(ship, update, true, false)
 	if ship.WhatOrbits != target.Level || ship.StOrbits != target.StarNum {
 		return
 	}

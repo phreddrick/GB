@@ -670,6 +670,13 @@
                 "1"
               ]
             }
+          },
+          {
+            "name": "X-GB-Probe-Fuel",
+            "in": "header",
+            "required": false,
+            "description": "Include optional fuel-return status for authorized probes when probe orders are requested.",
+            "schema": { "type": "string", "enum": ["1"] }
           }
         ]
       }
@@ -737,6 +744,13 @@
                 "1"
               ]
             }
+          },
+          {
+            "name": "X-GB-Probe-Fuel",
+            "in": "header",
+            "required": false,
+            "description": "Include optional fuel-return status for authorized probes when probe orders are requested.",
+            "schema": { "type": "string", "enum": ["1"] }
           },
           {
             "name": "X-GB-Star-Orbit-Ships",
@@ -2898,6 +2912,15 @@
           },
           "can_survey": {
             "type": "boolean"
+          },
+          "fuel_state": {
+            "type": "string",
+            "enum": ["returning", "waiting", "stranded"],
+            "description": "Current fuel diversion or hold, only sent with X-GB-Probe-Fuel: 1."
+          },
+          "refuel_at": {
+            "type": "string",
+            "description": "Explored refueling destination when one can be shown."
           }
         },
         "required": [

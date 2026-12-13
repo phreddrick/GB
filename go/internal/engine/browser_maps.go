@@ -1,7 +1,7 @@
 package engine
 
 type MapOptions struct {
-	Unexplored, StarNames, OrbitTypes, Ships, Orders, ProbeOrders, StarOrbit bool
+	Unexplored, StarNames, OrbitTypes, Ships, Orders, ProbeOrders, ProbeFuel, StarOrbit bool
 }
 
 type MapNavigation struct {
@@ -14,6 +14,8 @@ type MapProbeNavigation struct {
 	Mode      string `json:"mode"`
 	CanScout  bool   `json:"can_scout"`
 	CanSurvey bool   `json:"can_survey"`
+	FuelState string `json:"fuel_state,omitempty"`
+	RefuelAt  string `json:"refuel_at,omitempty"`
 }
 
 type MapShip struct {
