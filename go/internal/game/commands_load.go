@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/phreddrick/GB/go/internal/commandrules"
 	"github.com/phreddrick/GB/go/internal/model"
 	"github.com/phreddrick/GB/go/internal/net"
 )
@@ -100,6 +101,22 @@ func (s *State) doLoad(p, g int, args []string, sess net.Responder, unloadMode b
 		}
 
 		commod := args[1][0]
+		if commod == 'f' && ship.WhatDest == model.LevelPlan {
+			var amount int64
+			if len(args) > 2 {
+				var err error
+				amount, err = strconv.ParseInt(args[2], 10, 32)
+				if err != nil {
+					_ = sess.Send("Invalid fuel amount; no changes made.\n")
+					return
+				}
+			}
+			s.runCargo(p, g, ship.Number, commandrules.CargoRequest{Commodity: 'f', Amount: amount, Unload: unloadMode, MassFuel: s.cfg.MassFuel}, sess)
+			if s.Mode() != ModeServing {
+				return
+			}
+			continue
+		}
 		amt := 0
 		if len(args) > 2 {
 			fmt.Sscanf(args[2], "%d", &amt)
@@ -232,17 +249,11 @@ func (s *State) doLoad(p, g int, args []string, sess net.Responder, unloadMode b
 			}
 			proc = true
 		case 'f':
-			if sh {
-				if diff {
-					uplim = 0
-				} else {
-					uplim = min2(int(s2.Fuel), int(shipMaxFuel(ship))-int(ship.Fuel))
-				}
-				lolim = -min2(int(ship.Fuel), int(shipMaxFuel(s2))-int(s2.Fuel))
-			} else {
-				uplim = min2(int(planet.Info[p-1].Fuel), int(shipMaxFuel(ship))-int(ship.Fuel))
-				lolim = -int(ship.Fuel)
+			// Landed fuel went through runCargo above; only a docked peer remains.
+			if !diff {
+				uplim = min2(int(s2.Fuel), int(shipMaxFuel(ship))-int(ship.Fuel))
 			}
+			lolim = -min2(int(ship.Fuel), int(shipMaxFuel(s2))-int(s2.Fuel))
 			proc = true
 		case 'r':
 			if sh {
@@ -424,16 +435,9 @@ func (s *State) doLoad(p, g int, args []string, sess net.Responder, unloadMode b
 			ship.Crystals += uint16(amt)
 			sendf(sess, "%d crystal(s) transferred.\n", amt)
 		case 'f':
-			if sh {
-				s2.Fuel -= float64(amt)
-				if !landedOn(ship, s2.Number) {
-					s2.Mass -= float64(amt) * s.cfg.MassFuel
-				}
-			} else {
-				planet.Info[p-1].Fuel -= uint16(amt)
-				if err := s.store.PutPlanet(planet); err != nil {
-					s.logError("PutPlanet", err)
-				}
+			s2.Fuel -= float64(amt)
+			if !landedOn(ship, s2.Number) {
+				s2.Mass -= float64(amt) * s.cfg.MassFuel
 			}
 			s.rcvFuel(ship, float64(amt))
 			sendf(sess, "%d fuel transferred.\n", amt)

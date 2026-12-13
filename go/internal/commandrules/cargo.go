@@ -13,17 +13,19 @@ var ErrCargoDeferred = errors.New("active transporter transfer is deferred")
 
 // CargoRequest contains server-derived configuration and a signed C-int request.
 // The command grammar, authority, locations and complete transaction witnesses
-// are validated separately. Zero AP is owner-approved original-C behavior.
+// are validated separately. Resource/crystal transfers cost zero AP. A landed fuel transfer costs one stellar AP.
 type CargoRequest struct {
 	Commodity    byte
 	Amount       int64
 	Unload       bool
 	MassResource float64
+	MassFuel     float64
 }
 type CargoChange struct {
 	Amount, Lower, Upper    int64
 	Selected, Other         uint16
 	SelectedMass, OtherMass float64
+	SelectedFuel            float64
 }
 
 func CargoResourceCapacity(s *model.Ship) int64 {
@@ -56,7 +58,7 @@ func PlanCargo(s, other *model.Ship, planet *model.Planet, player int, r CargoRe
 	if s == nil || int(s.Type) >= len(model.Shipdata) || player < 1 || player > model.MaxPlayers || (other == nil) == (planet == nil) || !finite(r.MassResource) || r.MassResource < 0 || !finite(s.Mass) || s.Mass < 0 || r.Amount < math.MinInt32 || r.Amount > math.MaxInt32 {
 		return c, ErrCargoInput
 	}
-	if r.Commodity != 'r' && r.Commodity != 'x' && r.Commodity != '&' {
+	if r.Commodity != 'r' && r.Commodity != 'x' && r.Commodity != '&' && r.Commodity != 'f' {
 		return c, ErrCargoInput
 	}
 	if s.Type == model.OtypeTransDev && s.On && (s.Special.Transport == nil || s.Special.Transport.Target != 0) {
@@ -71,6 +73,37 @@ func PlanCargo(s, other *model.Ship, planet *model.Planet, player int, r CargoRe
 	}
 	if amount < 0 && s.Type == model.OtypeVN {
 		return c, ErrCargoInput
+	}
+	if r.Commodity == 'f' {
+		if planet == nil || !finite(s.Fuel) || s.Fuel < 0 || s.Fuel > math.MaxUint16 || !finite(r.MassFuel) || r.MassFuel < 0 {
+			return c, ErrCargoInput
+		}
+		capacity := float64(s.MaxFuel)
+		if s.Type == model.OtypeFactory {
+			capacity = float64(model.Shipdata[s.Type][model.AbilFuelCap])
+		}
+		// Transfers use whole units. Keep the fractional fuel already aboard.
+		stock := int64(planet.Info[player-1].Fuel)
+		c.Upper = int64(min(float64(stock), max(0, capacity-s.Fuel)))
+		c.Lower = -int64(min(s.Fuel, float64(math.MaxUint16-stock)))
+		if amount < c.Lower || amount > c.Upper {
+			return c, ErrCargoBounds
+		}
+		if amount == 0 {
+			amount = c.Upper
+			if r.Unload {
+				amount = c.Lower
+			}
+		}
+		c.Amount = amount
+		c.SelectedFuel = s.Fuel + float64(amount)
+		c.SelectedMass = s.Mass + float64(amount)*r.MassFuel
+		if !finite(c.SelectedMass) || c.SelectedMass < 0 {
+			return c, ErrCargoInput
+		}
+		var err error
+		c.Other, err = cargoWord(stock - amount)
+		return c, err
 	}
 	var a, b, capacity, otherCapacity int64
 	if r.Commodity == 'r' {

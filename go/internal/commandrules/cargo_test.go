@@ -163,3 +163,35 @@ func TestCargoCapacityOwnershipAndBoundaries(t *testing.T) {
 		t.Fatal("owner-approved containing-carrier aggregate exemption", c, e)
 	}
 }
+
+func TestCargoLandedFuelBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		stock        uint16
+		unload       bool
+		amount, want int64
+		bounds       bool
+	}{
+		{"fill whole units", 40, false, 0, 6, false}, {"unload whole units", 40, true, 0, -3, false},
+		{"stockpile nearly full", 65534, true, 0, -1, false}, {"stockpile overflow", 65534, true, 2, 0, true},
+		{"fractional capacity", 40, false, 7, 0, true}, {"limited supply", 2, false, 0, 2, false},
+		{"signed request", 40, false, -2, -2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, p := cargoPair()
+			s.MaxFuel = 10
+			s.Fuel = 3.5
+			p.Info[0].Fuel = tc.stock
+			change, err := PlanCargo(s, nil, p, 1, CargoRequest{Commodity: 'f', Amount: tc.amount, Unload: tc.unload, MassFuel: .25})
+			if tc.bounds {
+				if !errors.Is(err, ErrCargoBounds) {
+					t.Fatalf("bounds: %v", err)
+				}
+				return
+			}
+			if err != nil || change.Amount != tc.want || change.SelectedFuel != s.Fuel+float64(tc.want) || change.SelectedMass != s.Mass+.25*float64(tc.want) || int64(change.Other) != int64(tc.stock)-tc.want {
+				t.Fatalf("change %+v, error %v", change, err)
+			}
+		})
+	}
+}

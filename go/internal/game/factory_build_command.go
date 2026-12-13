@@ -29,14 +29,17 @@ func (s *State) handlePlanetFactoryBuild(p, g int, args []string, sess net.Respo
 			count = n
 		}
 	}
-	if count != 1 {
-		return false
-	}
 	if s.planets[s.dirs[p-1][g].StarNum][s.dirs[p-1][g].PlanetNum] == nil {
 		_ = sess.Send("No such planet.\n")
 		return true
 	}
-	s.runPlanetFactoryBuild(p, g, args, sess)
+	// Each completed factory is durable before the next one is attempted.
+	// A refusal or fault stops the batch, retaining earlier completed ships.
+	for range count {
+		if !s.runPlanetFactoryBuild(p, g, args, sess) {
+			break
+		}
+	}
 	return true
 }
 
@@ -115,7 +118,7 @@ func (s *State) factoryBuildStage(p, g int, args []string) (*commandWorkspace, d
 	return w, in, false, nil
 }
 
-func (s *State) runPlanetFactoryBuild(p, g int, args []string, sess net.Responder) {
+func (s *State) runPlanetFactoryBuild(p, g int, args []string, sess net.Responder) bool {
 	outcome := db.CommandNotCommitted
 	defer func() {
 		if recover() != nil {
@@ -132,29 +135,29 @@ func (s *State) runPlanetFactoryBuild(p, g int, args []string, sess net.Responde
 	}
 	if s.Mode() != ModeServing {
 		_ = sess.Send(refusalMessage(s.Mode()))
-		return
+		return false
 	}
 	if s.store.CommandWriteUncertain() {
 		fail()
-		return
+		return false
 	}
 	w, in, pending, e := s.factoryBuildStage(p, g, args)
 	var refusal *commandrules.FactoryBuildRefusal
 	if errors.As(e, &refusal) {
 		_ = sess.Send(refusal.Message)
-		return
+		return false
 	}
 	if e != nil {
 		fail()
-		return
+		return false
 	}
 	if pending {
 		_ = sess.Send("Construction deferred: actor and stored records differ or allocation is pending; retry after the next persisted turn.\n")
-		return
+		return false
 	}
 	if !w.owns() {
 		fail()
-		return
+		return false
 	}
 	outcome, e = s.store.CommitPlanetFactory(in)
 	if outcome == db.CommandCommitted {
@@ -163,7 +166,7 @@ func (s *State) runPlanetFactoryBuild(p, g int, args []string, sess net.Responde
 		}
 		if !w.owns() || s.ships[in.Input.Number] != nil {
 			fail()
-			return
+			return false
 		}
 		// One actor: no callbacks or fallible gameplay between installs. Existing
 		// objects retain addresses; the new identity has never been published.
@@ -176,8 +179,9 @@ func (s *State) runPlanetFactoryBuild(p, g int, args []string, sess net.Responde
 			for _, msg := range w.effects.lines {
 				s.notify(p, g, msg)
 			}
-			return
+			return true
 		}
 	}
 	fail()
+	return false
 }

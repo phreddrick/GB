@@ -4,6 +4,10 @@ Baseline: `5c3c8912330f77fbc81781069cff39cbb3014321`.
 Branch/worktree: `feature/cr17c-noncombat-cargo`, `/tmp/GB-cr17c-cargo`.
 Issue #40, parent #38. All stores/processes are disposable. No live operations.
 
+## Landed fuel transfers
+
+A landed fuel load or unload uses the cargo transaction. Each selected ship transfers whole units, retaining fractional fuel aboard. The ship’s fuel and mass, the player's planetary fuel stockpile and one stellar AP commit together before the transfer reply. A valid pending orbit change defers the transfer until the next persisted turn. Ship-to-ship fuel remains on the legacy path. An active targeted transporter requires a separate operation and is refused by the staged path.
+
 ## Pre-code inventory and design
 
 The actual `doLoad` (commands_load.go:59–458) reads actor race, directory,
