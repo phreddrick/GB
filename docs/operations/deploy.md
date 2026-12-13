@@ -131,6 +131,17 @@ After reclamation, returning to such an image requires a verified compatible
 pre-upgrade recovery point and separately authorized restore. See
 [Dead hulls and ship-number reuse](../testing/cr16-turn-finalization.md#dead-hulls-and-ship-number-reuse).
 
+**Probe automation rollback.** New and evaluated automatic probe orders store
+their selected speed with the order and leave legacy ship speed zero. A
+server without fuel-aware automation therefore leaves these probes stopped,
+including those already flying a return leg. An older engine that writes the
+ship row can discard the selected speed and fuel phase. After returning to a
+compatible version, check the probe and explicitly reissue its orders.
+Before resuming an older image, account for any pre-existing automatic orders
+that were never evaluated or changed on the newer engine. Those rows may
+still carry a legacy speed. Leave the engine quiesced until those orders
+are stopped or a suitable recovery point has been selected.
+
 - Bad image or config: verify compatibility of the store and the intended rollback image before reversing the change. To return to a pre-CR-15 image after v2 has been written, use a verified compatible pre-upgrade recovery point and a separately approved restore and image rollback. Keep the current store for reconciliation and account for progress since the recovery point. If compatibility or the recovery point is unverified, stop for owner review. A compatible image or ConfigMap revert can use the existing PVC under separate approval. For an image predating ADR-0010, account for the loss of maintenance on startup even when the store format is compatible.
 - A Pod that must be replaced but cannot be (not Ready on a pre-ADR-0010 image, or stuck): section 5.2, owner authorisation each time; never `--force`, never while the node is unreachable.
 - Bad platform object: revert and sync `gb-dev-platform`; if the NetworkPolicy fence is in doubt, scale the server to 0 first.

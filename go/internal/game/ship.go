@@ -1098,8 +1098,49 @@ const apFactorConst = 50.0
 // ---- Ship movement ---------------------------------------------------------
 
 func (s *State) impulseFuel(ship *model.Ship) float64 {
-	return 0.5 * float64(ship.Speed) * float64(1+btoi(ship.Protect.Evade)) *
+	return 0.5 * float64(ship.OrderedSpeed()) * float64(1+btoi(ship.Protect.Evade)) *
 		ship.Mass * s.cfg.FuelUse / float64(s.cfg.MovesPerUpdate)
+}
+
+// advanceImpulseDestination is the shared geometry for a paid destination step.
+func (s *State) advanceImpulseDestination(ship *model.Ship, level, star int, x, y, distance float64) {
+	if !(distance > 0) {
+		return
+	}
+	moveDist := distance
+	if level == model.LevelStar && (int(ship.StOrbits) != star || ship.WhatOrbits == model.LevelUniv) {
+		moveDist -= s.cfg.SystemSize * 0.90
+	} else if level == model.LevelPlan && ship.WhatOrbits == model.LevelStar &&
+		int(ship.StOrbits) == star && distance >= s.cfg.PLOrbitSize {
+		moveDist -= s.cfg.PLOrbitSize * 0.90
+	}
+	heading := math.Atan2(x-ship.XPos, -y+ship.YPos)
+	step := s.cfg.ShipMoveScale * (1.0 - 0.01*float64(ship.Rad)) * (1.0 - 0.01*float64(ship.Damage)) *
+		speedConsts[ship.OrderedSpeed()] * moveConsts[ship.WhatOrbits] / float64(s.cfg.MovesPerUpdate)
+	sn, cs := math.Sin(heading), math.Cos(heading)
+	dx, dy := sn*step, -cs*step
+	if math.Hypot(dx, dy) > moveDist && moveDist > 0 {
+		dx, dy = sn*moveDist, -cs*moveDist
+	}
+	ship.XPos += dx
+	ship.YPos += dy
+}
+
+// leaveImpulseOrbit updates only navigation fields. The planet coordinates
+// can come from the current world or a private flight forecast.
+func (s *State) leaveImpulseOrbit(ship *model.Ship, star *model.Star, planet *model.Planet) {
+	switch ship.WhatOrbits {
+	case model.LevelPlan:
+		if planet != nil && math.Hypot(ship.XPos-(star.XPos+planet.XPos), ship.YPos-(star.YPos+planet.YPos)) > s.cfg.PLOrbitSize {
+			ship.WhatOrbits = model.LevelStar
+			ship.Protect.Planet = false
+		}
+	case model.LevelStar:
+		if math.Hypot(ship.XPos-star.XPos, ship.YPos-star.YPos) > s.cfg.SystemSize {
+			ship.WhatOrbits = model.LevelUniv
+			ship.Protect.Evade, ship.Protect.Planet = false, false
+		}
+	}
 }
 
 // moveShip moves a ship one tick toward its destination.
@@ -1168,7 +1209,7 @@ func (s *State) moveShip(ship *model.Ship, mode bool, sendMessages bool, checkin
 	}
 
 	// ---- Impulse drive -----------------------------------------------------
-	if ship.Speed == 0 || ship.Docked || !ship.Alive {
+	if ship.OrderedSpeed() == 0 || ship.Docked || !ship.Alive {
 		return
 	}
 	if ship.WhatDest == model.LevelUniv && !ship.Navigate.On {
@@ -1199,7 +1240,7 @@ func (s *State) moveShip(ship *model.Ship, mode bool, sendMessages bool, checkin
 		mfactor := s.cfg.ShipMoveScale *
 			(1.0 - 0.01*float64(ship.Rad)) *
 			(1.0 - 0.01*float64(ship.Damage)) *
-			speedConsts[ship.Speed] *
+			speedConsts[ship.OrderedSpeed()] *
 			moveConsts[ship.WhatOrbits] /
 			float64(segments)
 		s.useFuel(ship, fuse)
@@ -1286,7 +1327,7 @@ func (s *State) moveShip(ship *model.Ship, mode bool, sendMessages bool, checkin
 		if math.Hypot(ship.XPos-xdest, ship.YPos-ydest) <= s.cfg.DistToLand {
 			// A survey may start within landing distance of a planet it
 			// has not yet entered into orbit around (e.g. orbital motion).
-			arriving := probeFlight && ship.ProbeOrder.Mode == model.ProbeSurvey && dst != nil && dpl != nil &&
+			arriving := probeFlight && (ship.ProbeOrder.Mode == model.ProbeSurvey || ship.ProbeOrder.Returning()) && dst != nil && dpl != nil &&
 				(ship.WhatOrbits != model.LevelPlan || int(ship.PNumOrbits) != destPNum)
 			if !arriving {
 				destLevel = model.LevelUniv
@@ -1295,7 +1336,6 @@ func (s *State) moveShip(ship *model.Ship, mode bool, sendMessages bool, checkin
 	}
 
 	trueDist := math.Hypot(ship.XPos-xdest, ship.YPos-ydest)
-	moveDist := trueDist
 
 	// Early-out: already at destination within tolerance.
 	if trueDist < s.cfg.DistToLand &&
@@ -1303,23 +1343,6 @@ func (s *State) moveShip(ship *model.Ship, mode bool, sendMessages bool, checkin
 		int(ship.StOrbits) == destStar &&
 		int(ship.PNumOrbits) == destPNum {
 		return
-	}
-
-	heading := math.Atan2(xdest-ship.XPos, -ydest+ship.YPos)
-	mfactor := s.cfg.ShipMoveScale *
-		(1.0 - 0.01*float64(ship.Rad)) *
-		(1.0 - 0.01*float64(ship.Damage)) *
-		speedConsts[ship.Speed] *
-		moveConsts[ship.WhatOrbits] /
-		float64(segments)
-
-	// Keep ship from overshooting into the center of the system.
-	if destLevel == model.LevelStar &&
-		(int(ship.StOrbits) != destStar || ship.WhatOrbits == model.LevelUniv) {
-		moveDist -= s.cfg.SystemSize * 0.90
-	} else if destLevel == model.LevelPlan && ship.WhatOrbits == model.LevelStar &&
-		int(ship.StOrbits) == destStar && trueDist >= s.cfg.PLOrbitSize {
-		moveDist -= s.cfg.PLOrbitSize * 0.90
 	}
 
 	// Following a ship: check it's still followable.
@@ -1340,40 +1363,12 @@ func (s *State) moveShip(ship *model.Ship, mode bool, sendMessages bool, checkin
 	// a normal impulse step to enter orbit and discover the target.
 	if trueDist > s.cfg.DistToLand || (probeFlight && destLevel != model.LevelUniv) {
 		s.useFuel(ship, fuse)
-		if trueDist > 0 {
-			sn := math.Sin(heading)
-			cs := math.Cos(heading)
-			dx := sn * mfactor
-			dy := -cs * mfactor
-			// Don't overshoot.
-			if math.Hypot(dx, dy) > moveDist && moveDist > 0 {
-				dx = sn * moveDist
-				dy = -cs * moveDist
-			}
-			ship.XPos += dx
-			ship.YPos += dy
-		}
+		s.advanceImpulseDestination(ship, destLevel, destStar, xdest, ydest, trueDist)
 	}
 
-	// Check for orbit break after moving.
 	if ost != nil {
-		if ship.WhatOrbits == model.LevelPlan {
-			opl := s.planets[ship.StOrbits][ship.PNumOrbits]
-			if opl != nil {
-				dist := math.Hypot(ship.XPos-(ost.XPos+opl.XPos), ship.YPos-(ost.YPos+opl.YPos))
-				if dist > s.cfg.PLOrbitSize {
-					ship.WhatOrbits = model.LevelStar
-					ship.Protect.Planet = false
-				}
-			}
-		} else if ship.WhatOrbits == model.LevelStar {
-			dist := math.Hypot(ship.XPos-ost.XPos, ship.YPos-ost.YPos)
-			if dist > s.cfg.SystemSize {
-				ship.WhatOrbits = model.LevelUniv
-				ship.Protect.Evade = false
-				ship.Protect.Planet = false
-			}
-		}
+		opl := s.planets[ship.StOrbits][ship.PNumOrbits]
+		s.leaveImpulseOrbit(ship, ost, opl)
 	}
 
 	// Check for arrival at destination star.

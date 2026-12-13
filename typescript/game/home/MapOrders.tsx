@@ -82,6 +82,9 @@ export function MapOrders({ context, ready, status, send }: {
       <p className="note">Choose a star in Universe or open its system to choose an explored planet.</p>
       {probe && (atSource ? <div role="group" aria-label="Probe automation">
         <p>Last seen automation: {modes[probe.mode]}{probe.mode !== "off" && navigation.speed === 0 && " (paused at speed 0)"}</p>
+        {probe.fuel_state === "returning" && <p>Returning for fuel{probe.refuel_at ? " to " + probe.refuel_at : ""}.</p>}
+        {probe.fuel_state === "waiting" && <p>Waiting for manual refueling{probe.refuel_at ? " at " + probe.refuel_at : ""}. Check owned fuel stock and stellar AP. Loading fuel costs 1 stellar AP. If loading is deferred after landing, retry after the next persisted turn. Launch manually and reissue the exploration order.</p>}
+        {probe.fuel_state === "stranded" && <p>Paused. No reachable refueling stop has been confirmed. The probe checks again on later turns.</p>}
         {!probe.can_survey && origin === "space" && <p className="note">Survey requires a probe already in the system.</p>}
         {(Object.keys(actions) as Mode[]).map(next => <button type="button" key={next}
           disabled={!mayUse[next] || !!review} onClick={() => setReview(next)}>{actions[next]}</button>)}

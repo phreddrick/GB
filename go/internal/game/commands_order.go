@@ -375,15 +375,12 @@ func (s *State) giveOrders(p, g int, args []string, ship *model.Ship, sess net.R
 		}
 		j := 0
 		fmt.Sscanf(args[1], "%d", &j)
-		if j < 0 {
+		j = min(j, int(model.Shipdata[ship.Type][model.AbilSpeed]))
+		if j < 0 || j > math.MaxUint8 {
 			sess.Send("Specify a positive speed.\n")
 			return
 		}
-		maxSpeed := int(model.Shipdata[ship.Type][model.AbilSpeed])
-		if j > maxSpeed {
-			j = maxSpeed
-		}
-		ship.Speed = uint8(j)
+		ship.SetOrderedSpeed(uint8(j))
 
 	case matchCmd(sub, "salvo"):
 		if !ship.CanBombard(model.Shipdata) {
@@ -709,12 +706,12 @@ func (s *State) dispOrders(p, g int, ship *model.Ship, sess net.Responder) {
 
 	line := fmt.Sprintf("%5d %c %14.14s %c%1d %-10s %-10.10s",
 		ship.Number, model.ShipLetters[ship.Type], ship.Name,
-		hyperChar, ship.Speed,
+		hyperChar, ship.OrderedSpeed(),
 		s.dispShipLocBrief(ship),
 		destStr)
 
 	if ship.Type == model.OtypeProbe {
-		line += probeOrderStatus(ship)
+		line += s.probeOrderStatus(ship)
 	}
 	if ship.HyperDrive.On {
 		readyStr := "charging"

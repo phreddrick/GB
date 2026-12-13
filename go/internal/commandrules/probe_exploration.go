@@ -32,10 +32,11 @@ func PlanProbeExploration(in ProbeExploration) (*model.Ship, error) {
 		a.StopProbeExploration()
 		return &a, nil
 	}
-	if !CanStartProbeExploration(b, in.Mode, in.Star) {
+	if int(b.Governor) > int(r.Governors) || int(b.Governor) >= len(r.Governor) ||
+		!r.Governor[b.Governor].Active || !CanStartProbeExploration(b, in.Mode, in.Star) {
 		return nil, ErrProbeExploration
 	}
-	order := model.ProbeOrder{Mode: in.Mode, Owner: b.Owner}
+	order := model.ProbeOrder{Mode: in.Mode, Owner: b.Owner, Speed: max(1, b.OrderedSpeed())}
 	if in.Mode == model.ProbeSurvey {
 		order.Star = in.Star.Number
 	}
@@ -43,10 +44,8 @@ func PlanProbeExploration(in ProbeExploration) (*model.Ship, error) {
 		a.WhatDest, a.DestStar, a.DestPNum, a.DestShipNo = model.LevelUniv, 0, 0, 0
 	}
 	a.ProbeOrder = order
+	a.SetOrderedSpeed(order.Speed)
 	a.Navigate.On, a.HyperDrive.On = false, false
-	if a.Speed == 0 {
-		a.Speed = 1
-	}
 	return &a, nil
 }
 
@@ -54,7 +53,7 @@ func PlanProbeExploration(in ProbeExploration) (*model.Ship, error) {
 // ownership and governor admission.
 func CanStartProbeExploration(ship *model.Ship, mode model.ProbeMode, star *model.Star) bool {
 	return (mode == model.ProbeScout || mode == model.ProbeSurvey) && ship.Active &&
-		!ship.Docked && ship.WhatOrbits <= model.LevelPlan && ship.Merchant == 0 && ship.Speed <= 9 &&
+		!ship.Docked && ship.WhatOrbits <= model.LevelPlan && ship.Merchant == 0 && ship.OrderedSpeed() <= 9 &&
 		(mode != model.ProbeSurvey ||
 			(ship.WhatOrbits != model.LevelUniv && star != nil && star.Number == ship.StOrbits))
 }

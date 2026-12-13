@@ -40,6 +40,8 @@ func seedAutoProbes(t *testing.T, ships ...*model.Ship) string {
 		}
 	}
 	fixtures[0].star.SetExplored(1)
+	fixtures[0].star.AP[0] = 10
+	fixtures[0].planet.Info[0].Fuel = 20
 	fixtures[2].star.SetExplored(2)
 	fixtures[3].star.SetExplored(1)
 	// Same visible planet type and distinct underlying compatibility. A
@@ -155,7 +157,8 @@ func TestProbeAutoScout(t *testing.T) {
 		reply := autoProbeCommand(t, state, 1, 1, fmt.Sprintf("order #%d explore scout", id))
 		got := savedAutoProbe(t, store, id)
 		want := *prior
-		want.ProbeOrder = model.ProbeOrder{Mode: model.ProbeScout, Owner: 1}
+		want.Speed = 0
+		want.ProbeOrder = model.ProbeOrder{Mode: model.ProbeScout, Owner: 1, Speed: prior.Speed}
 		if !strings.Contains(reply, "/explore scout") || !reflect.DeepEqual(*got, want) {
 			t.Fatalf("expected a durable order only, with existing positive speed: %q, %+v", reply, got)
 		}
@@ -232,7 +235,7 @@ func TestProbeAutoSurvey(t *testing.T) {
 	if reply := autoProbeCommand(t, state, 1, 1, "order #11 Explore SURVEY"); !strings.Contains(reply, "/explore survey") {
 		t.Fatal(reply)
 	}
-	if sh := savedAutoProbe(t, store, 11); sh.Speed != 1 || sh.Fuel != 8 || sh.WhatDest != model.LevelUniv {
+	if sh := savedAutoProbe(t, store, 11); sh.OrderedSpeed() != 1 || sh.Fuel != 8 || sh.WhatDest != model.LevelUniv {
 		t.Fatalf("stopped probe did not receive speed 1 without moving: %+v", sh)
 	}
 	seen := map[uint8]bool{}
@@ -330,13 +333,11 @@ func TestProbeAutoAdmissionAndFuel(t *testing.T) {
 		sh.XPos != -850 || sh.Fuel != 8 || sh.ProbeOrder.Mode != model.ProbeScout {
 		t.Fatalf("automatic movement while docked: %+v", sh)
 	}
-	if sh := savedAutoProbe(t, store, 14); sh.XPos != 0 || sh.Fuel != 0 || sh.ProbeOrder.Mode != model.ProbeOff {
+	if sh := savedAutoProbe(t, store, 14); sh.XPos != 0 || sh.Fuel != 0 || sh.ProbeOrder.FuelState != model.ProbeStranded {
 		t.Fatalf("dry probe should stop without free movement: %+v", sh)
 	}
-	sh, err := store.GetShip(15)
-	requirePhaseSave(t, err)
-	if sh != nil {
-		t.Fatalf("automatic orders bypassed the ordinary deep-space loss: %+v", sh)
+	if sh := savedAutoProbe(t, store, 15); !sh.Alive || sh.WhatOrbits != model.LevelUniv || sh.ProbeOrder.FuelState != model.ProbeStranded {
+		t.Fatalf("dry automatic probe should hold safely in deep space: %+v", sh)
 	}
 	autoProbeCommand(t, state, 1, 1, "order #13 explore off")
 	autoProbeCommand(t, state, 1, 1, "order #11 speed 2")
@@ -344,14 +345,14 @@ func TestProbeAutoAdmissionAndFuel(t *testing.T) {
 	if sh := savedAutoProbe(t, store, 13); !sh.Docked || sh.WhatDest != model.LevelPlan || sh.ProbeOrder.Mode != model.ProbeOff {
 		t.Fatalf("off erased docking state: %+v", sh)
 	}
-	if sh := savedAutoProbe(t, store, 11); sh.Speed != 2 || sh.XPos <= 10000 || sh.Fuel >= 8 {
+	if sh := savedAutoProbe(t, store, 11); sh.OrderedSpeed() != 2 || sh.XPos <= 10000 || sh.Fuel >= 8 {
 		t.Fatalf("positive speed did not resume the probe: %+v", sh)
 	}
 	notices, err := store.ReadAndClearTelegrams(1, 1)
 	requirePhaseSave(t, err)
 	all := strings.Join(notices, "\n")
-	if strings.Count(all, "Ship 14 is out of fuel") != 1 || !strings.Contains(all, "lost in deep space") {
-		t.Fatalf("normal fuel notices, once each, expected: %q", all)
+	if strings.Count(all, "paused automatic exploration: no reachable explored refueling stop") != 2 || strings.Contains(all, "lost in deep space") {
+		t.Fatalf("one safe-hold notice per halted probe expected: %q", all)
 	}
 }
 
@@ -383,8 +384,8 @@ func TestProbeAutoSwitchAndLegacyOff(t *testing.T) {
 	})
 	autoProbeCommand(t, state, 1, 1, "order #11 explore survey")
 	sh = savedAutoProbe(t, store, 11)
-	if sh.ProbeOrder != (model.ProbeOrder{Mode: model.ProbeSurvey, Owner: 1, Star: 0}) ||
-		sh.WhatDest != model.LevelUniv || sh.Fuel != scout.Fuel || sh.Speed != scout.Speed {
+	if sh.ProbeOrder != (model.ProbeOrder{Mode: model.ProbeSurvey, Owner: 1, Star: 0, Speed: scout.OrderedSpeed()}) ||
+		sh.WhatDest != model.LevelUniv || sh.Fuel != scout.Fuel || sh.OrderedSpeed() != scout.OrderedSpeed() {
 		t.Fatalf("switch retained the old leg, consumed fuel or changed speed: %+v", sh)
 	}
 	autoProbeCommand(t, state, 1, 1, "order #11 navigate 90 1")
@@ -495,7 +496,7 @@ func TestProbeAutoOrderCommitFaults(t *testing.T) {
 				}
 			case "commit-error":
 				if state.Mode() != ModeHalted || stored.ProbeOrder.Mode != model.ProbeSurvey ||
-					stored.Speed != 1 || !store.CommandWriteUncertain() {
+					stored.OrderedSpeed() != 1 || !store.CommandWriteUncertain() {
 					t.Fatalf("ambiguous commit was adopted or retryable: %s %+v", state.Mode(), stored)
 				}
 			case "write:1":
@@ -541,7 +542,7 @@ func TestProbeAutoAtomicAndRestart(t *testing.T) {
 	}
 	point := commitRecord(t, store)
 	autoProbeCommand(t, state, 1, 1, "order #11 explore survey")
-	if sh := savedAutoProbe(t, store, 11); sh.ProbeOrder.Mode != model.ProbeSurvey || sh.Speed != 1 ||
+	if sh := savedAutoProbe(t, store, 11); sh.ProbeOrder.Mode != model.ProbeSurvey || sh.OrderedSpeed() != 1 ||
 		sh.XPos != 155 || sh.Fuel != 8 || !reflect.DeepEqual(point, commitRecord(t, store)) {
 		t.Fatalf("order was not durable or moved before the turn: %+v", sh)
 	}

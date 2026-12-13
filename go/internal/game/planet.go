@@ -70,20 +70,10 @@ func (s *State) movePlanet(star *model.Star, planet *model.Planet, starNum, plan
 		return // nobody has explored this star yet; skip orbital math
 	}
 
-	dist := math.Hypot(planet.YPos, planet.XPos)
-	if dist == 0 {
+	xAdd, yAdd := planetOrbitDelta(star.Gravity, planet.XPos, planet.YPos)
+	if xAdd == 0 && yAdd == 0 {
 		return
 	}
-
-	phase := math.Atan2(planet.YPos, planet.XPos)
-	period := dist * math.Sqrt(dist/(model.SystemGravConst*star.Gravity))
-	if period == 0 {
-		return
-	}
-
-	// One update tick of counter-clockwise Keplerian orbit.
-	xAdd := dist*math.Cos(-1.0/period+phase) - planet.XPos
-	yAdd := dist*math.Sin(-1.0/period+phase) - planet.YPos
 
 	// Drag all orbiting ships with the planet.
 	shipNo := planet.Ships
@@ -99,6 +89,21 @@ func (s *State) movePlanet(star *model.Star, planet *model.Planet, starNum, plan
 
 	planet.XPos += xAdd
 	planet.YPos += yAdd
+}
+
+// planetOrbitDelta is one full update of orbital motion, also used on private
+// coordinates when forecasting a probe flight.
+func planetOrbitDelta(gravity, x, y float64) (float64, float64) {
+	dist := math.Hypot(y, x)
+	if dist == 0 {
+		return 0, 0
+	}
+	phase := math.Atan2(y, x)
+	period := dist * math.Sqrt(dist/(model.SystemGravConst*gravity))
+	if period == 0 {
+		return 0, 0
+	}
+	return dist*math.Cos(-1.0/period+phase) - x, dist*math.Sin(-1.0/period+phase) - y
 }
 
 // ---- Main planet turn ----------------------------------------------------

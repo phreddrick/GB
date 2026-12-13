@@ -51,7 +51,12 @@ func main() {
 		Mass: 5, BaseMass: 3, Popn: 2, Fuel: 80, MaxFuel: 100, MaxSpeed: 4, NextShip: planet.Ships}
 	if probes {
 		sh.Name, sh.Type, sh.Docked, sh.Popn = "Survey Probe", model.OtypeProbe, false, 0
-		sh.WhatDest = model.LevelUniv
+		sh.WhatDest, sh.Fuel = model.LevelUniv, 0
+		planet.Info[1].Fuel = 20
+		star, err := s.GetStar(home.StOrbits)
+		check(err)
+		star.AP[1] = 10
+		check(s.PutStar(star))
 	}
 	check(s.PutShip(&sh))
 	planet.Ships = sh.Number
@@ -69,7 +74,7 @@ func main() {
 		if other == nil || other.IsExplored(r.PlayerNum) {
 			log.Fatal("expected an unexplored scout target")
 		}
-		sh.Name, sh.WhatDest = "Scout Probe", model.LevelUniv
+		sh.Name, sh.WhatDest, sh.Fuel = "Scout Probe", model.LevelUniv, 80
 		sh.XPos, sh.YPos = other.XPos+1, other.YPos
 	}
 	sh.NextShip, sd.Ships = sd.Ships, sh.Number
