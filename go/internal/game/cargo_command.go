@@ -108,12 +108,22 @@ func (s *State) cargoStage(p, g int, id uint32, request commandrules.CargoReques
 			return nil, in, "", errors.New("nonreciprocal docking")
 		}
 	}
-	if e = w.telescopeLocation(id, map[uint32]bool{}); e != nil {
-		return nil, in, "", e
-	}
-	if other != nil {
-		if e = w.telescopeLocation(other.Number, map[uint32]bool{}); e != nil {
+	if request.Commodity == 'f' {
+		if e = w.telescopeLocation(id, map[uint32]bool{}); e != nil {
 			return nil, in, "", e
+		}
+		if other != nil {
+			if e = w.telescopeLocation(other.Number, map[uint32]bool{}); e != nil {
+				return nil, in, "", e
+			}
+		}
+	} else {
+		pending, e := w.transferAdmission(f, other)
+		if e != nil {
+			return nil, in, "", e
+		}
+		if pending {
+			return nil, in, "Cargo transfer deferred: ship or location records are unsettled; retry after the next persisted turn.\n", nil
 		}
 	}
 	change, e := commandrules.PlanCargo(f, other, planet, p, request)

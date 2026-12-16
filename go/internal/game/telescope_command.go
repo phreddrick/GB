@@ -100,7 +100,15 @@ func (s *State) handleTelescopeOrder(p, g int, args []string, sess net.Responder
 
 // Capture complete source/target chains, including nested carriers. These are
 // immutable identity witnesses, not additional writable command families.
+var errMissingOrbitMember = errors.New("ship missing from orbital chain")
+
 func (w *commandWorkspace) telescopeLocation(id uint32, parents map[uint32]bool) error {
+	return w.commandLocation(id, parents, nil)
+}
+
+// Transfers can defer a complete chain with a linked wreck until the turn
+// rebuild. A dead selected ship or parent never qualifies.
+func (w *commandWorkspace) commandLocation(id uint32, parents map[uint32]bool, wreck *bool) error {
 	if parents[id] {
 		return errors.New("cyclic carrier hierarchy")
 	}
@@ -108,6 +116,9 @@ func (w *commandWorkspace) telescopeLocation(id uint32, parents map[uint32]bool)
 	sh, e := w.ship(id)
 	if e != nil {
 		return e
+	}
+	if wreck != nil && !sh.Alive {
+		return errors.New("dead transfer participant or carrier")
 	}
 	var head uint32
 	switch sh.WhatOrbits {
@@ -141,7 +152,7 @@ func (w *commandWorkspace) telescopeLocation(id uint32, parents map[uint32]bool)
 		if e != nil {
 			return e
 		}
-		if e := w.telescopeLocation(parent.Number, parents); e != nil {
+		if e := w.commandLocation(parent.Number, parents, wreck); e != nil {
 			return e
 		}
 		head = parent.Ships
@@ -159,8 +170,11 @@ func (w *commandWorkspace) telescopeLocation(id uint32, parents map[uint32]bool)
 		if e != nil {
 			return e
 		}
-		if !x.Alive || x.WhatOrbits != sh.WhatOrbits {
+		if x.WhatOrbits != sh.WhatOrbits || !x.Alive && wreck == nil {
 			return errors.New("inconsistent source chain")
+		}
+		if wreck != nil && !x.Alive {
+			*wreck = true
 		}
 		switch sh.WhatOrbits {
 		case model.LevelStar:
@@ -182,7 +196,7 @@ func (w *commandWorkspace) telescopeLocation(id uint32, parents map[uint32]bool)
 		head = x.NextShip
 	}
 	if !found {
-		return errors.New("ship missing from orbital chain")
+		return errMissingOrbitMember
 	}
 	return nil
 }

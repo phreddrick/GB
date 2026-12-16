@@ -15,6 +15,10 @@ import (
 // remain safety failures; no missing record is silently manufactured or written.
 // All preimages are independently rechecked inside the eventual transaction.
 func (s *State) walkAdmission(w *commandWorkspace, selected uint32) (bool, error) {
+	return s.inspectCommandPreimages(w, selected, nil)
+}
+
+func (s *State) inspectCommandPreimages(w *commandWorkspace, selected uint32, transfer *transferWitness) (bool, error) {
 	pending := false
 	bad := commandrules.ErrWalkInput
 	ships := map[uint32]*model.Ship{}
@@ -28,6 +32,15 @@ func (s *State) walkAdmission(w *commandWorkspace, selected uint32) (bool, error
 		actor, ok := w.ships[sh.Number]
 		if !ok || !walkSameLocation(actor.before, sh) {
 			return bad
+		}
+		if transfer != nil && (!transfer.omittedHead || sh.Number != selected) {
+			proven, e := w.checkSurfacePrepend(actor.before, sh, true)
+			if e != nil {
+				return e
+			}
+			if !proven {
+				return bad
+			}
 		}
 		if free == nil {
 			nums, e := s.store.FreeShipNums()
@@ -74,6 +87,9 @@ func (s *State) walkAdmission(w *commandWorkspace, selected uint32) (bool, error
 			return nil, e
 		}
 		if sh == nil {
+			if transfer != nil {
+				return nil, bad
+			}
 			actor, ok := w.ships[id]
 			if !ok {
 				return nil, bad
@@ -104,6 +120,9 @@ func (s *State) walkAdmission(w *commandWorkspace, selected uint32) (bool, error
 		if stored == nil || stored.Number != id || int(stored.NumPlanets) > model.MaxPlanets {
 			return false, bad
 		}
+		if transfer != nil && int(x.before.NumPlanets) > model.MaxPlanets {
+			return false, bad
+		}
 		stars[id] = stored
 		pending = pending || !reflect.DeepEqual(stored, x.before)
 	}
@@ -111,6 +130,28 @@ func (s *State) walkAdmission(w *commandWorkspace, selected uint32) (bool, error
 		stored, e := readShip(id)
 		if e != nil {
 			return false, e
+		}
+		if transfer != nil {
+			if stored.Type != x.before.Type || stored.Owner != x.before.Owner || stored.Governor != x.before.Governor ||
+				!stored.Alive && !reflect.DeepEqual(stored, x.before) {
+				return false, bad
+			}
+			if stored.Alive && !x.before.Alive {
+				proven, e := w.checkPendingTransferDeath(x.before, stored)
+				if e != nil {
+					return false, e
+				}
+				if id == selected || id == transfer.partner || !proven {
+					return false, bad
+				}
+				killer := int(x.before.WhoKilled)
+				if r := s.raceByNum(killer); r == nil || r.PlayerNum != killer {
+					return false, bad
+				}
+				if _, e := readRace(killer); e != nil {
+					return false, e
+				}
+			}
 		}
 		pending = pending || !reflect.DeepEqual(stored, x.before)
 	}
@@ -126,6 +167,12 @@ func (s *State) walkAdmission(w *commandWorkspace, selected uint32) (bool, error
 		st := stars[id[0]]
 		if stored == nil || stored.StarNum != id[0] || stored.PlanetNum != id[1] || st == nil || stored.PlanetNum >= st.NumPlanets || stored.MaxX == 0 || stored.MaxY == 0 || len(stored.Sectors) != int(stored.MaxX)*int(stored.MaxY) {
 			return false, bad
+		}
+		if transfer != nil {
+			actor := x.before
+			if actor.MaxX == 0 || actor.MaxY == 0 || len(actor.Sectors) != int(actor.MaxX)*int(actor.MaxY) {
+				return false, bad
+			}
 		}
 		pending = pending || !reflect.DeepEqual(stored, x.before)
 		// A stored root may legitimately differ from the actor's root. Walk the
@@ -158,6 +205,25 @@ func (s *State) walkAdmission(w *commandWorkspace, selected uint32) (bool, error
 		}
 		pending = pending || !reflect.DeepEqual(stored, x.before)
 	}
+	if transfer != nil {
+		if w.data != nil {
+			stored, e := s.store.GetStarData()
+			if e != nil {
+				return false, e
+			}
+			if stored == nil || int(stored.NumStars) > model.NumStars {
+				return false, bad
+			}
+			pending = pending || !reflect.DeepEqual(stored, w.data.before)
+		}
+		for _, id := range []uint32{selected, transfer.partner} {
+			if id != 0 {
+				if e := checkTransferDock(ships[id], readShip); e != nil {
+					return false, e
+				}
+			}
+		}
+	}
 	roots := map[walkStoredRoot]map[uint32]bool{}
 	// readShip may cache additional parent/tail records during validation. Freeze
 	// participants first so Go map insertion order cannot change classification;
@@ -173,6 +239,17 @@ func (s *State) walkAdmission(w *commandWorkspace, selected uint32) (bool, error
 		}
 		if e := s.walkStoredLocation(sh, readShip, roots, map[uint32]bool{}, acceptPartial); e != nil {
 			return false, e
+		}
+	}
+	if transfer != nil && (pending || transfer.wreck) {
+		nums, e := s.store.FreeShipNums()
+		if e != nil {
+			return false, e
+		}
+		for _, n := range nums {
+			if ships[n] != nil {
+				return false, bad
+			}
 		}
 	}
 	return pending, nil
