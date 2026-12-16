@@ -112,13 +112,12 @@ func (s *State) populationStage(p, g int, id uint32, request commandrules.Popula
 			return nil, in, "", errors.New("nonreciprocal docking")
 		}
 	}
-	if e = w.telescopeLocation(id, map[uint32]bool{}); e != nil {
+	pending, e := w.transferAdmission(f, other)
+	if e != nil {
 		return nil, in, "", e
 	}
-	if other != nil {
-		if e = w.telescopeLocation(other.Number, map[uint32]bool{}); e != nil {
-			return nil, in, "", e
-		}
+	if pending {
+		return nil, in, "Population transfer deferred: ship or location records are unsettled; retry after the next persisted turn.\n", nil
 	}
 	change, e := commandrules.PlanPopulation(f, other, planet, race, request)
 	if errors.Is(e, commandrules.ErrPopulationBounds) {
