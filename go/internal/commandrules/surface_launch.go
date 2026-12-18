@@ -104,19 +104,28 @@ type ShipListRoot struct {
 // children declaring it as their physical container. A partial legacy save
 // can persist a child before changing its parent's otherwise empty hold.
 type SurfaceMembership struct {
-	Roots    []ShipListRoot
-	Children []uint32
+	Roots             []ShipListRoot
+	Children          []uint32
+	SharedPredecessor bool
 }
 
-func ShipListRoots(selected uint32, links map[uint32]uint32, heads map[ShipListRoot]uint32) []ShipListRoot {
+// ShipListMembership finds the union of roots reaching a checked set of
+// ships. It also reports any member with more than one incoming ship link.
+func ShipListMembership(selected map[uint32]bool, links map[uint32]uint32, heads map[ShipListRoot]uint32) ([]ShipListRoot, bool) {
 	incoming := make(map[uint32][]uint32)
 	for id, next := range links {
 		if next != 0 {
 			incoming[next] = append(incoming[next], id)
 		}
 	}
-	reaches := map[uint32]bool{selected: true}
-	queue := []uint32{selected}
+	reaches := make(map[uint32]bool, len(selected))
+	queue := make([]uint32, 0, len(selected))
+	shared := false
+	for id := range selected {
+		reaches[id] = true
+		queue = append(queue, id)
+		shared = shared || len(incoming[id]) > 1
+	}
 	for i := 0; i < len(queue); i++ {
 		for _, n := range incoming[queue[i]] {
 			if !reaches[n] {
@@ -131,5 +140,5 @@ func ShipListRoots(selected uint32, links map[uint32]uint32, heads map[ShipListR
 			roots = append(roots, root)
 		}
 	}
-	return roots
+	return roots, shared
 }

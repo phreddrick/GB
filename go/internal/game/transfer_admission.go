@@ -9,19 +9,22 @@ import (
 )
 
 type transferWitness struct {
-	partner     uint32
-	omittedHead bool
-	wreck       bool
+	partner uint32
+	prepend map[uint32]bool
+	wreck   bool
 }
 
 // Check both views before an ordinary cargo or population proposal can reach
 // the checked writer. Deferral never installs actor copies or relaxes its CAS.
-func (w *commandWorkspace) transferAdmission(selected, partner *model.Ship) (bool, error) {
-	var witness transferWitness
+func (w *commandWorkspace) transferAdmission(selected, partner *model.Ship, prepend map[uint32]bool) (bool, error) {
+	witness := transferWitness{prepend: prepend}
 	err := w.commandLocation(selected.Number, map[uint32]bool{}, &witness.wreck)
 	if errors.Is(err, errMissingOrbitMember) && partner == nil {
-		witness.omittedHead, err = w.checkOmittedSurfaceHead(selected)
-		if !witness.omittedHead && err == nil {
+		err = nil
+		if !witness.prepend[selected.Number] {
+			witness.prepend, err = w.checkSurfacePrepend(selected, false)
+		}
+		if !witness.prepend[selected.Number] && err == nil {
 			err = errMissingOrbitMember
 		}
 	}
@@ -42,7 +45,95 @@ func (w *commandWorkspace) transferAdmission(selected, partner *model.Ship) (boo
 		}
 	}
 	pending, err := w.s.inspectCommandPreimages(w, selected.Number, &witness)
-	return pending || witness.wreck || witness.omittedHead, err
+	return pending || witness.wreck || len(witness.prepend) != 0, err
+}
+
+// pendingSurfaceBuild recognizes only the verified legacy surface prepend.
+// It handles a visible new head and a selected hull missing after cold open.
+// It never admits a write or substitutes the detached hull for a list member.
+func (s *State) pendingSurfaceBuild(selected *model.Ship, selectedLinked bool) (bool, error) {
+	if selected.WhatOrbits != model.LevelPlan {
+		return false, nil
+	}
+	w := newCommandWorkspace(s)
+	planet, err := w.planet(selected.StOrbits, selected.PNumOrbits)
+	if err != nil {
+		return false, err
+	}
+	saved, err := s.store.GetPlanet(planet.StarNum, planet.PlanetNum)
+	if err != nil {
+		return false, err
+	}
+	if saved == nil || saved.StarNum != planet.StarNum || saved.PlanetNum != planet.PlanetNum {
+		return false, commandrules.ErrWalkInput
+	}
+	linkedInActor := planet.Ships != saved.Ships
+	// A pending new head cannot explain a different missing selected hull.
+	// A linked selection may defer for a new head only after its own
+	// membership has been checked by the caller.
+	if linkedInActor != selectedLinked {
+		return false, nil
+	}
+	candidate := selected
+	if linkedInActor {
+		if planet.Ships == 0 {
+			return false, nil
+		}
+		candidate, err = w.ship(planet.Ships)
+		if err != nil {
+			return false, err
+		}
+	}
+	proof, err := w.checkSurfacePrepend(candidate, linkedInActor)
+	if err != nil || len(proof) == 0 {
+		return false, err
+	}
+	return w.transferAdmission(candidate, nil, proof)
+}
+
+// Check strict membership first. Only a fully proven pending surface build
+// may turn missing membership into a deferral.
+func (w *commandWorkspace) surfaceActionLocation(sh *model.Ship) (bool, error) {
+	return w.s.surfaceBuildAdmission(sh, w.telescopeLocation(sh.Number, map[uint32]bool{}))
+}
+
+func (s *State) surfaceBuildAdmission(sh *model.Ship, locationErr error) (bool, error) {
+	if locationErr != nil && !errors.Is(locationErr, errMissingOrbitMember) {
+		return false, locationErr
+	}
+	pending, err := s.pendingSurfaceBuild(sh, locationErr == nil)
+	if err != nil || pending {
+		return pending, err
+	}
+	return false, locationErr
+}
+
+// Legacy launch also accepts historical locations outside the staged Shuttle
+// path. Preserve that behavior if the missing selection cannot be connected
+// to a proved construction prefix. A proved, different pending head must not
+// hide a missing selection in the same planet chain.
+func (s *State) legacySurfaceBuildAdmission(sh *model.Ship) (bool, error) {
+	w := newCommandWorkspace(s)
+	pending, err := s.surfaceBuildAdmission(sh, w.walkLocation(sh.Number))
+	if !errors.Is(err, errMissingOrbitMember) {
+		return pending, err
+	}
+	planet := w.planets[[2]uint8{sh.StOrbits, sh.PNumOrbits}].before
+	if planet == nil || planet.Ships == 0 {
+		return false, nil
+	}
+	head, proofErr := w.ship(planet.Ships)
+	if proofErr != nil {
+		return false, proofErr
+	}
+	otherPending, proofErr := s.pendingSurfaceBuild(head, true)
+	if proofErr != nil {
+		return false, proofErr
+	}
+	if otherPending {
+		return false, err
+	}
+	return false, nil
 }
 
 func checkTransferDock(sh *model.Ship, ship func(uint32) (*model.Ship, error)) error {
@@ -109,38 +200,81 @@ func checkTransferHoldOrbit(sh, root *model.Ship, ship func(uint32) (*model.Ship
 	return bad
 }
 
-// A legacy surface prepend can save the hull before it saves the planet head.
-// Both views can omit the head after reopen. While the original actor is
-// running, its checked chain may already include it. A zero NextShip is
-// valid only when the same saved-head comparison proves an empty old list.
-func (w *commandWorkspace) checkOmittedSurfaceHead(sh *model.Ship) (bool, error) {
-	saved, err := w.s.store.GetShip(sh.Number)
+// A legacy surface build can save each hull before saving the planet head.
+// Prove the new prefix down to the old root. On a cold open, start with the
+// specifically selected missing hull and prove its suffix down to that root.
+func (w *commandWorkspace) checkSurfacePrepend(sh *model.Ship, linkedInActor bool) (map[uint32]bool, error) {
+	if !landed(sh) {
+		return nil, nil
+	}
+	p, err := w.planet(sh.StOrbits, sh.PNumOrbits)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	return w.checkSurfacePrepend(sh, saved, false)
-}
-
-func (w *commandWorkspace) checkSurfacePrepend(sh, saved *model.Ship, linkedInActor bool) (bool, error) {
-	if !sh.Alive || !sh.Docked || sh.WhatOrbits != model.LevelPlan || sh.WhatDest != model.LevelPlan ||
-		sh.DestStar != sh.StOrbits || sh.DestPNum != sh.PNumOrbits || sh.Ships != 0 ||
-		!reflect.DeepEqual(sh, saved) {
-		return false, nil
+	saved, err := w.s.store.GetPlanet(p.StarNum, p.PlanetNum)
+	if err != nil {
+		return nil, err
 	}
-	key := [2]uint8{sh.StOrbits, sh.PNumOrbits}
-	planet := w.planets[key].before
-	wantActorHead := sh.NextShip
+	if saved == nil || saved.StarNum != p.StarNum || saved.PlanetNum != p.PlanetNum {
+		return nil, commandrules.ErrWalkInput
+	}
+	head := sh.Number
 	if linkedInActor {
-		wantActorHead = sh.Number
+		head = p.Ships
+	} else if p.Ships != saved.Ships {
+		return nil, nil
 	}
-	if planet == nil || planet.Ships != wantActorHead || sh.LandX >= planet.MaxX || sh.LandY >= planet.MaxY {
-		return false, nil
+
+	prefix := map[uint32]bool{}
+	for id := head; id != saved.Ships; {
+		if id == 0 || prefix[id] {
+			return nil, nil
+		}
+		hull, err := w.ship(id)
+		if err != nil {
+			return nil, err
+		}
+		if !hull.Alive || !landed(hull) || hull.WhatDest != model.LevelPlan ||
+			hull.StOrbits != p.StarNum || hull.PNumOrbits != p.PlanetNum || hull.DestStar != p.StarNum ||
+			hull.DestPNum != p.PlanetNum || hull.Ships != 0 || hull.LandX >= p.MaxX || hull.LandY >= p.MaxY {
+			return nil, nil
+		}
+		disk, err := w.s.store.GetShip(id)
+		if err != nil {
+			return nil, err
+		}
+		if !reflect.DeepEqual(hull, disk) {
+			return nil, nil
+		}
+		// An assigned government ship is already in use. A lost
+		// planet root must not classify it as a newly built hull.
+		owner := w.s.raceByNum(int(hull.Owner))
+		storedOwner, err := w.s.store.GetRace(int(hull.Owner))
+		if err != nil {
+			return nil, err
+		}
+		if owner == nil || storedOwner == nil || owner.GovShip == id || storedOwner.GovShip == id {
+			return nil, nil
+		}
+		prefix[id] = true
+		id = hull.NextShip
 	}
-	savedPlanet, err := w.s.store.GetPlanet(key[0], key[1])
-	if err != nil || savedPlanet == nil || savedPlanet.Ships != sh.NextShip {
-		return false, err
+	if !prefix[sh.Number] {
+		return nil, nil
 	}
-	return w.checkTransferMembership(sh, linkedInActor, false)
+	actor, err := w.s.surfaceMembershipForShips(prefix)
+	if err != nil || actor.SharedPredecessor || len(actor.Children) != 0 {
+		return nil, err
+	}
+	root := commandrules.ShipListRoot{Level: model.LevelPlan, Star: p.StarNum, Planet: p.PlanetNum}
+	if linkedInActor && (len(actor.Roots) != 1 || actor.Roots[0] != root) || !linkedInActor && len(actor.Roots) != 0 {
+		return nil, nil
+	}
+	store, err := w.s.store.SurfaceMembershipForShips(prefix)
+	if err != nil || store.SharedPredecessor || len(store.Roots) != 0 || len(store.Children) != 0 {
+		return nil, err
+	}
+	return prefix, nil
 }
 
 // Legacy combat may only mark a sibling dead in actor memory. Recognize a

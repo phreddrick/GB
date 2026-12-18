@@ -163,6 +163,13 @@ func (s *State) factoryStage(p, g int, id uint32) (*commandWorkspace, db.Factory
 		chain = append(chain, w.ships[next].before)
 		next = sh.NextShip
 	}
+	pending, err := s.pendingSurfaceBuild(f, seen[id])
+	if err != nil {
+		return nil, input, "", err
+	}
+	if pending {
+		return nil, input, "Factory activation deferred; retry after the next persisted turn.\n", nil
+	}
 	if !seen[id] {
 		return nil, input, "", errors.New("factory absent from planet orbit")
 	}

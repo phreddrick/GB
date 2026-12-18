@@ -57,8 +57,12 @@ func (s *State) walkStage(p, g int, id uint32, direction byte) (*commandWorkspac
 	if e != nil {
 		return nil, in, "", e
 	}
-	if e := w.walkLocation(id); e != nil {
+	pending, e := s.surfaceBuildAdmission(sh, w.walkLocation(id))
+	if e != nil {
 		return nil, in, "", e
+	}
+	if pending {
+		return nil, in, "", &commandrules.WalkRefusal{Message: "Walk deferred: surface records are unsettled; retry after the next persisted turn.\n"}
 	}
 	pl := w.planets[[2]uint8{sh.StOrbits, sh.PNumOrbits}].before
 	st := w.stars[sh.StOrbits].before
@@ -220,7 +224,7 @@ func (w *commandWorkspace) walkLocation(id uint32) error {
 		n = x.NextShip
 	}
 	if !seen[id] {
-		return commandrules.ErrWalkInput
+		return errMissingOrbitMember
 	}
 	return nil
 }

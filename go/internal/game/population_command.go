@@ -112,7 +112,7 @@ func (s *State) populationStage(p, g int, id uint32, request commandrules.Popula
 			return nil, in, "", errors.New("nonreciprocal docking")
 		}
 	}
-	pending, e := w.transferAdmission(f, other)
+	pending, e := w.transferAdmission(f, other, nil)
 	if e != nil {
 		return nil, in, "", e
 	}
