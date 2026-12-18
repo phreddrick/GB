@@ -237,8 +237,13 @@ func (s *State) telescopeStage(p, g int, id uint32, target string) (*commandWork
 	if place.Err || place.ShipNo > math.MaxUint16 {
 		return nil, in, "Error in destination.\n", nil
 	}
-	if e := w.telescopeLocation(id, map[uint32]bool{}); e != nil {
+	const aimDeferred = "Telescope aiming deferred; retry after the next persisted turn.\n"
+	pending, e := w.surfaceActionLocation(sh)
+	if e != nil {
 		return nil, in, "", e
+	}
+	if pending {
+		return nil, in, aimDeferred, nil
 	}
 	var star *model.Star
 	var planet *model.Planet
@@ -259,7 +264,15 @@ func (s *State) telescopeStage(p, g int, id uint32, target string) (*commandWork
 		if e != nil {
 			return nil, in, "", e
 		}
-		if target.Alive {
+		if target.Alive && int(target.Owner) == p && authorized(g, target) {
+			pending, e := w.surfaceActionLocation(target)
+			if e != nil {
+				return nil, in, "", e
+			}
+			if pending {
+				return nil, in, aimDeferred, nil
+			}
+		} else if target.Alive {
 			if e := w.telescopeLocation(target.Number, map[uint32]bool{}); e != nil {
 				return nil, in, "", e
 			}

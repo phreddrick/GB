@@ -64,16 +64,26 @@ func (check surfaceLocationCheck) verify(tx *bolt.Tx) error {
 // ship fields or planet sectors. The checked write repeats this read in its
 // own transaction so a new competing head cannot slip between observations.
 func (s *Store) SurfaceLaunchMembership(selected uint32) (commandrules.SurfaceMembership, error) {
+	return s.SurfaceMembershipForShips(map[uint32]bool{selected: true})
+}
+
+// SurfaceMembershipForShips reads combined roots and child claims for the
+// verified hulls in one transaction.
+func (s *Store) SurfaceMembershipForShips(selected map[uint32]bool) (commandrules.SurfaceMembership, error) {
 	var membership commandrules.SurfaceMembership
 	err := s.db.View(func(tx *bolt.Tx) error {
 		var err error
-		membership, err = surfaceMembershipTx(tx, selected)
+		membership, err = surfaceMembershipSetTx(tx, selected)
 		return err
 	})
 	return membership, err
 }
 
 func surfaceMembershipTx(tx *bolt.Tx, selected uint32) (commandrules.SurfaceMembership, error) {
+	return surfaceMembershipSetTx(tx, map[uint32]bool{selected: true})
+}
+
+func surfaceMembershipSetTx(tx *bolt.Tx, selected map[uint32]bool) (commandrules.SurfaceMembership, error) {
 	var membership commandrules.SurfaceMembership
 	ships, stars, planets, data := tx.Bucket(BucketShips), tx.Bucket(BucketStars), tx.Bucket(BucketPlanets), tx.Bucket(BucketSData)
 	if ships == nil || stars == nil || planets == nil || data == nil {
@@ -93,7 +103,7 @@ func surfaceMembershipTx(tx *bolt.Tx, selected uint32) (commandrules.SurfaceMemb
 			return commandError(CommandCorrupt)
 		}
 		links[row.Number] = row.NextShip
-		if row.WhatOrbits == model.LevelShip && row.DestShipNo == selected {
+		if row.WhatOrbits == model.LevelShip && selected[row.DestShipNo] {
 			membership.Children = append(membership.Children, row.Number)
 		}
 		if row.Ships != 0 {
@@ -141,6 +151,6 @@ func surfaceMembershipTx(tx *bolt.Tx, selected uint32) (commandrules.SurfaceMemb
 		return membership, commandError(CommandCorrupt)
 	}
 	heads[commandrules.ShipListRoot{Level: model.LevelUniv}] = universe.Ships
-	membership.Roots = commandrules.ShipListRoots(selected, links, heads)
+	membership.Roots, membership.SharedPredecessor = commandrules.ShipListMembership(selected, links, heads)
 	return membership, nil
 }

@@ -64,8 +64,12 @@ func (s *State) shipAssaultStage(p, g int, id uint32, r commandrules.PopulationR
 	if e != nil {
 		return nil, in, "", e
 	}
-	if e = w.telescopeLocation(id, map[uint32]bool{}); e != nil {
+	pending, e := w.surfaceActionLocation(sh)
+	if e != nil {
 		return nil, in, "", e
+	}
+	if pending {
+		return nil, in, "Ship ground assault deferred; retry after the next persisted turn.\n", nil
 	}
 	input := commandrules.ShipAssaultInput{Player: p, Governor: g, Scope: w.scope.before, Request: r, Ship: w.ships[id].before, Planet: w.planets[[2]uint8{planet.StarNum, planet.PlanetNum}].before, Star: w.stars[star.Number].before, Attacker: a, Defender: d}
 	seen := map[uint32]bool{}

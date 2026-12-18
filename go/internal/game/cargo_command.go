@@ -45,6 +45,7 @@ func (s *State) handleCargo(p, g int, args []string, sess net.Responder, unload 
 	return true
 }
 func (s *State) cargoStage(p, g int, id uint32, request commandrules.CargoRequest) (*commandWorkspace, db.CargoTransfer, string, error) {
+	const fuelDeferred = "Fuel transfer deferred; retry after the next persisted turn.\n"
 	var in db.CargoTransfer
 	if p < 1 || p > model.MaxPlayers || g < 0 || g > model.MaxGovernors {
 		return nil, in, "Invalid cargo authority.\n", nil
@@ -109,8 +110,12 @@ func (s *State) cargoStage(p, g int, id uint32, request commandrules.CargoReques
 		}
 	}
 	if request.Commodity == 'f' {
-		if e = w.telescopeLocation(id, map[uint32]bool{}); e != nil {
-			return nil, in, "", e
+		pending, err := w.surfaceActionLocation(f)
+		if err != nil {
+			return nil, in, "", err
+		}
+		if pending {
+			return nil, in, fuelDeferred, nil
 		}
 		if other != nil {
 			if e = w.telescopeLocation(other.Number, map[uint32]bool{}); e != nil {
@@ -118,7 +123,7 @@ func (s *State) cargoStage(p, g int, id uint32, request commandrules.CargoReques
 			}
 		}
 	} else {
-		pending, e := w.transferAdmission(f, other)
+		pending, e := w.transferAdmission(f, other, nil)
 		if e != nil {
 			return nil, in, "", e
 		}
@@ -146,7 +151,7 @@ func (s *State) cargoStage(p, g int, id uint32, request commandrules.CargoReques
 			return nil, in, "", err
 		}
 		if pending {
-			return nil, in, "Fuel transfer deferred; retry after the next persisted turn.\n", nil
+			return nil, in, fuelDeferred, nil
 		}
 		star := w.stars[f.StOrbits].next
 		if star.AP[p-1] == 0 {

@@ -166,6 +166,10 @@ func (s *State) surfaceStage(p, g int, id uint32) (*commandWorkspace, []*model.S
 }
 
 func (s *State) surfaceLaunchMembership(id uint32) (commandrules.SurfaceMembership, error) {
+	return s.surfaceMembershipForShips(map[uint32]bool{id: true})
+}
+
+func (s *State) surfaceMembershipForShips(selected map[uint32]bool) (commandrules.SurfaceMembership, error) {
 	var membership commandrules.SurfaceMembership
 	heads := make(map[commandrules.ShipListRoot]uint32)
 	links := make(map[uint32]uint32, len(s.ships))
@@ -174,7 +178,7 @@ func (s *State) surfaceLaunchMembership(id uint32) (commandrules.SurfaceMembersh
 			continue
 		}
 		links[n] = sh.NextShip
-		if sh.WhatOrbits == model.LevelShip && sh.DestShipNo == id {
+		if sh.WhatOrbits == model.LevelShip && selected[sh.DestShipNo] {
 			membership.Children = append(membership.Children, n)
 		}
 		if sh.Ships != 0 {
@@ -197,7 +201,7 @@ func (s *State) surfaceLaunchMembership(id uint32) (commandrules.SurfaceMembersh
 		}
 	}
 	heads[commandrules.ShipListRoot{Level: model.LevelUniv}] = s.sdata.Ships
-	membership.Roots = commandrules.ShipListRoots(id, links, heads)
+	membership.Roots, membership.SharedPredecessor = commandrules.ShipListMembership(selected, links, heads)
 	return membership, nil
 }
 

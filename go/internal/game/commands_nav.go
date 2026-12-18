@@ -389,6 +389,25 @@ func (s *State) cmdLaunch(p, g int, args []string, sess net.Responder) {
 		return
 	}
 	ships := s.shipsBySpec(p, g, args[0])
+	// The staged Shuttle path has its own checked admission. Check legacy
+	// surface selections before any member of a batch can spend AP or fuel.
+	for _, sh := range ships {
+		if !landed(sh) || sh.WhatDest != model.LevelPlan || !speedRating(sh) {
+			continue
+		}
+		// Legacy launch permits linked wrecks. Check list topology without
+		// imposing the telescope's requirement that every member be alive.
+		pending, err := s.legacySurfaceBuildAdmission(sh)
+		if err != nil {
+			s.halt("surface launch has inconsistent construction records; no write attempted; operator reconciliation required", "")
+			_ = sess.Send("Launch refused: inconsistent world; the engine has halted.\n")
+			return
+		}
+		if pending {
+			_ = sess.Send("Launch deferred: surface records are unsettled; retry after the next persisted turn.\n")
+			return
+		}
+	}
 	for _, sh := range ships {
 		s.doLaunchOne(p, g, sh, sess)
 	}

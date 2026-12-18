@@ -33,13 +33,20 @@ func (s *State) inspectCommandPreimages(w *commandWorkspace, selected uint32, tr
 		if !ok || !walkSameLocation(actor.before, sh) {
 			return bad
 		}
-		if transfer != nil && (!transfer.omittedHead || sh.Number != selected) {
-			proven, e := w.checkSurfacePrepend(actor.before, sh, true)
+		if transfer != nil && !transfer.prepend[sh.Number] {
+			proof, e := w.checkSurfacePrepend(actor.before, true)
 			if e != nil {
 				return e
 			}
-			if !proven {
+			if !proof[sh.Number] {
 				return bad
+			}
+			if transfer.prepend == nil {
+				transfer.prepend = proof
+			} else {
+				for id := range proof {
+					transfer.prepend[id] = true
+				}
 			}
 		}
 		if free == nil {
