@@ -3,6 +3,7 @@ package game
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/phreddrick/GB/go/internal/commandrules"
 	"github.com/phreddrick/GB/go/internal/db"
@@ -11,7 +12,7 @@ import (
 )
 
 func (s *State) handleSurfaceLaunch(p, g int, id uint32, sh *model.Ship, sess net.Responder) bool {
-	if sh.Type != model.StypeShuttle || !landed(sh) || sh.WhatDest == model.LevelShip || sh.Ships != 0 || sh.Hanger != 0 {
+	if !commandrules.SupportsSurfaceLaunch(sh.Type) || !landed(sh) || sh.WhatDest == model.LevelShip || sh.Ships != 0 || sh.Hanger != 0 {
 		return false
 	}
 	if r := s.raceByNum(p); r != nil && r.God {
@@ -138,7 +139,7 @@ func (s *State) surfaceStage(p, g int, id uint32) (*commandWorkspace, []*model.S
 		return w, nil, false, err
 	}
 	actor := surfaceLocationView{w.star, w.planet, w.ship, s.surfaceLaunchMembership}
-	orbit, historical, _, err := actor.locate(id, sh, sh.StOrbits, sh.PNumOrbits)
+	orbit, historical, held, err := actor.locate(id, sh, sh.StOrbits, sh.PNumOrbits)
 	if err != nil {
 		return w, nil, false, err
 	}
@@ -147,9 +148,23 @@ func (s *State) surfaceStage(p, g int, id uint32) (*commandWorkspace, []*model.S
 	if err != nil || (saved != nil && saved.Number != id) {
 		return w, nil, false, bad
 	}
-	_, historicalSaved, heldSaved, err := stored.locate(id, saved, sh.StOrbits, sh.PNumOrbits)
+	savedOrbit, historicalSaved, heldSaved, err := stored.locate(id, saved, sh.StOrbits, sh.PNumOrbits)
 	if err != nil {
 		return w, nil, false, err
+	}
+	if sh.Type == model.OtypeProbe {
+		// Keep the legacy guard against a different pending hull masking
+		// an orphan. Valid historical coverage comes from both location
+		// checks and the preimage checks below.
+		selected := func(member *model.Ship) bool { return member.Number == id }
+		linked := slices.ContainsFunc(orbit, selected)
+		atPlanet := saved != nil && saved.WhatOrbits == model.LevelPlan &&
+			saved.StOrbits == sh.StOrbits && saved.PNumOrbits == sh.PNumOrbits
+		if (!linked && !held) || (atPlanet && !heldSaved && !slices.ContainsFunc(savedOrbit, selected)) {
+			if _, err := s.legacySurfaceBuildAdmission(sh); err != nil {
+				return w, nil, false, err
+			}
+		}
 	}
 	if heldSaved {
 		// The independently validated saved hold explains the stale surface

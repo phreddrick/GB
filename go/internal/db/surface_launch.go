@@ -10,8 +10,8 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-// CommitSurfaceLaunch accepts only derived changes to one Shuttle, its star
-// AP, and optional planet exploration. A fuel refusal writes just the star.
+// CommitSurfaceLaunch accepts derived changes to one Shuttle or Space Probe, its
+// star AP, and optional planet exploration. A fuel refusal writes just the star.
 func (s *Store) CommitSurfaceLaunch(in commandrules.SurfaceLaunch, cfg *config.Config) (CommandOutcome, error) {
 	return s.commitShipRecords("CommitSurfaceLaunch", "surface-launch", nil, func() (preparedFactoryBuild, error) {
 		var out preparedFactoryBuild

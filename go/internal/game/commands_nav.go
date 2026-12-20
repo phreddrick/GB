@@ -389,7 +389,7 @@ func (s *State) cmdLaunch(p, g int, args []string, sess net.Responder) {
 		return
 	}
 	ships := s.shipsBySpec(p, g, args[0])
-	// The staged Shuttle path has its own checked admission. Check legacy
+	// Checked surface launches have their own admission. Check legacy
 	// surface selections before any member of a batch can spend AP or fuel.
 	for _, sh := range ships {
 		if !landed(sh) || sh.WhatDest != model.LevelPlan || !speedRating(sh) {

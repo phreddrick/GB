@@ -16,13 +16,18 @@ import (
 
 func surfaceLaunchFixture(t *testing.T, explored, short, away bool, ap uint8) *factoryFixture {
 	t.Helper()
+	return surfaceLaunchHullFixture(t, model.StypeShuttle, explored, short, away, ap)
+}
+
+func surfaceLaunchHullFixture(t *testing.T, kind model.ShipType, explored, short, away bool, ap uint8) *factoryFixture {
+	t.Helper()
 	f := newFactoryBuildFixture(t, false)
 	onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
 		s := f.state
 		sh, r := s.ships[77], s.races[0]
 		old := *sh
 		if away {
-			// This uninhabited star and a crewless Shuttle earn no AP on
+			// This uninhabited star and a crewless ship earn no AP on
 			// update. No cap or random rounding can conceal a lost charge.
 			oldPlanet := s.planets[f.star][f.planet]
 			oldPlanet.Ships = old.NextShip
@@ -32,7 +37,7 @@ func surfaceLaunchFixture(t *testing.T, explored, short, away bool, ap uint8) *f
 			f.star, f.planet = (f.star+1)%4, 0
 		}
 		st, pl := s.stars[f.star], s.planets[f.star][f.planet]
-		s.getshipDefaults(sh, model.StypeShuttle, r)
+		s.getshipDefaults(sh, kind, r)
 		sh.Number, sh.Owner, sh.Race = 77, 1, 1
 		sh.Alive, sh.Active, sh.Docked, sh.Notified = true, true, true, true
 		sh.WhatOrbits, sh.WhatDest = model.LevelPlan, model.LevelPlan
@@ -66,7 +71,7 @@ type surfaceSnapshot struct {
 
 func surfaceSaved(t *testing.T, f *factoryFixture) surfaceSnapshot {
 	t.Helper()
-	sh, a := f.store.GetShip(77)
+	sh, a := f.store.GetShip(f.factory)
 	st, b := f.store.GetStar(f.star)
 	pl, c := f.store.GetPlanet(f.star, f.planet)
 	if a != nil || b != nil || c != nil || sh == nil || st == nil || pl == nil {
@@ -116,18 +121,22 @@ func TestCR17SurfaceLaunchDispatch(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name             string
+		kind             model.ShipType
 		explored, short  bool
 		issuer, assigned uint8
 		spec             string
 		writes           int
 	}{
-		{"new exploration", false, false, 0, 0, "#77", 3},
-		{"known planet assigned governor", true, false, 1, 1, "77", 2},
-		{"nonassigned governor", false, false, 1, 2, "#+77", 3},
-		{"AP-only nonassigned governor", false, true, 1, 2, "#77", 1},
+		{"new exploration", model.StypeShuttle, false, false, 0, 0, "#77", 3},
+		{"known planet assigned governor", model.StypeShuttle, true, false, 1, 1, "77", 2},
+		{"nonassigned governor", model.StypeShuttle, false, false, 1, 2, "#+77", 3},
+		{"AP-only nonassigned governor", model.StypeShuttle, false, true, 1, 2, "#77", 1},
+		{"Probe new exploration", model.OtypeProbe, false, false, 0, 0, "#77", 3},
+		{"Probe exact fuel nonassigned governor", model.OtypeProbe, true, false, 1, 2, "77", 2},
+		{"Probe AP-only", model.OtypeProbe, false, true, 1, 2, "#77", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := surfaceLaunchFixture(t, tc.explored, tc.short, false, 5)
+			f := surfaceLaunchHullFixture(t, tc.kind, tc.explored, tc.short, false, 5)
 			var actors surfaceSnapshot
 			var events []string
 			onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
@@ -144,8 +153,8 @@ func TestCR17SurfaceLaunchDispatch(t *testing.T) {
 				actors.planet.Info[1].NumSectsOwned = 1
 				actors.star.Governor[1] = 3
 				if tc.explored {
-					// Keep a distinct predecessor above the Shuttle, and
-					// give the Shuttle exactly the computed fuel threshold.
+					// Keep a distinct predecessor and give the ship
+					// exactly the computed fuel threshold.
 					pred := &model.Ship{Number: 78, Owner: 1, WhatOrbits: model.LevelPlan, StOrbits: f.star, PNumOrbits: f.planet, NextShip: 77}
 					s.ships[78], actors.planet.Ships = pred, 78
 					actors.ship.Fuel = s.gravityOf(actors.planet) * actors.ship.Mass * s.cfg.LaunchGravMassFactor
@@ -191,13 +200,14 @@ func TestCR17SurfaceLaunchDispatch(t *testing.T) {
 			}
 			grav := float64(before.planet.MaxX) * float64(before.planet.MaxY) * f.cfg.GravFactor
 			fuel := grav * before.ship.Mass * f.cfg.LaunchGravMassFactor
+			name := shipDisplayName(before.ship)
 			star, planet := f.state.starName(int(f.star)), f.state.planetName(int(f.star), int(f.planet))
 			want := []string{fmt.Sprintf("Planet /%s/%s has gravity field of %.2f\n", star, planet, grav)}
 			if tc.short {
-				want = append(want, fmt.Sprintf("s77 does not have enough fuel! (%.1f)\n", fuel))
+				want = append(want, fmt.Sprintf("%s does not have enough fuel! (%.1f)\n", name, fuel))
 			} else {
-				want = append(want, fmt.Sprintf("s77 observed launching from planet /%s/%s.\n", star, planet),
-					fmt.Sprintf("s77 launched from planet, using %.1f fuel.\n", fuel))
+				want = append(want, fmt.Sprintf("%s observed launching from planet /%s/%s.\n", name, star, planet),
+					fmt.Sprintf("%s launched from planet, using %.1f fuel.\n", name, fuel))
 			}
 			if !reflect.DeepEqual(want, events) || writes != tc.writes || f.state.Mode() != ModeServing {
 				t.Fatalf("events=%q, writes=%d, mode=%v", events, writes, f.state.Mode())
@@ -212,15 +222,23 @@ func TestCR17SurfaceLaunchDispatch(t *testing.T) {
 
 func TestCR17SurfaceLaunchRefusalOrder(t *testing.T) {
 	t.Parallel()
-	for _, overload := range []bool{false, true} {
-		t.Run(fmt.Sprint(overload), func(t *testing.T) {
-			f := surfaceLaunchFixture(t, false, true, false, 0)
+	for _, tc := range []struct {
+		name     string
+		kind     model.ShipType
+		overload bool
+	}{
+		{"Shuttle no AP", model.StypeShuttle, false},
+		{"Shuttle overloaded", model.StypeShuttle, true},
+		{"Probe no AP", model.OtypeProbe, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := surfaceLaunchHullFixture(t, tc.kind, false, true, false, 0)
 			reg := &fakeRegistry{}
 			onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
 				sh, r := f.state.ships[77], f.state.races[0]
 				sh.Governor = 2
 				activateFixtureGovernor(r, 1)
-				if overload {
+				if tc.overload {
 					sh.Resource = sh.MaxResource + 1
 				}
 				if err := f.store.PutShip(sh); err != nil {
@@ -236,7 +254,7 @@ func TestCR17SurfaceLaunchRefusalOrder(t *testing.T) {
 			if err := f.state.HandleCommand(ctxT(t, 10*time.Second), 1, 1, "launch #77", resp); err != nil {
 				t.Fatal(err)
 			}
-			if overload {
+			if tc.overload {
 				if resp.text() != "s77 is too overloaded to launch.\n" || reg.all() != "" {
 					t.Fatal("overload must precede AP and fuel", resp.text(), reg.all())
 				}
@@ -254,17 +272,20 @@ func TestCR17SurfaceLaunchCrash(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name            string
+		kind            model.ShipType
 		explored, short bool
 		stages          []string
 	}{
-		{"three records", false, false, []string{"before", "write:1", "write:2", "write:3", "before-commit", "after-commit", "preinstall", "installed"}},
-		{"known planet", true, false, []string{"before", "write:1", "write:2", "after-commit"}},
-		{"AP-only", false, true, []string{"before", "write:1", "before-commit", "after-commit", "preinstall"}},
+		{"three records", model.StypeShuttle, false, false, []string{"before", "write:1", "write:2", "write:3", "before-commit", "after-commit", "preinstall", "installed"}},
+		{"known planet", model.StypeShuttle, true, false, []string{"before", "write:1", "write:2", "after-commit"}},
+		{"AP-only", model.StypeShuttle, false, true, []string{"before", "write:1", "before-commit", "after-commit", "preinstall"}},
+		{"Probe three records", model.OtypeProbe, false, false, []string{"before", "write:1", "write:2", "write:3", "before-commit", "after-commit", "preinstall", "installed"}},
+		{"Probe AP-only", model.OtypeProbe, false, true, []string{"write:1", "before-commit", "after-commit"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, stage := range tc.stages {
 				t.Run(stage, func(t *testing.T) {
-					f := surfaceLaunchFixture(t, tc.explored, tc.short, true, 5)
+					f := surfaceLaunchHullFixture(t, tc.kind, tc.explored, tc.short, true, 5)
 					if err := f.state.Stop(ctxT(t, 10*time.Second)); err != nil {
 						t.Fatal(err)
 					}
@@ -318,10 +339,30 @@ func checkSurfaceTurns(t *testing.T, f *factoryFixture, short bool) {
 
 func TestCR17SurfaceLaunchLateOrUncertain(t *testing.T) {
 	t.Parallel()
-	for _, stage := range []string{"late star", "late planet", "late sibling", "late race", "late competing root", "late unlinked child", "write:2", "commit-error", "after-commit", "failed install", "AP-only uncertainty"} {
-		t.Run(stage, func(t *testing.T) {
+	for _, tc := range []struct {
+		kind  model.ShipType
+		stage string
+	}{
+		{model.StypeShuttle, "late star"},
+		{model.StypeShuttle, "late planet"},
+		{model.StypeShuttle, "late sibling"},
+		{model.StypeShuttle, "late race"},
+		{model.StypeShuttle, "late competing root"},
+		{model.StypeShuttle, "late unlinked child"},
+		{model.StypeShuttle, "write:2"},
+		{model.StypeShuttle, "commit-error"},
+		{model.StypeShuttle, "after-commit"},
+		{model.StypeShuttle, "failed install"},
+		{model.StypeShuttle, "AP-only uncertainty"},
+		{model.OtypeProbe, "late competing root"},
+		{model.OtypeProbe, "write:2"},
+		{model.OtypeProbe, "after-commit"},
+		{model.OtypeProbe, "AP-only uncertainty"},
+	} {
+		t.Run(string(model.ShipLetters[tc.kind])+"/"+tc.stage, func(t *testing.T) {
+			stage := tc.stage
 			short := stage == "AP-only uncertainty"
-			f := surfaceLaunchFixture(t, false, short, false, 5)
+			f := surfaceLaunchHullFixture(t, tc.kind, false, short, false, 5)
 			before, want := surfaceSaved(t, f), factoryBuildRecords(t, f)
 			actor := actorEnrollmentSnapshot(t, f.actorEnrollmentFixture)
 			point := "surface-launch." + stage
@@ -478,6 +519,72 @@ func TestCR17SurfaceLaunchAdmission(t *testing.T) {
 				}
 			})
 			expectSurfaceLaunchNoWrite(t, f, tc.reply, tc.mode)
+		})
+	}
+}
+
+func TestCR17LandedProbeLaunchHistoricalAdmission(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		predecessor bool
+		corrupt     bool
+	}{
+		{name: "detached Probe with actor-only damage and notification"},
+		{name: "saved predecessor skips the linked Probe", predecessor: true},
+		{name: "malformed saved predecessor", predecessor: true, corrupt: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := surfaceLaunchHullFixture(t, model.OtypeProbe, false, false, true, 5)
+			onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
+				sh := f.state.ships[77]
+				pl := f.state.planets[f.star][f.planet]
+				if tc.predecessor {
+					// Both views have the same valid head. Only the saved
+					// predecessor omits the selected Probe.
+					pred := *sh
+					pred.Number, pred.NextShip = 78, sh.Number
+					f.state.ships[pred.Number], pl.Ships = &pred, pred.Number
+					saved := pred
+					saved.NextShip = sh.NextShip
+					if tc.corrupt {
+						saved.NextShip = saved.Number
+					}
+					if err := f.store.PutShip(&saved); err != nil {
+						t.Error(err)
+					}
+				} else {
+					// Both lists omit the Probe, but its complete saved
+					// suffix is intact and actor-only fields have drifted.
+					pl.Ships = sh.NextShip
+					sh.Damage++
+					sh.Notified = false
+				}
+				if err := f.store.PutPlanet(pl); err != nil {
+					t.Error(err)
+				}
+			})
+			if tc.corrupt {
+				expectSurfaceLaunchNoWrite(t, f, "NOT_COMMITTED", ModeHalted)
+				return
+			}
+			expectSurfaceLaunchNoWrite(t, f, "Launch deferred: surface records are unsettled; retry after the next persisted turn.\n", ModeServing)
+
+			waitTransferSegment(t, f.actorEnrollmentFixture)
+			reopenTransferStoreUnflushed(t, f.actorEnrollmentFixture)
+			before, want := surfaceSaved(t, f), factoryBuildRecords(t, f)
+			if !before.ship.Docked || before.star.AP[0] != 5 {
+				t.Fatal("segment must settle the list without launching or spending AP")
+			}
+			if out := f.command(t, "launch #77"); !strings.Contains(out, ":77 launched from planet") || f.state.Mode() != ModeServing {
+				t.Fatal("launch should succeed after the persisted segment and reopen", out)
+			}
+			before.checkResult(t, f, false, want)
+			reopenTransferStoreUnflushed(t, f.actorEnrollmentFixture)
+			if !reflect.DeepEqual(want, factoryBuildRecords(t, f)) {
+				t.Fatal("cold reopen did not preserve the complete checked launch")
+			}
+			assertActorStoreAgreement(t, f.actorEnrollmentFixture)
 		})
 	}
 }
@@ -758,20 +865,24 @@ func TestCR17SurfaceLaunchExistingRoutes(t *testing.T) {
 
 func TestCR17SurfaceLaunchForeignSelector(t *testing.T) {
 	t.Parallel()
-	f := surfaceLaunchFixture(t, false, false, false, 5)
-	other := fixtureRace(t, 2, "Foreign", "fixture-password")
-	onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
-		f.state.races[1] = other
-		if err := f.store.PutRace(other); err != nil {
-			t.Error(err)
-		}
-	})
-	before := commandFixtureImage(t, f.actorEnrollmentFixture)
-	r := &recordingResponder{}
-	if err := f.state.HandleCommand(ctxT(t, 10*time.Second), 2, 0, "launch #77", r); err != nil || r.text() != "" {
-		t.Fatal("foreign numeric launch changed dispatch", err, r.text())
-	}
-	if before != commandFixtureImage(t, f.actorEnrollmentFixture) || f.state.Mode() != ModeServing {
-		t.Fatal("foreign numeric launch changed durable state or halted")
+	for _, kind := range []model.ShipType{model.StypeShuttle, model.OtypeProbe} {
+		t.Run(string(model.ShipLetters[kind]), func(t *testing.T) {
+			f := surfaceLaunchHullFixture(t, kind, false, false, false, 5)
+			other := fixtureRace(t, 2, "Foreign", "fixture-password")
+			onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
+				f.state.races[1] = other
+				if err := f.store.PutRace(other); err != nil {
+					t.Error(err)
+				}
+			})
+			before := commandFixtureImage(t, f.actorEnrollmentFixture)
+			r := &recordingResponder{}
+			if err := f.state.HandleCommand(ctxT(t, 10*time.Second), 2, 0, "launch #77", r); err != nil || r.text() != "" {
+				t.Fatal("foreign numeric launch changed dispatch", err, r.text())
+			}
+			if before != commandFixtureImage(t, f.actorEnrollmentFixture) || f.state.Mode() != ModeServing {
+				t.Fatal("foreign numeric launch changed durable state or halted")
+			}
+		})
 	}
 }
