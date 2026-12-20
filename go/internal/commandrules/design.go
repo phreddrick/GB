@@ -117,3 +117,66 @@ func DesignSize(cfg *config.Config, ship *model.Ship) int {
 		float64(ship.MaxHanger)
 	return int(size)
 }
+
+// systemCost computes the fractional advantage/disadvantage for one ship
+// characteristic relative to its design base. Mirrors system_cost() in build.c.
+func systemCost(advantage, disadvantage *float64, value, base int) {
+	factor := (float64(value)+1.0)/(float64(base)+1.0) - 1.0
+	if factor >= 0.0 {
+		*advantage += factor
+	} else {
+		*disadvantage -= factor
+	}
+}
+
+// DesignComplexity evaluates the original factory or ship blueprint against
+// the selected type's ability table.
+func DesignComplexity(ship *model.Ship, sd [model.NumAbils]int64) float64 {
+	advantage := 0.0
+	disadvantage := 0.0
+
+	systemCost(&advantage, &disadvantage, int(ship.Primary), int(sd[model.AbilGuns]))
+	systemCost(&advantage, &disadvantage, int(ship.Secondary), int(sd[model.AbilGuns]))
+	systemCost(&advantage, &disadvantage, int(ship.MaxCrew), int(sd[model.AbilMaxCrew]))
+	systemCost(&advantage, &disadvantage, int(ship.MaxResource), int(sd[model.AbilCargo]))
+	systemCost(&advantage, &disadvantage, int(ship.MaxFuel), int(sd[model.AbilFuelCap]))
+	systemCost(&advantage, &disadvantage, int(ship.MaxDestruct), int(sd[model.AbilDestCap]))
+	systemCost(&advantage, &disadvantage, int(ship.MaxSpeed), int(sd[model.AbilSpeed]))
+	systemCost(&advantage, &disadvantage, int(ship.MaxHanger), int(sd[model.AbilHanger]))
+	systemCost(&advantage, &disadvantage, int(ship.Armor), int(sd[model.AbilArmor]))
+
+	factor := math.Sqrt((1.0 + advantage) * math.Exp(-disadvantage/10.0))
+	tech := float64(sd[model.AbilTech])
+	// COMPLEXITY_FACTOR = 10.0 from tweakables.h
+	temp := 10.0*(factor-1.0)/math.Sqrt(tech+1.0) + 1.0
+	factor = temp * temp
+	return factor * tech
+}
+
+// FactoryProductTemplate copies design fields without choosing or narrowing
+// the product type or computing its size and initial mass.
+func FactoryProductTemplate(factory *model.Ship) model.Ship {
+	var newship model.Ship
+	newship.Armor = factory.Armor
+	newship.Primary = factory.Primary
+	newship.PrimType = factory.PrimType
+	newship.Secondary = factory.Secondary
+	newship.SecType = factory.SecType
+	if factory.Primary > 0 {
+		newship.Guns = model.GunPrimary
+	}
+	newship.MaxCrew = factory.MaxCrew
+	newship.MaxResource = factory.MaxResource
+	newship.MaxHanger = factory.MaxHanger
+	newship.MaxDestruct = factory.MaxDestruct
+	newship.MaxFuel = factory.MaxFuel
+	newship.MaxSpeed = factory.MaxSpeed
+	newship.BuildType = factory.BuildType
+	newship.BuildCost = factory.BuildCost
+	newship.Mount = factory.Mount
+	newship.HyperDrive.Has = factory.HyperDrive.Has
+	newship.Laser = factory.Laser
+	newship.CEW = factory.CEW
+	newship.CEWRange = factory.CEWRange
+	return newship
+}

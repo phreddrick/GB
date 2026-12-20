@@ -60,7 +60,9 @@ func newSurfaceConstructionFixture(t *testing.T) *factoryFixture {
 
 func buildPendingSurfaceHull(t *testing.T, f *factoryFixture, kind model.ShipType) {
 	t.Helper()
-	if reply := f.command(t, fmt.Sprintf("build %c 6,2", model.ShipLetters[kind])); reply != "" {
+	// The legacy type-prefix form still creates the partial save these tests
+	// cover. The exact colon form now uses the bounded transaction.
+	if reply := f.command(t, fmt.Sprintf("build %clegacy 6,2", model.ShipLetters[kind])); reply != "" {
 		t.Fatal(reply)
 	}
 	x := f.snapshot(t)
@@ -335,7 +337,7 @@ func TestLegacySurfaceLaunchAllowsLinkedWreck(t *testing.T) {
 
 func TestSurfaceConstructionBatchProbeFuelAndLaunch(t *testing.T) {
 	f := newSurfaceConstructionFixture(t)
-	if reply := f.command(t, "build : 6,2 2"); reply != "" {
+	if reply := f.command(t, "build :legacy 6,2 2"); reply != "" {
 		t.Fatal(reply)
 	}
 	f.factory = 8
@@ -376,7 +378,7 @@ func TestSurfaceConstructionSequentialBuildsDeferActions(t *testing.T) {
 		t.Fatal(reply)
 	}
 	for _, kind := range []model.ShipType{model.OtypeProbe, model.OtypePlow} {
-		if reply := f.command(t, fmt.Sprintf("build %c 6,2", model.ShipLetters[kind])); reply != "" {
+		if reply := f.command(t, fmt.Sprintf("build %clegacy 6,2", model.ShipLetters[kind])); reply != "" {
 			t.Fatal(reply)
 		}
 	}
@@ -423,7 +425,7 @@ func TestSurfaceConstructionSequentialBuildsDeferActions(t *testing.T) {
 
 func TestLandedFuelBatchRejectsCompetingPredecessor(t *testing.T) {
 	f := newSurfaceConstructionFixture(t)
-	if reply := f.command(t, "build : 6,2 2"); reply != "" {
+	if reply := f.command(t, "build :legacy 6,2 2"); reply != "" {
 		t.Fatal(reply)
 	}
 	// An otherwise detached hull also claims the batch's second link.
