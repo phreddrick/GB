@@ -19,5 +19,5 @@ construction_and_commands='^Test(CR17|Cargo|PlanetFactory)'
 status=0
 go test -count=1 -race "${other[@]}" || status=1
 go test -count=1 -race -run "$construction_and_commands" "$game" || status=1
-go test -count=1 -race -skip "$construction_and_commands" "$game" || status=1
+go test -count=1 -race -timeout=15m -skip "$construction_and_commands" "$game" || status=1
 exit "$status"

@@ -141,6 +141,7 @@ func (s *State) cargoBuildStage(p, g int) (*commandWorkspace, db.CargoCarrierBui
 type stagedShipBuild struct {
 	workspace *commandWorkspace
 	children  []*model.Ship
+	surface   *model.Planet
 	notice    string
 	commit    func() (db.CommandOutcome, error)
 }
@@ -222,7 +223,7 @@ func (s *State) runShipConstruction(p, g int, sess net.Responder, stage func(int
 		return
 	}
 	for _, c := range build.children {
-		s.reportShipConstruction(p, g, c, w.races[p].before.God)
+		s.reportShipConstruction(p, g, c, w.races[p].before.God, build.surface != nil)
 	}
 	if build.notice != "" {
 		_ = sess.Send(build.notice)
@@ -245,6 +246,13 @@ func (build stagedShipBuild) install() bool {
 	}
 	// The actor publishes every row and the owning list before any callback.
 	// Existing records keep their addresses.
+	if pl := build.surface; pl != nil {
+		*w.planets[[2]uint8{pl.StarNum, pl.PlanetNum}].actor = *pl
+		for _, c := range build.children {
+			s.ships[c.Number] = c
+		}
+		return true
+	}
 	builder := w.ships[w.scope.before.ShipNo].actor
 	r := w.races[w.scope.player].before
 	for _, c := range build.children {
@@ -270,15 +278,18 @@ func (build stagedShipBuild) install() bool {
 	return true
 }
 
-func (s *State) reportShipConstruction(p, g int, c *model.Ship, god bool) {
+func (s *State) reportShipConstruction(p, g int, c *model.Ship, god, surface bool) {
 	s.notify(p, g, fmt.Sprintf("%c%d built at a cost of %d resources.\n", model.ShipLetters[c.Type], c.Number, c.BuildCost))
 	s.notify(p, g, fmt.Sprintf("Technology %.1f.\n", c.Tech))
+	if surface {
+		s.notify(p, g, fmt.Sprintf("%c%d is on sector %d,%d.\n", model.ShipLetters[c.Type], c.Number, c.LandX, c.LandY))
+	}
 	if c.Damage > 0 {
 		s.notify(p, g, fmt.Sprintf("Warning: This ship is constructed with a %d%% damage level.\n", c.Damage))
 	}
-	if c.Type == model.OtypeProbe {
+	if c.Type == model.OtypeProbe || surface && c.MaxCrew == 0 {
 		s.notify(p, g, "This ship is robotic, and may not repair itself.\n")
-	} else {
+	} else if !surface || model.Shipdata[c.Type][model.AbilRepair] != 0 && c.MaxCrew > 0 {
 		s.notify(p, g, "This ship does not need resources to repair.\n")
 	}
 	crew, fuel := c.Popn, c.Fuel

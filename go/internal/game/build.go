@@ -61,17 +61,6 @@ func (s *State) shipCostFromDesign(ship *model.Ship) float64 {
 	return commandrules.ComponentCost(ship, factor)
 }
 
-// systemCost computes the fractional advantage/disadvantage for one ship
-// characteristic relative to its design base. Mirrors system_cost() in build.c.
-func systemCost(advantage, disadvantage *float64, value, base int) {
-	factor := (float64(value)+1.0)/(float64(base)+1.0) - 1.0
-	if factor >= 0.0 {
-		*advantage += factor
-	} else {
-		*disadvantage -= factor
-	}
-}
-
 // complexityOf computes the engineering complexity of a ship design.
 // Mirrors complexity() in build.c.
 func complexityOf(ship *model.Ship) float64 {
@@ -81,25 +70,7 @@ func complexityOf(ship *model.Ship) float64 {
 	}
 	sd := model.Shipdata[model.ShipType(i)]
 
-	advantage := 0.0
-	disadvantage := 0.0
-
-	systemCost(&advantage, &disadvantage, int(ship.Primary), int(sd[model.AbilGuns]))
-	systemCost(&advantage, &disadvantage, int(ship.Secondary), int(sd[model.AbilGuns]))
-	systemCost(&advantage, &disadvantage, int(ship.MaxCrew), int(sd[model.AbilMaxCrew]))
-	systemCost(&advantage, &disadvantage, int(ship.MaxResource), int(sd[model.AbilCargo]))
-	systemCost(&advantage, &disadvantage, int(ship.MaxFuel), int(sd[model.AbilFuelCap]))
-	systemCost(&advantage, &disadvantage, int(ship.MaxDestruct), int(sd[model.AbilDestCap]))
-	systemCost(&advantage, &disadvantage, int(ship.MaxSpeed), int(sd[model.AbilSpeed]))
-	systemCost(&advantage, &disadvantage, int(ship.MaxHanger), int(sd[model.AbilHanger]))
-	systemCost(&advantage, &disadvantage, int(ship.Armor), int(sd[model.AbilArmor]))
-
-	factor := math.Sqrt((1.0 + advantage) * math.Exp(-disadvantage/10.0))
-	tech := float64(sd[model.AbilTech])
-	// COMPLEXITY_FACTOR = 10.0 from tweakables.h
-	temp := 10.0*(factor-1.0)/math.Sqrt(tech+1.0) + 1.0
-	factor = temp * temp
-	return factor * tech
+	return commandrules.DesignComplexity(ship, sd)
 }
 
 // getshipDefaults populates a new ship with default stats for its type.
@@ -150,29 +121,8 @@ func (s *State) getshipDefaults(ship *model.Ship, stype model.ShipType, race *mo
 // getfactshipDefaults populates a new ship template from a factory's design.
 // Mirrors Getfactship() in build.c.
 func (s *State) getfactshipDefaults(newship, factory *model.Ship) {
-	*newship = model.Ship{}
+	*newship = commandrules.FactoryProductTemplate(factory)
 	newship.Type = model.ShipType(factory.BuildType)
-	newship.Armor = factory.Armor
-	newship.Primary = factory.Primary
-	newship.PrimType = factory.PrimType
-	newship.Secondary = factory.Secondary
-	newship.SecType = factory.SecType
-	if factory.Primary > 0 {
-		newship.Guns = model.GunPrimary
-	}
-	newship.MaxCrew = factory.MaxCrew
-	newship.MaxResource = factory.MaxResource
-	newship.MaxHanger = factory.MaxHanger
-	newship.MaxDestruct = factory.MaxDestruct
-	newship.MaxFuel = factory.MaxFuel
-	newship.MaxSpeed = factory.MaxSpeed
-	newship.BuildType = factory.BuildType
-	newship.BuildCost = factory.BuildCost
-	newship.Mount = factory.Mount
-	newship.HyperDrive.Has = factory.HyperDrive.Has
-	newship.Laser = factory.Laser
-	newship.CEW = factory.CEW
-	newship.CEWRange = factory.CEWRange
 	newship.Size = uint16(s.shipSize(newship))
 	newship.BaseMass = s.getMass(newship)
 	newship.Mass = newship.BaseMass
@@ -691,7 +641,8 @@ func (s *State) deductAPs(playerNum, governor, n, starNum int, sdataLevel bool) 
 // cmdBuild handles the "build" player command.
 // Mirrors build() in build.c.
 func (s *State) cmdBuild(p, g int, args []string, sess net.Responder) {
-	if s.handleCarrierProbe(p, g, args, sess) || s.handleCargoBuild(p, g, args, sess) || s.handleStarCargoBuild(p, g, args, sess) || s.handlePlanetFactoryBuild(p, g, args, sess) {
+	if s.handleCarrierProbe(p, g, args, sess) || s.handleCargoBuild(p, g, args, sess) || s.handleStarCargoBuild(p, g, args, sess) || s.handlePlanetFactoryBuild(p, g, args, sess) ||
+		s.handleSurfaceProbeBuild(p, g, args, sess) {
 		return
 	}
 	race := s.raceByNum(p)
@@ -773,7 +724,9 @@ func (s *State) cmdBuild(p, g int, args []string, sess net.Responder) {
 	case model.LevelPlan:
 		s.buildFromPlanet(p, g, race, starNum, planetNum, args, sess)
 	case model.LevelShip:
-		s.buildFromShip(p, g, race, args, sess)
+		if !s.handleFactoryShuttleBuild(p, g, args, sess) {
+			s.buildFromShip(p, g, race, args, sess)
+		}
 	}
 }
 

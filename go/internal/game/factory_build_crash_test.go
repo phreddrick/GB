@@ -48,6 +48,14 @@ func TestPlanetFactoryBuildCrashChild(t *testing.T) {
 				command = "build :"
 			}
 		}
+		if strings.HasPrefix(stage, "surface-probe-build.") {
+			command = "build : 6,2 2"
+		}
+		if strings.HasPrefix(stage, "factory-shuttle-build.") {
+			state.dirs[0][0].Level = model.LevelShip
+			state.dirs[0][0].ShipNo = 77
+			command = "build 2"
+		}
 		if strings.HasPrefix(stage, "star-cargo-build.") {
 			state.dirs[0][0].Level = model.LevelShip
 			state.dirs[0][0].ShipNo = 77
@@ -77,9 +85,9 @@ func TestPlanetFactoryBuildCrashChild(t *testing.T) {
 			command = "land #78 #77"
 		}
 		switch stage {
-		case "surface-land.preinstall", "surface-launch.preinstall", "star-cargo-build.preinstall", "probe-scrap.preinstall", "friendly-dock.preinstall", "peer-undock.preinstall", "probe-land.preinstall", "factory-build.preinstall", "cargo-build.preinstall", "probe-build.preinstall", "probe-launch.preinstall":
+		case "factory-shuttle-build.preinstall", "surface-probe-build.preinstall", "surface-land.preinstall", "surface-launch.preinstall", "star-cargo-build.preinstall", "probe-scrap.preinstall", "friendly-dock.preinstall", "peer-undock.preinstall", "probe-land.preinstall", "factory-build.preinstall", "cargo-build.preinstall", "probe-build.preinstall", "probe-launch.preinstall":
 			state.testHooks = &testHooks{beforeCommandInstall: boundary}
-		case "surface-land.installed", "surface-launch.installed", "star-cargo-build.installed", "probe-scrap.installed", "friendly-dock.installed", "peer-undock.installed", "probe-land.installed", "factory-build.installed", "cargo-build.installed", "probe-build.installed", "probe-launch.installed":
+		case "factory-shuttle-build.installed", "surface-probe-build.installed", "surface-land.installed", "surface-launch.installed", "star-cargo-build.installed", "probe-scrap.installed", "friendly-dock.installed", "peer-undock.installed", "probe-land.installed", "factory-build.installed", "cargo-build.installed", "probe-build.installed", "probe-launch.installed":
 			state.testHooks = &testHooks{afterCommandInstall: boundary}
 		}
 	})
