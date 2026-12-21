@@ -47,7 +47,7 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 			WhatOrbits: model.LevelPlan, WhatDest: model.LevelPlan, PNumOrbits: a.Planet, DestPNum: a.Planet, LandX: 0, LandY: 1}
 		// Two overlapping owned ships, followed by each distinct exclusion.
 		for n, change := range []func(*model.Ship){
-			func(sh *model.Ship) { sh.Name = "A" }, func(sh *model.Ship) { sh.Name = "B" },
+			func(sh *model.Ship) { sh.Name, sh.Fuel, sh.Mounted = "A", 21.5, true }, func(sh *model.Ship) { sh.Name = "B" },
 			func(sh *model.Ship) { sh.Owner = 1 }, func(sh *model.Ship) { sh.Alive = false }, func(sh *model.Ship) { sh.Governor = 0 },
 			func(sh *model.Ship) { sh.Docked = false }, func(sh *model.Ship) { sh.WhatDest = model.LevelShip },
 			func(sh *model.Ship) { sh.WhatOrbits = model.LevelShip }, func(sh *model.Ship) { sh.StOrbits, sh.DestStar = b.Star, b.Star },
@@ -152,6 +152,20 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 	if len(v.Ships) != 2 || v.Ships[0] != (engine.LandedShip{Number: 20, Name: "A", Type: model.ShipNames[model.StypeShuttle], X: 0, Y: 1}) ||
 		v.Ships[1] != (engine.LandedShip{Number: 21, Name: "B", Type: model.ShipNames[model.StypeShuttle], X: 0, Y: 1}) {
 		t.Fatal(v.Ships)
+	}
+	opts := engine.MapOptions{Ships: true, ShipDetails: true}
+	detailed, err := f.state.SurfaceMap(ctx, id, &star, orbit, opts)
+	if err != nil || len(detailed.Ships) != 2 || len(detailed.Orbiting) != 2 || detailed.Ships[0].Details == nil ||
+		detailed.Ships[0].Details.Fuel != 21.5 || !detailed.Ships[0].Details.MountedCrystal || detailed.Orbiting[0].Details == nil {
+		t.Fatalf("authorized surface details: %+v, %v", detailed, err)
+	}
+	detailedChart, err := f.state.SystemChart(ctx, id, opts)
+	if err != nil || len(detailedChart.Interstellar) != 1 || detailedChart.Interstellar[0].Number != 60 || detailedChart.Interstellar[0].Details == nil {
+		t.Fatalf("authorized chart details: %+v, %v", detailedChart, err)
+	}
+	detailedSystem, err := f.state.SystemMap(ctx, id, star, opts)
+	if err != nil || len(detailedSystem.Planets[orbit-1].Known.Orbiting) != 2 || detailedSystem.Planets[orbit-1].Known.Orbiting[0].Details == nil {
+		t.Fatalf("authorized system details: %+v, %v", detailedSystem, err)
 	}
 	census, err := f.state.SurfaceMap(ctx, id, &star, orbit, engine.MapOptions{SectorCivilians: true})
 	if err != nil || len(census.Sectors) != len(v.Sectors) {

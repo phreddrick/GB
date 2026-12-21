@@ -50,6 +50,7 @@ func main() {
 		XPos: home.XPos, YPos: home.YPos, LandX: home.LandX, LandY: home.LandY,
 		Mass: 5, BaseMass: 3, Popn: 2, Fuel: 80, MaxFuel: 100, MaxSpeed: 4, NextShip: planet.Ships}
 	if !probes {
+		sh.MaxCrew = 10
 		// Give the two explored planets colliding prefixes in orbit order.
 		star, err := s.GetStar(home.StOrbits)
 		check(err)

@@ -39,17 +39,26 @@ func visibleMapShip(id gbnet.Identity, number uint32, sh *model.Ship, held map[u
 		int(sh.Owner) == id.PlayerNum && authorized(id.Governor, sh) && !held[number]
 }
 
-func mapShip(sh *model.Ship) engine.MapShip {
+func mapShip(sh *model.Ship, details bool) engine.MapShip {
 	kind := "Unknown"
 	if int(sh.Type) < len(model.ShipNames) {
 		kind = model.ShipNames[sh.Type]
 	}
-	return engine.MapShip{Number: sh.Number, Name: sh.Name, Type: kind}
+	v := engine.MapShip{Number: sh.Number, Name: sh.Name, Type: kind}
+	if details && !math.IsNaN(sh.Fuel) && !math.IsInf(sh.Fuel, 0) && !math.IsNaN(sh.Mass) && !math.IsInf(sh.Mass, 0) {
+		v.Details = &engine.ShipDetails{
+			Fuel: sh.Fuel, MaxFuel: sh.MaxFuel, Resources: sh.Resource, MaxResources: shipMaxResource(sh),
+			Destruct: sh.Destruct, MaxDestruct: shipMaxDestruct(sh), Crew: sh.Popn, MaxCrew: sh.MaxCrew,
+			Troops: sh.Troops, Hangar: sh.Hanger, MaxHangar: sh.MaxHanger, Speed: sh.OrderedSpeed(), MaxSpeed: sh.MaxSpeed,
+			Damage: sh.Damage, Mass: sh.Mass, Crystals: sh.Crystals, MountedCrystal: sh.Mounted,
+		}
+	}
+	return v
 }
 
 // Only opted-in charts offer orders. Copy speed out of actor-owned state.
 func (s *State) chartShip(sh *model.Ship, opts engine.MapOptions) engine.MapShip {
-	v := mapShip(sh)
+	v := mapShip(sh, opts.ShipDetails)
 	if opts.Orders && mapOrderEligible(sh) {
 		v.Navigation = &engine.MapNavigation{Key: s.mapOrderKey(sh), Speed: sh.OrderedSpeed()}
 		if opts.ProbeOrders && sh.Type == model.OtypeProbe {
@@ -299,10 +308,11 @@ func (s *State) SurfaceMap(ctx context.Context, id gbnet.Identity, system *int, 
 			}
 			if !sh.Docked {
 				if opts.Ships {
-					v.Orbiting = append(v.Orbiting, mapShip(sh))
+					v.Orbiting = append(v.Orbiting, mapShip(sh, opts.ShipDetails))
 				}
 			} else if landed(sh) && sh.WhatDest == model.LevelPlan && sh.DestStar == sh.StOrbits && sh.DestPNum == sh.PNumOrbits && sh.LandX < p.MaxX && sh.LandY < p.MaxY {
-				v.Ships = append(v.Ships, engine.LandedShip{Number: n, Name: sh.Name, Type: mapShip(sh).Type, X: int(sh.LandX), Y: int(sh.LandY)})
+				ship := mapShip(sh, opts.ShipDetails)
+				v.Ships = append(v.Ships, engine.LandedShip{Number: n, Name: sh.Name, Type: ship.Type, Details: ship.Details, X: int(sh.LandX), Y: int(sh.LandY)})
 			}
 		}
 		sortMapShips(v.Orbiting)

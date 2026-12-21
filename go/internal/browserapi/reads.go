@@ -10,12 +10,13 @@ import (
 )
 
 const (
+	ShipDetailsHeader     = "X-GB-Ship-Details"
+	SectorCiviliansHeader = "X-GB-Sector-Civilians"
 	ShipRoutesHeader      = "X-GB-Ship-Routes"
 	StarOrbitHeader       = "X-GB-Star-Orbit-Ships"
 	ProbeOrdersHeader     = "X-GB-Probe-Orders"
 	ProbeFuelHeader       = "X-GB-Probe-Fuel"
 	MapOrdersHeader       = "X-GB-Map-Orders"
-	SectorCiviliansHeader = "X-GB-Sector-Civilians"
 	MapShipsHeader        = "X-GB-Map-Ships"
 	StarNamesHeader       = "X-GB-Unexplored-Names"
 	UnexploredHeader      = "X-GB-Unexplored-Positions"

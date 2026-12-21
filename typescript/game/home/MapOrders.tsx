@@ -36,6 +36,24 @@ export type MapOrdersContext = {
   atSource: boolean;
 };
 
+function ShipDetails({ details }: { details: components["schemas"]["ShipDetails"] }) {
+  const facts = [
+    ["Crew", details.crew + " / " + details.max_crew],
+    ["Fuel", details.fuel.toFixed(1) + " / " + details.max_fuel],
+    ["Resources", details.resources + " / " + details.max_resources],
+    ["Damage", details.damage + "%"],
+    ["Destruct", details.destruct + " / " + details.max_destruct],
+    ["Troops", details.troops],
+    ["Hangar", details.hangar + " / " + details.max_hangar],
+    ["Speed", details.speed + " / " + details.max_speed],
+    ["Mass", details.mass.toFixed(2)],
+    ["Crystals", details.crystals + (details.mounted_crystal ? " (+1 mounted)" : "")],
+  ];
+  return <dl className="ship-details" aria-label="Ship details">
+    {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+  </dl>;
+}
+
 export function MapOrders({ context, ready, status, send }: {
   context: MapOrdersContext; ready: boolean; status: string;
   send: (command: string, description: string) => boolean;
@@ -66,9 +84,10 @@ export function MapOrders({ context, ready, status, send }: {
   }
   return <section className="panel map-orders" aria-labelledby="map-orders-title">
     <h2 id="map-orders-title" tabIndex={-1}>Ship navigation</h2>
-    <p><strong>{label}</strong> · {location}{navigation && <> · Last seen speed {navigation.speed}</>}</p>
+    <p><strong>{label}</strong> · {location}{navigation && (!ship.details || !atSource) && <> · Last seen speed {navigation.speed}</>}</p>
+    {atSource && ship.details && <ShipDetails details={ship.details} />}
     <button type="button" className="secondary" onClick={context.clear}>Deselect ship</button>
-    {!navigation ? <p>This ship is unavailable for map orders.</p> : <>
+    {!navigation ? <p>{origin.startsWith("surface:") && location === "In orbit" ? "Open the system map to issue navigation orders." : "This ship is unavailable for map orders."}</p> : <>
       <label>Map destination<select ref={picker} id="ship-map-destination" value={target?.id ?? ""} onChange={event => {
         setTarget(event.target.value); setReview(undefined);
       }}><option value="">Choose a destination</option>

@@ -190,8 +190,12 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 			return
 		}
 		req.Header.Set("Authorization", r.Header.Get("Authorization"))
-		if (path == browserapi.Chart || r.Pattern == browserapi.System || strings.HasSuffix(path, "/surface")) && r.Header.Get(browserapi.MapShipsHeader) == "1" {
-			req.Header.Set(browserapi.MapShipsHeader, "1")
+		if path == browserapi.Chart || r.Pattern == browserapi.System || strings.HasSuffix(path, "/surface") {
+			for _, header := range []string{browserapi.MapShipsHeader, browserapi.ShipDetailsHeader} {
+				if r.Header.Get(header) == "1" {
+					req.Header.Set(header, "1")
+				}
+			}
 		}
 		if strings.HasSuffix(path, "/surface") && r.Header.Get(browserapi.SectorCiviliansHeader) == "1" {
 			req.Header.Set(browserapi.SectorCiviliansHeader, "1")

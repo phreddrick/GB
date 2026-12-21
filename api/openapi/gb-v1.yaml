@@ -645,6 +645,12 @@
             "in": "header"
           },
           {
+            "name": "X-GB-Ship-Details",
+            "in": "header",
+            "description": "Send 1 to include max report details for ships visible to this governor.",
+            "schema": { "type": "string", "enum": ["1"] }
+          },
+          {
             "name": "X-GB-Map-Ships",
             "in": "header",
             "description": "Send 1 to request authorized exterior ships for this view.",
@@ -717,6 +723,12 @@
                 "1"
               ]
             }
+          },
+          {
+            "name": "X-GB-Ship-Details",
+            "in": "header",
+            "description": "Send 1 to include max report details for ships visible to this governor.",
+            "schema": { "type": "string", "enum": ["1"] }
           },
           {
             "name": "X-GB-Map-Ships",
@@ -833,6 +845,12 @@
             "schema": { "type": "string", "enum": ["1"] }
           },
           {
+            "name": "X-GB-Ship-Details",
+            "in": "header",
+            "description": "Send 1 to include max report details for ships visible to this governor.",
+            "schema": { "type": "string", "enum": ["1"] }
+          },
+          {
             "name": "X-GB-Map-Ships",
             "in": "header",
             "description": "Send 1 to request authorized exterior ships for this view.",
@@ -894,6 +912,12 @@
             "name": "X-GB-Sector-Civilians",
             "in": "header",
             "description": "Send 1 to include civilian counts for sectors controlled by the requesting race.",
+            "schema": { "type": "string", "enum": ["1"] }
+          },
+          {
+            "name": "X-GB-Ship-Details",
+            "in": "header",
+            "description": "Send 1 to include max report details for ships visible to this governor.",
             "schema": { "type": "string", "enum": ["1"] }
           },
           {
@@ -2479,6 +2503,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "details": { "$ref": "#/components/schemas/ShipDetails" },
           "number": {
             "type": "integer",
             "minimum": 1,
@@ -2860,10 +2885,35 @@
           "unknown"
         ]
       },
+      "ShipDetails": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fuel": { "type": "number" },
+          "max_fuel": { "type": "integer", "minimum": 0 },
+          "resources": { "type": "integer", "minimum": 0 },
+          "max_resources": { "type": "integer", "minimum": 0 },
+          "destruct": { "type": "integer", "minimum": 0 },
+          "max_destruct": { "type": "integer", "minimum": 0 },
+          "crew": { "type": "integer", "minimum": 0 },
+          "max_crew": { "type": "integer", "minimum": 0 },
+          "troops": { "type": "integer", "minimum": 0 },
+          "hangar": { "type": "integer", "minimum": 0 },
+          "max_hangar": { "type": "integer", "minimum": 0 },
+          "speed": { "type": "integer", "minimum": 0 },
+          "max_speed": { "type": "integer", "minimum": 0 },
+          "damage": { "type": "integer", "minimum": 0 },
+          "mass": { "type": "number" },
+          "crystals": { "type": "integer", "minimum": 0 },
+          "mounted_crystal": { "type": "boolean" }
+        },
+        "required": ["fuel", "max_fuel", "resources", "max_resources", "destruct", "max_destruct", "crew", "max_crew", "troops", "hangar", "max_hangar", "speed", "max_speed", "damage", "mass", "crystals", "mounted_crystal"]
+      },
       "MapShip": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "details": { "$ref": "#/components/schemas/ShipDetails" },
           "number": {
             "type": "integer",
             "minimum": 1,
@@ -2889,6 +2939,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "details": { "$ref": "#/components/schemas/ShipDetails" },
           "destination": {
             "type": "object",
             "additionalProperties": false,
