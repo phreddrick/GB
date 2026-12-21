@@ -686,7 +686,7 @@ func (f *fakeEngine) SystemMap(ctx context.Context, ident Identity, number int, 
 	return engine.SystemMap{}, nil
 }
 
-func (f *fakeEngine) SurfaceMap(ctx context.Context, ident Identity, system *int, orbit int, includeShips bool) (engine.SurfaceMap, error) {
+func (f *fakeEngine) SurfaceMap(ctx context.Context, ident Identity, system *int, orbit int, opts engine.MapOptions) (engine.SurfaceMap, error) {
 	return engine.SurfaceMap{}, nil
 }
 

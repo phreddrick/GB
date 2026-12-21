@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	ShipDetailsHeader = "X-GB-Ship-Details"
 	ShipRoutesHeader  = "X-GB-Ship-Routes"
 	StarOrbitHeader   = "X-GB-Star-Orbit-Ships"
 	ProbeOrdersHeader = "X-GB-Probe-Orders"

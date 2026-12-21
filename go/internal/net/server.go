@@ -36,7 +36,7 @@ type GameIface interface {
 
 	SystemChart(ctx context.Context, ident Identity, opts engine.MapOptions) (engine.SystemChart, error)
 	SystemMap(ctx context.Context, ident Identity, number int, opts engine.MapOptions) (engine.SystemMap, error)
-	SurfaceMap(ctx context.Context, ident Identity, system *int, orbit int, includeShips bool) (engine.SurfaceMap, error)
+	SurfaceMap(ctx context.Context, ident Identity, system *int, orbit int, opts engine.MapOptions) (engine.SurfaceMap, error)
 	BrowserHelp(ctx context.Context, ident Identity, topic string) (engine.BrowserHelp, error)
 	BrowserCompletion(ctx context.Context, ident Identity) (engine.BrowserCompletion, error)
 
