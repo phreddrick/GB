@@ -37,7 +37,7 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 		p.MaxX, p.MaxY = 3, 2
 		p.Sectors = []model.Sector{{Type: model.SectorSea, Owner: 1, Crystals: 8}, {Type: model.SectorIce}, {Type: model.SectorMount},
 			{Type: model.SectorLand, Condition: model.SectorWasted, Owner: 2}, {Type: model.SectorForest}, {Type: model.SectorDesert}}
-		template := model.Ship{Owner: 2, Governor: 1, Type: model.StypeShuttle, Alive: true, Docked: true, StOrbits: a.Star, DestStar: a.Star,
+		template := model.Ship{Owner: 2, Governor: 1, Type: model.StypeShuttle, Alive: true, Active: true, Speed: 1, Docked: true, StOrbits: a.Star, DestStar: a.Star,
 			WhatOrbits: model.LevelPlan, WhatDest: model.LevelPlan, PNumOrbits: a.Planet, DestPNum: a.Planet, LandX: 0, LandY: 1}
 		// Two overlapping owned ships, followed by each distinct exclusion.
 		for n, change := range []func(*model.Ship){
@@ -159,6 +159,12 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(chart.Interstellar, wantTransit) {
 		t.Fatalf("governor's interstellar positions: %+v, %v", chart.Interstellar, err)
 	}
+	// The opt-in must preserve the exact same authorized source set.
+	routes, err := f.state.SystemChart(ctx, id, engine.MapOptions{Ships: true, ShipRoutes: true})
+	if err != nil || len(routes.Interstellar) != 1 || routes.Interstellar[0].Number != 60 ||
+		routes.Interstellar[0].Destination == nil || routes.Interstellar[0].Destination.Label != sys.Name {
+		t.Fatalf("governor's courses: %+v, %v", routes.Interstellar, err)
+	}
 	otherAuth, err := f.state.AuthenticateDual(ctx, "account-2 species", "fixture-r", "fixture-g", 0)
 	if err != nil || !otherAuth.OK {
 		t.Fatal("leader login", err)
@@ -207,7 +213,7 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 	}
 	deny := func(want error) {
 		t.Helper()
-		chart, e := f.state.SystemChart(ctx, id, engine.MapOptions{Unexplored: true, Ships: true})
+		chart, e := f.state.SystemChart(ctx, id, engine.MapOptions{Unexplored: true, Ships: true, ShipRoutes: true})
 		if !errors.Is(e, want) || chart.Stars != nil || chart.Unexplored != nil || chart.Interstellar != nil {
 			t.Fatal(chart, e)
 		}
@@ -245,4 +251,109 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 	onEnrollmentActor(t, f, func() { f.state.setMode(ModeServing) })
 	id.Revision = "stale"
 	deny(ErrSessionRevoked)
+}
+
+func TestInterstellarDestinationVisibility(t *testing.T) {
+	// Its former refueling destination is no longer eligible. The real mover
+	// must replace it with the owned fuel stop at Cache/Target.
+	returning := autoProbe(13, model.LevelUniv, 10000, 1)
+	returning.ProbeOrder = model.ProbeOrder{Owner: 1, Mode: model.ProbeScout, FuelState: model.ProbeReturning}
+	returning.WhatDest, returning.DestStar = model.LevelPlan, 4
+	path := seedAutoProbes(t, autoProbe(11, model.LevelUniv, 10000, 2), autoProbe(12, model.LevelUniv, 12000, 1), returning)
+	state, store, close := autoProbeActor(t, path)
+	defer close()
+	id := probeMapIdentity(t, store, 1, 1)
+	opts := engine.MapOptions{Ships: true, ShipRoutes: true, Unexplored: true, StarNames: true}
+	// Exercise a real Scout tick before examining its assigned and cleared legs.
+	autoProbeCommand(t, state, 1, 1, "order #11 explore scout")
+	nextProbeFuelTurn(t, state)
+	ctx := ctxT(t, 10*time.Second)
+	chart, err := state.SystemChart(ctx, id, opts)
+	requirePhaseSave(t, err)
+	cache := savedProbeStar(t, store, 0)
+	wantReturn := engine.RouteEndpoint{Label: "Cache/Target", StarPosition: engine.StarPosition{X: cache.XPos, Y: cache.YPos}}
+	if len(chart.Interstellar) != 3 || chart.Interstellar[2].Number != 13 || !reflect.DeepEqual(chart.Interstellar[2].Destination, &wantReturn) {
+		t.Fatalf("chart did not follow the assigned return leg: %+v", chart.Interstellar)
+	}
+	for _, who := range []gbnet.Identity{probeMapIdentity(t, store, 1, 2), probeMapIdentity(t, store, 2, 0)} {
+		other, err := state.SystemChart(ctx, who, opts)
+		requirePhaseSave(t, err)
+		if len(other.Interstellar) != 0 {
+			t.Fatal("private ships or orders in another governor's chart", other.Interstellar)
+		}
+	}
+	onActor(t, state, func() {
+		ship := *state.ships[11]
+		check := func(want string, x, y float64) {
+			t.Helper()
+			end := state.interstellarDestination(id, &ship, opts, state.heldMapShips())
+			if want == "" {
+				if end != nil {
+					t.Errorf("unexpected endpoint %+v", end)
+				}
+				return
+			}
+			if end == nil || end.Label != want || end.X != x || end.Y != y {
+				t.Errorf("endpoint %+v, want %s at (%v,%v)", end, want, x, y)
+			}
+		}
+		star := state.stars[2]
+		if ship.WhatOrbits != model.LevelUniv || ship.ProbeOrder.Mode != model.ProbeScout || ship.DestStar != star.Number {
+			t.Errorf("missing interstellar Scout flight: %+v", ship)
+			return
+		}
+		check(star.Name, star.XPos, star.YPos)
+		opts.StarNames = false
+		check("Unexplored star", star.XPos, star.YPos)
+		opts.Unexplored = false
+		check("", 0, 0)
+		ship.StopProbeExploration()
+		check("", 0, 0)
+
+		// A fuel return targets a specific planet, but deep-space movement
+		// aims at its star. Only explored planet names can label that endpoint.
+		home := state.stars[0]
+		ship.ProbeOrder = model.ProbeOrder{Owner: 1, Mode: model.ProbeScout, FuelState: model.ProbeReturning, Speed: 2}
+		ship.Speed, ship.WhatDest, ship.DestStar, ship.DestPNum = 0, model.LevelPlan, 0, 0
+		check(home.Name+"/"+home.PlanetNames[0], home.XPos, home.YPos)
+		ship.DestPNum = 1
+		check(home.Name, home.XPos, home.YPos)
+		ship.DestPNum = 250
+		check("", 0, 0)
+		ship.DestPNum = 0
+		ship.ProbeOrder.Owner = 2
+		check("", 0, 0)
+		ship.ProbeOrder.Owner, ship.ProbeOrder.FuelState = 1, model.ProbeStranded
+		check("", 0, 0)
+		ship.StopProbeExploration()
+		ship.WhatDest, ship.DestShipNo = model.LevelShip, 12
+		target := state.ships[12]
+		check("Ship #12", target.XPos, target.YPos)
+		for _, change := range []func(*model.Ship){
+			func(s *model.Ship) { s.Owner = 2 }, func(s *model.Ship) { s.Governor = 2 }, func(s *model.Ship) { s.Cloaked = true },
+			func(s *model.Ship) { s.Alive = false }, func(s *model.Ship) { s.Docked = true }, func(s *model.Ship) { s.WhatOrbits = model.LevelShip },
+			func(s *model.Ship) { s.XPos, s.YPos = ship.XPos, ship.YPos },
+			func(s *model.Ship) { s.WhatOrbits, s.StOrbits = model.LevelStar, 2 },
+			func(s *model.Ship) { s.WhatOrbits, s.StOrbits, s.PNumOrbits = model.LevelPlan, 0, 1 },
+		} {
+			copy := *target
+			change(&copy)
+			state.ships[12] = &copy
+			check("", 0, 0)
+		}
+		state.ships[12] = target
+		state.ships[11].Ships = 12
+		check("", 0, 0)
+		state.ships[11].Ships = 0
+		ship.DestShipNo = 6000
+		check("", 0, 0)
+		ship.WhatDest, ship.DestStar = model.LevelStar, 250
+		check("", 0, 0)
+		ship.DestStar, ship.Speed = 0, 0
+		check("", 0, 0)
+		ship.HyperDrive.Has, ship.HyperDrive.On = true, true
+		check(home.Name, home.XPos, home.YPos)
+		ship.Speed, ship.HyperDrive.On, ship.Navigate.On = 2, false, true
+		check("", 0, 0)
+	})
 }

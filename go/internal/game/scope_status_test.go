@@ -47,3 +47,34 @@ func TestScopeStatusUsesCurrentShipLocation(t *testing.T) {
 		t.Fatal("scope snapshot wrote durable state")
 	}
 }
+
+func TestBrowserSystemScopeByChartID(t *testing.T) {
+	f := newEnrollmentActor(t)
+	enrollActor(t, f, actorEnrollmentRequest("operator"))
+	enrollActor(t, f, actorEnrollmentRequest("account-2"))
+	onEnrollmentActor(t, f, func() {
+		s := f.state
+		s.stars[0].Name, s.stars[1].Name = "Solis", "Sol"
+		s.stars[0].SetExplored(2)
+		s.stars[1].SetExplored(2)
+		s.stars[2].Explored = 0
+		reply := &mapOrderResponder{}
+		s.cmdCS(2, 0, []string{"#star:1"}, reply)
+		dir := s.dirs[1][0]
+		if reply.text() != "" || dir.Level != model.LevelStar || dir.StarNum != 1 || s.scopeStatus(net.Identity{PlayerNum: 2}, "command").Path != "/Sol" {
+			t.Fatalf("wrong exact scope: %+v %q", dir, reply.text())
+		}
+		for _, target := range []string{"#star:2", "#star:-1", "#star:01", "#star:0/1", "#star:999"} {
+			r := &mapOrderResponder{}
+			s.cmdCS(2, 0, []string{target}, r)
+			if r.text() != "cs: system unavailable.\n" || s.dirs[1][0] != dir {
+				t.Fatalf("refusal changed scope for %s", target)
+			}
+		}
+		terminal := &recordingResponder{}
+		s.cmdCS(2, 0, []string{"#star:0"}, terminal)
+		if terminal.text() != "cs: bad scope.\n" || s.dirs[1][0].StarNum != 1 {
+			t.Fatal("native cs accepted a chart ID")
+		}
+	})
+}

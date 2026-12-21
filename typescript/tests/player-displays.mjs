@@ -125,10 +125,12 @@ export async function checkPlayerDisplays(page, base, player, placement, home) {
   const legacyHome = await page.evaluate(async ({base,auth}) =>
     (await fetch(base + "/api/v1/me/home-system", {headers:{Authorization:auth}})).json(), {base,auth});
   assert.deepEqual(legacyHome.system, {...home, planets:home.planets.map(({type,...rest}) => rest)});
+  if (beforeScope !== null) await scope.locator("code").getByText("/" + system.name, {exact:true}).waitFor();
+  const orbitScope = beforeScope === null ? null : await scope.textContent();
   await inspectRealOrbits(page, system, mapResponse.url(), homeIcon, async () => {
     if (transcript !== null) {
       assert.equal(await log.textContent(), transcript);
-      assert.equal(await scope.textContent(), beforeScope);
+      assert.equal(await scope.textContent(), orbitScope);
     }
   });
   await page.getByRole("button", {name:"Back to universe"}).click();
@@ -148,7 +150,7 @@ export async function checkPlayerDisplays(page, base, player, placement, home) {
   assert.deepEqual(await panel.locator("dd").allTextContents(),
     [data.tech, data.morale, data.controlled_planets, data.fighters, data.metabolism, data.mass].map(String));
   const emblem = panel.getByRole("img", { name: player.name + " race emblem" });
-  if (beforeScope !== null) assert.equal(await scope.textContent(), beforeScope);
+  if (beforeScope !== null) assert.equal(await scope.textContent(), orbitScope);
   const mark = await emblem.locator("g").innerHTML();
   assert.ok(mark.includes("<rect"));
   if (process.env.GB_PROFILE_SCREENSHOT) await page.screenshot({ path: process.env.GB_PROFILE_SCREENSHOT });

@@ -32,6 +32,7 @@ function ScopeReadout({ value }: { value: Scope }) {
   </dl>;
 }
 
+export type SystemVisit = { id: number };
 export type ConsoleUnavailable = "unavailable" | "busy" | "ineligible";
 type Phase = ConsoleUnavailable | "uncertain" | "connecting" | "ready" | "pending" | "disconnected";
 const stateText: Record<Phase, string> = {
@@ -45,7 +46,22 @@ const stateText: Record<Phase, string> = {
   uncertain: "Disconnected. The last command may have run. Sign in again to reconnect. Nothing was resent.",
 };
 
-export function CommandConsole({ token, ticket, endSession, maxBytes, unavailable, onCommandComplete, orders, mapPage }: { orders?: MapOrdersContext; mapPage?: string; token: RefObject<string>; unavailable: ConsoleUnavailable; onCommandComplete: () => void; ticket: RefObject<string>; maxBytes: number; endSession: (reason: string) => void }) {
+type ConsoleProps = {
+  token: RefObject<string>;
+  ticket: RefObject<string>;
+  maxBytes: number;
+  unavailable: ConsoleUnavailable;
+  endSession: (reason: string) => void;
+  onCommandComplete: () => void;
+  orders?: MapOrdersContext;
+  mapPage?: string;
+  visit?: SystemVisit;
+  displayedSystem?: string;
+  readingSystem: boolean;
+};
+
+export function CommandConsole({ token, ticket, endSession, maxBytes, unavailable, onCommandComplete,
+  orders, mapPage, visit, displayedSystem, readingSystem }: ConsoleProps) {
   const notifyComplete = useEffectEvent(onCommandComplete);
   const socket = useRef<WebSocket | null>(null);
   const [phase, setPhase] = useState<Phase>(ticket.current ? "connecting" : unavailable);
@@ -60,13 +76,19 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
   const pendingMapOrder = useRef("");
   const [mapReply, setMapReply] = useState<{ order: string; text: string }>();
   const submitted = useRef(false);
+  const pendingScope = useRef<{ visit: SystemVisit; path: string; confirmed: boolean } | undefined>(undefined);
+  const [attempted, setAttempted] = useState<SystemVisit>();
+  const [scopeError, setScopeError] = useState<SystemVisit>();
+  // A visit survives refreshes and ends when navigation leaves this system.
+  const needsScope = !!visit && visit !== attempted && (readingSystem || displayedSystem !== undefined);
+  const ready = phase === "ready" && !needsScope;
   const [announcement, setAnnouncement] = useState({ id: 0, text: "" });
   const [notices, setNotices] = useState<{ id: number; text: string }[]>([]);
   function editCommand(value: string) {
     historyCursor.current = undefined;
     setCommand(value);
   }
-  const completion = useCommandCompletion(token, phase === "ready", maxBytes, editCommand, scope?.path, endSession);
+  const completion = useCommandCompletion(token, ready, maxBytes, editCommand, scope?.path, endSession);
   const invalidateCompletion = useRef(completion.clear);
   useEffect(() => {
     if (!ticket.current) return;
@@ -96,7 +118,11 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
             setMapReply({ order: pendingMapOrder.current, text: freshReply || "The server returned no text." });
             pendingMapOrder.current = "";
           }
-          if (submitted.current) notifyComplete();
+          if (pendingScope.current) {
+            // Successful cs is silent. Refusals remain in the normal server transcript.
+            if (freshReply || !pendingScope.current.confirmed) setScopeError(pendingScope.current.visit);
+            pendingScope.current = undefined;
+          } else if (submitted.current) notifyComplete();
           submitted.current = false;
           if (freshReply) {
             const text = freshReply.length > 2048 ? "End of reply: " + freshReply.slice(-2048) : freshReply;
@@ -112,6 +138,9 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
           const snapshot = decodeScope(data);
           invalidateCompletion.current();
           setScope(snapshot);
+          if (pendingScope.current && snapshot?.boundary === "command") {
+            pendingScope.current.confirmed = snapshot.scope === "star" && snapshot.path === pendingScope.current.path;
+          }
           if (!snapshot) ws.close(4000, "Invalid scope frame");
         } else {
           ws.close(4000, "Unexpected console frame");
@@ -127,6 +156,11 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
         if (pendingMapOrder.current) {
           setMapReply({ order: pendingMapOrder.current, text: "Disconnected before the reply. This order may have run. Nothing was resent." });
           pendingMapOrder.current = "";
+        }
+        if (pendingScope.current) {
+          setScopeError(pendingScope.current.visit);
+          pendingScope.current = undefined;
+          submitted.current = false;
         }
         invalidateCompletion.current();
         setScope(undefined);
@@ -179,7 +213,7 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
     historyCursor.current = index === entries.length ? undefined : { index, draft };
     setCommand(index === entries.length ? draft : entries[index]);
   }
-  function submitCommand(line: string, mapOrder = "") {
+  function transmit(line: string, mapOrder = "") {
     const ws = socket.current;
     if (!line.trim() || new TextEncoder().encode(line).length > maxBytes || phase !== "ready" ||
         submitted.current || ws?.readyState !== WebSocket.OPEN) return false;
@@ -191,6 +225,26 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
     setPhase("pending");
     return true;
   }
+  const enterSystem = useEffectEvent((entry: SystemVisit) => {
+    if (visit !== entry || displayedSystem === undefined || phase !== "ready" || submitted.current) return;
+    setAttempted(entry);
+    if (transmit("cs #star:" + entry.id)) {
+      // A basic socket has only the ordinary cs reply. Negotiated sockets
+      // also send an authoritative command snapshot before the completion.
+      pendingScope.current = { visit: entry, path: "/" + displayedSystem, confirmed: socket.current?.protocol !== scopeProtocol };
+    } else setScopeError(entry);
+  });
+  useEffect(() => {
+    if (visit && needsScope && displayedSystem !== undefined && phase === "ready") enterSystem(visit);
+  }, [visit, needsScope, displayedSystem, phase]);
+
+  function submitCommand(line: string, mapOrder = "") {
+    if (!ready || !transmit(line, mapOrder)) return false;
+    setScopeError(undefined);
+    return true;
+  }
+  const status = (needsScope && phase === "ready") || (visit && pendingScope.current?.visit === visit && phase === "pending")
+    ? "Setting command scope to the displayed system…" : stateText[phase];
   function send(event: FormEvent) {
     event.preventDefault();
     if (submitCommand(command)) {
@@ -202,12 +256,13 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
   return <>
     {orders && <MapOrders key={mapPage + ":" + orders.selection.origin + ":" + orders.selection.ship.number +
       ":" + (orders.selection.ship.navigation?.key ?? "")}
-      context={orders} ready={phase === "ready"} status={stateText[phase]} send={submitCommand} />}
+      context={orders} ready={ready} status={status} send={submitCommand} />}
     {mapReply && <section className="panel map-order-reply" aria-label="Map order response">
       <h3>{mapReply.order}</h3><pre role="status">{mapReply.text}</pre></section>}
     <section className="panel command-console" aria-labelledby="console-title">
     <div className="chart-heading"><h2 id="console-title">Command console</h2><CommandHelp token={token} endSession={endSession} /></div>
-    <p role="status">{stateText[phase]}</p>
+    <p role="status">{status}</p>
+    {visit && scopeError === visit && <p role="alert" className="problem">Could not confirm command scope for {displayedSystem || "this system"}. Check your scope before sending a command.</p>}
     {scope && <ScopeReadout value={scope} />}
     {basicSocket && <p className="note">Scope and AP are unavailable on this connection.</p>}
     {notices.length > 0 && <h3>Game notices</h3>}
@@ -226,7 +281,7 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
       <label>GB command<input {...completion.inputProps} value={command} autoComplete="off" maxLength={maxBytes || undefined} spellCheck={false} autoCapitalize="none"
         disabled={phase !== "ready" && phase !== "pending"} onKeyDown={onCommandKeyDown}
         onChange={e => { completion.clear(); editCommand(e.target.value); }} /></label>
-      <button disabled={phase !== "ready" || tooLong || !command.trim()}>Send</button>
+      <button disabled={!ready || tooLong || !command.trim()}>Send</button>
       {completion.controls}
     </form>
   </section></>;
