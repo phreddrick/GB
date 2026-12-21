@@ -3,6 +3,8 @@ package game
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"sort"
 	"strings"
 
@@ -107,13 +109,84 @@ func (s *State) SystemChart(ctx context.Context, id gbnet.Identity, opts engine.
 			held := s.heldMapShips()
 			for n, sh := range s.ships {
 				if visibleMapShip(id, n, sh, held) && !sh.Docked && sh.WhatOrbits == model.LevelUniv {
-					v.Interstellar = append(v.Interstellar, engine.InterstellarShip{MapShip: s.chartShip(sh, opts), StarPosition: engine.StarPosition{X: sh.XPos, Y: sh.YPos}})
+					ship := engine.InterstellarShip{MapShip: s.chartShip(sh, opts), StarPosition: engine.StarPosition{X: sh.XPos, Y: sh.YPos}}
+					if opts.ShipRoutes {
+						ship.Destination = s.interstellarDestination(id, sh, opts, held)
+					}
+					v.Interstellar = append(v.Interstellar, ship)
 				}
 			}
 			sort.Slice(v.Interstellar, func(i, j int) bool { return v.Interstellar[i].Number < v.Interstellar[j].Number })
 		}
 		return v, nil
 	})
+}
+
+// Read the assigned leg, including one chosen by probe automation. Never run
+// a movement planner during a chart read or expose a followed ship by its order alone.
+func (s *State) interstellarDestination(id gbnet.Identity, sh *model.Ship, opts engine.MapOptions, held map[uint32]bool) *engine.RouteEndpoint {
+	jump := sh.HyperDrive.Has && sh.HyperDrive.On
+	if !sh.Active || (!jump && (sh.Navigate.On || sh.OrderedSpeed() == 0)) {
+		return nil
+	}
+	if sh.ProbeOrder.Mode != model.ProbeOff && (probeModeValue(sh) == "off" ||
+		(sh.ProbeOrder.FuelState != "" && !sh.ProbeOrder.Returning())) {
+		return nil
+	}
+
+	level, starNum, orbit := sh.WhatDest, sh.DestStar, sh.DestPNum
+	var target *model.Ship
+	if level == model.LevelShip {
+		target = s.ships[sh.DestShipNo]
+		if jump || !visibleMapShip(id, sh.DestShipNo, target, held) || target.Docked || !s.followable(sh, target) {
+			return nil
+		}
+		level, starNum, orbit = target.WhatOrbits, target.StOrbits, target.PNumOrbits
+	}
+	var end engine.RouteEndpoint
+	switch level {
+	case model.LevelUniv:
+		if target == nil {
+			return nil
+		}
+		end.X, end.Y = target.XPos, target.YPos
+	case model.LevelStar, model.LevelPlan:
+		if int(starNum) >= len(s.stars) {
+			return nil
+		}
+		star := s.stars[starNum]
+		if star == nil || star.Number != starNum {
+			return nil
+		}
+		explored := star.IsExplored(id.PlayerNum)
+		if !explored && (target != nil || !opts.Unexplored) {
+			return nil
+		}
+		end.X, end.Y, end.Label = star.XPos, star.YPos, "Unexplored star"
+		if explored || opts.StarNames {
+			end.Label = star.Name
+		}
+		if level == model.LevelPlan {
+			planet := s.planetAtOrbit(star, int(orbit))
+			if planet == nil {
+				return nil
+			}
+			if explored && planet.Info[id.PlayerNum-1].Explored {
+				end.Label += "/" + star.PlanetNames[orbit]
+			} else if target != nil {
+				return nil
+			}
+		}
+	default:
+		return nil
+	}
+	if target != nil {
+		end.Label = strings.TrimSpace(fmt.Sprintf("Ship #%d %s", target.Number, target.Name))
+	}
+	if (end.X == sh.XPos && end.Y == sh.YPos) || math.IsNaN(end.X) || math.IsNaN(end.Y) || math.IsInf(end.X, 0) || math.IsInf(end.Y, 0) {
+		return nil
+	}
+	return &end
 }
 
 func (s *State) exploredStar(id gbnet.Identity, number int) (*model.Star, error) {

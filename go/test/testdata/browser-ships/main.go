@@ -63,13 +63,14 @@ func main() {
 	check(s.PutPlanet(planet))
 	sh.Number, sh.Name, sh.Docked, sh.Speed = 4, "Far Scout", false, 2
 	sh.WhatOrbits, sh.WhatDest, sh.XPos, sh.YPos = model.LevelUniv, model.LevelStar, 14200.25, -12700.5
+	if sd.NumStars != 2 || home.StOrbits > 1 {
+		log.Fatal("expected two stars")
+	}
+	sh.DestStar = 1 - home.StOrbits
 	if probes {
 		// Place the deep-space scout just outside its target's center so a
 		// single real segment discovers the other star in this two-star fixture.
-		if sd.NumStars != 2 || home.StOrbits > 1 {
-			log.Fatal("expected two stars")
-		}
-		other, err := s.GetStar(1 - home.StOrbits)
+		other, err := s.GetStar(sh.DestStar)
 		check(err)
 		if other == nil || other.IsExplored(r.PlayerNum) {
 			log.Fatal("expected an unexplored scout target")

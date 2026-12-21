@@ -67,13 +67,40 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     if (process.env.GB_SHIP_CHART_SCREENSHOT) await page.locator(".universe-map").screenshot({path: process.env.GB_SHIP_CHART_SCREENSHOT});
     await page.getByRole("button",{name:"Zoom in",exact:true}).click();
     const refreshed = await commandRead("who", url + "/api/v1/me/systems");
-    const {navigation: scout, ...scoutIdentity} = refreshed.interstellar[0];
+    const {navigation: scout, destination, ...scoutIdentity} = refreshed.interstellar[0];
     assert.equal(refreshed.interstellar.length, 1);
+    const outer = refreshed.unexplored[0];
+    assert.deepEqual(destination, {label:outer.name, x:outer.x, y:outer.y});
+    const route = page.locator(".ship-routes g");
+    const description = label => deep.getByText("Destination: " + label, {exact:false});
+    await description(outer.name).waitFor();
+    const outerDot = page.getByRole("button", {name:`Inspect ${outer.name}, unexplored, at ${outer.x}, ${outer.y}`});
+    async function checkRouteAlignment(endMarker) {
+      const [start, end] = await route.evaluate(group => {
+        const [a,b] = group.querySelectorAll("line");
+        const screenPoint = (x,y) => {
+          const p = new DOMPoint(x.baseVal.value, y.baseVal.value).matrixTransform(a.getScreenCTM());
+          return [p.x,p.y];
+        };
+        return [screenPoint(a.x1,a.y1), screenPoint(b.x2,b.y2)];
+      });
+      for (const [xy, marker] of [[start,page.locator(".space-marker")], [end,endMarker]]) {
+        const box = await marker.boundingBox();
+        assert.ok(box && Math.abs(xy[0]-box.x-box.width/2)<1 && Math.abs(xy[1]-box.y-box.height/2)<1,
+          "route endpoint stays centered on its plotted marker");
+      }
+      assert.equal(await route.locator("line").first().getAttribute("marker-end"), "url(#route-arrow)");
+      assert.equal(await route.evaluate(el => getComputedStyle(el).pointerEvents), "none");
+    }
+    await checkRouteAlignment(outerDot);
+    await page.locator(".star-field").evaluate(el => el.scrollBy(31,18));
+    await checkRouteAlignment(outerDot);
     assert.equal(scout.speed, 2);
     assert.match(scout.key, /^[A-Z2-7]{26,64}$/);
     assert.deepEqual(scoutIdentity, {number:4,name:"Far Scout",type:"Shuttle",x:14200.25,y:-12700.5});
     assert.equal(await page.getByLabel("Zoom level").textContent(), "2×");
     await page.getByRole("button",{name:"Fit map",exact:true}).click();
+    await checkRouteAlignment(outerDot);
     const all = [...refreshed.stars, ...refreshed.unexplored, ...refreshed.interstellar];
     const xs=all.map(p=>p.x), ys=all.map(p=>p.y);
     const x0=Math.min(...xs), x1=Math.max(...xs), y0=Math.min(...ys), y1=Math.max(...ys);
@@ -84,10 +111,19 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     const navigation = page.getByRole("region", {name:"Ship navigation"});
     const response = page.getByRole("region", {name:"Map order response"});
     const draft = panel.getByLabel("GB command");
+    const chartPath = url + "/api/v1/me/systems";
+    assert.equal(await route.getAttribute("data-selected"), "false");
+    assert.equal((await commandRead("order #4 speed 0", chartPath)).interstellar[0].destination, undefined);
+    await route.waitFor({state:"detached"});
+    assert.equal(await description(outer.name).count(), 0);
+    await commandRead("order #4 speed 2", chartPath);
+    await description(outer.name).waitFor();
     await draft.fill("survey");
     await page.locator(".space-marker").focus();
     await page.locator(".space-marker").press("Enter");
     assert.equal(await deep.getByRole("button").getAttribute("aria-pressed"), "true");
+    assert.equal(await route.getAttribute("data-selected"), "true");
+    assert.equal(await route.evaluate(el => getComputedStyle(el).strokeDasharray), "none");
     const star = String(placement.home_star);
     const source = star + "/" + (placement.home_planet + 1);
     const targetOrbit = placement.home_planet === 0 ? 2 : 1;
@@ -123,9 +159,29 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     await review("destination");
     assert.deepEqual(orders, []);
     await confirm("destination", chartURL, /#4 destination .*speed 2/);
+    const homeStar = refreshed.stars.find(st => st.id === placement.home_star);
+    await description(homeStar.name).waitFor();
+    await checkRouteAlignment(page.getByRole("button", {name:`Open ${homeStar.name} at ${homeStar.x}, ${homeStar.y}`}));
     assert.equal(await navigation.getByRole("button",{name:"Review start at speed 1"}).count(), 0);
     await page.getByRole("button",{name:/^Open .* system$/}).click();
     await navigation.getByText(/#4 Far Scout/).waitFor();
+    const scopePath = panel.getByLabel("Command scope and action points").locator("code");
+    const homeName = refreshed.stars.find(s => s.id === placement.home_star).name;
+    await scopePath.getByText("/" + homeName, {exact:true}).waitFor();
+    assert.equal(await draft.inputValue(), "survey");
+    await commandRead("map", systemURL);
+    assert.ok((await panel.getByRole("log").textContent()).includes("Star /" + homeName + " —"));
+    await commandRead("cs #3", systemURL);
+    await panel.getByLabel("Command scope and action points").getByText("ship", {exact:true}).waitFor();
+    const manualScope = await scopePath.textContent();
+    const reread = page.waitForResponse(systemURL);
+    await page.getByRole("button", {name:"Refresh", exact:true}).click();
+    await reread;
+    await page.getByRole("group", {name:"Planet orbits"}).waitFor();
+    await panel.getByText("Ready for a command.", {exact:true}).waitFor();
+    assert.equal(await scopePath.textContent(), manualScope);
+    assert.deepEqual(frames.filter(line => line.startsWith("cs #star:")), ["cs #star:" + star]);
+    await draft.fill("survey");
     await navigation.getByLabel("Map destination").selectOption(target);
     await review("destination");
     await confirm("destination", systemURL, /#4 destination .*speed 2/);
@@ -379,5 +435,8 @@ async function checkProbeOrders({page, url, placement, orders, frames, ctl}) {
     "order #4 map " + star.id + " explore off",
   ]);
   assert.notEqual(orders[2].split(" ").at(-1), orders[3].split(" ").at(-1));
-  assert.deepEqual(frames.slice(preOrdersFrames), orders, "no other gameplay command frames were sent");
+  assert.deepEqual(frames.slice(preOrdersFrames), [
+    ...orders.slice(0, 2), "cs #star:" + placement.home_star, ...orders.slice(2, 5),
+    "cs #star:" + star.id, ...orders.slice(5), "cs #star:" + placement.home_star,
+  ], "one scope change per system entry, and only the confirmed ship orders");
 }

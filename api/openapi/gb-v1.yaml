@@ -628,6 +628,12 @@
             "in": "header"
           },
           {
+            "name": "X-GB-Ship-Routes",
+            "in": "header",
+            "description": "With map ships, include a visible waypoint for an active interstellar destination order. Planet orders point to the enclosing star.",
+            "schema": { "type": "string", "enum": ["1"] }
+          },
+          {
             "name": "X-GB-Unexplored-Names",
             "description": "With X-GB-Unexplored-Positions: 1, send 1 to include a name for local inspection. System IDs and details still require exploration.",
             "schema": {
@@ -2866,6 +2872,16 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "destination": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "label": { "type": "string" },
+              "x": { "type": "number" },
+              "y": { "type": "number" }
+            },
+            "required": ["label", "x", "y"]
+          },
           "number": {
             "type": "integer",
             "minimum": 1,

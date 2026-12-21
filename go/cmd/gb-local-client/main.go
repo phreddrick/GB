@@ -203,6 +203,9 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 		if r.Pattern == browserapi.System && r.Header.Get(browserapi.StarOrbitHeader) == "1" {
 			req.Header.Set(browserapi.StarOrbitHeader, "1")
 		}
+		if path == browserapi.Chart && r.Header.Get(browserapi.ShipRoutesHeader) == "1" {
+			req.Header.Set(browserapi.ShipRoutesHeader, "1")
+		}
 		if path == browserapi.Chart && r.Header.Get(browserapi.UnexploredHeader) == "1" {
 			req.Header.Set(browserapi.UnexploredHeader, "1")
 			if r.Header.Get(browserapi.StarNamesHeader) == "1" {

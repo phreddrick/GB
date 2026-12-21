@@ -1,7 +1,7 @@
 package engine
 
 type MapOptions struct {
-	Unexplored, StarNames, OrbitTypes, Ships, Orders, ProbeOrders, ProbeFuel, StarOrbit bool
+	Unexplored, StarNames, OrbitTypes, Ships, Orders, ProbeOrders, ProbeFuel, StarOrbit, ShipRoutes bool
 }
 
 type MapNavigation struct {
@@ -25,7 +25,13 @@ type MapShip struct {
 	Type       string         `json:"type"`
 }
 
+type RouteEndpoint struct {
+	StarPosition
+	Label string `json:"label"`
+}
+
 type InterstellarShip struct {
+	Destination *RouteEndpoint `json:"destination,omitempty"`
 	MapShip
 	StarPosition
 }

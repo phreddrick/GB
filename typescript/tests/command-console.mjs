@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter, once } from "node:events";
 
 const consoleRegion = page => page.getByRole("region", { name: "Command console" });
 
@@ -274,9 +275,9 @@ async function checkShipTypes(page, dialog, olderServer = false) {
   }
 }
 
-export async function checkConsoleSurvey(page, prior) {
+export async function checkConsoleSurvey(page, prior, star) {
   assert.equal(await consoleRegion(page).getByRole("log").textContent(), prior);
-  assert.equal(await consoleRegion(page).getByLabel("Command scope and action points").locator("code").textContent(), "/");
+  assert.equal(await consoleRegion(page).getByLabel("Command scope and action points").locator("code").textContent(), "/" + star);
   assert.equal(await run(page, "survey"), prior + "Scope must be a planet to survey.\n");
   await page.getByRole("button", { name: "Back to home system" }).click();
   await page.getByText("Homeworld", { exact: true }).waitFor();
@@ -403,6 +404,95 @@ export async function checkConsoleFeedback(t, browser, url, player) {
     await page.getByLabel("Governor password", {exact:true}).fill(player.passwords[1]);
     await page.getByRole("button", {name:"Sign in",exact:true}).click();
   }
+  await t.test("system entry follows the latest displayed map and serializes with console commands", async () => {
+    const page = await browser.newPage();
+    try {
+      let socket;
+      const lines = [];
+      const wire = new EventEmitter();
+      const nextLine = () => once(wire, "line", {signal:AbortSignal.timeout(5000)});
+      const done = () => socket.send(Buffer.alloc(0));
+      await page.routeWebSocket("**/api/v1/me/console", ws => {
+        socket = ws;
+        ws.onMessage(() => { done(); ws.onMessage(line => { lines.push(line); wire.emit("line",line); }); });
+      });
+      const stars = [{id:0,name:"Solis",x:10,y:10}, {id:1,name:"Sol",x:20,y:20}];
+      await page.route("**/api/v1/me/systems", route => route.fulfill({json:{stars}}));
+      await page.route(/\/api\/v1\/me\/systems\/[01]$/, route => {
+        const id = Number(route.request().url().at(-1));
+        return route.fulfill({json:{id,name:stars[id].name,planets:[]}});
+      });
+      await signIn(page);
+      const panel = consoleRegion(page);
+      const ready = () => panel.getByText("Ready for a command.", {exact:true}).waitFor();
+      const input = panel.getByLabel("GB command");
+      const open = async index => {
+        await page.getByRole("navigation",{name:"Signed-in views"}).getByRole("button",{name:"Universe"}).click();
+        await page.getByRole("button",{name:`Open ${stars[index].name} at ${stars[index].x}, ${stars[index].y}`}).click();
+        await page.getByRole("region",{name:stars[index].name,exact:true}).waitFor();
+      };
+      await ready();
+      await input.fill("who");
+      await input.press("Enter");
+      await panel.getByText("Waiting for the server…").waitFor();
+      await input.fill("draft");
+      await open(0);
+      await open(1);
+      assert.deepEqual(lines, ["who"]);
+      const first = nextLine();
+      done();
+      assert.deepEqual(await first, ["cs #star:1"]);
+      await panel.getByText("Setting command scope to the displayed system…").waitFor();
+      // Stale replies may finish after the user opens a different system.
+      await open(0);
+      await input.press("Enter");
+      assert.deepEqual(lines, ["who", "cs #star:1"]);
+      const latest = nextLine();
+      socket.send("cs: bad scope.\n");
+      done();
+      await panel.getByRole("log").getByText("cs: bad scope.").waitFor();
+      await panel.getByText("Setting command scope to the displayed system…").waitFor();
+      assert.deepEqual(await latest, ["cs #star:0"]);
+      assert.deepEqual(lines, ["who", "cs #star:1", "cs #star:0"]);
+      assert.equal(await panel.getByRole("alert").count(),0);
+      socket.send("cs: system unavailable.\n");
+      done();
+      await panel.getByRole("alert").getByText(/Could not confirm command scope for Solis/).waitFor();
+      await ready();
+      assert.equal(await input.inputValue(),"draft");
+      await input.press("ArrowUp");
+      assert.equal(await input.inputValue(),"who");
+      await input.press("ArrowDown");
+      await page.getByRole("button",{name:"Refresh",exact:true}).click();
+      await page.getByRole("region",{name:"Solis",exact:true}).waitFor();
+      await ready();
+      assert.deepEqual(lines, ["who", "cs #star:1", "cs #star:0"]);
+      // A requested system that never opens must not acquire console scope.
+      const universe = page.getByRole("navigation",{name:"Signed-in views"}).getByRole("button",{name:"Universe"});
+      await universe.click();
+      await page.route("**/api/v1/me/systems/1", route => route.fulfill({status:404}), {times:1});
+      await page.getByRole("button",{name:"Open Sol at 20, 20"}).click();
+      await page.getByText("This system is no longer visible.").waitFor();
+      assert.deepEqual(lines, ["who", "cs #star:1", "cs #star:0"]);
+
+      const outstanding = nextLine();
+      await open(0);
+      assert.deepEqual(await outstanding, ["cs #star:0"]);
+      socket.close({code:1012});
+      await panel.getByText("Disconnected. Sign in again to reconnect.",{exact:true}).waitFor();
+      await open(1);
+      assert.equal(lines.length, 4);
+      await page.getByRole("button",{name:"Sign out"}).click();
+      await signIn(page);
+      await ready();
+      assert.equal(lines.length, 4, "a fresh login must not replay the old visit");
+      const newVisit = nextLine();
+      await open(1);
+      assert.deepEqual(await newVisit, ["cs #star:1"]);
+      done();
+      await ready();
+    } finally { await page.close(); }
+  });
   for (const stage of ["before welcome", "idle after welcome"]) {
     await t.test("disconnect " + stage + " reports no uncertain command", async () => {
       const page = await browser.newPage();
