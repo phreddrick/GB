@@ -16,7 +16,12 @@ import (
 
 func surfaceLandFixture(t *testing.T, ap uint8, governor int) *factoryFixture {
 	t.Helper()
-	f := surfaceLaunchFixture(t, false, false, true, ap)
+	return surfaceLandHullFixture(t, model.StypeShuttle, ap, governor)
+}
+
+func surfaceLandHullFixture(t *testing.T, kind model.ShipType, ap uint8, governor int) *factoryFixture {
+	t.Helper()
+	f := surfaceLaunchHullFixture(t, kind, false, false, true, ap)
 	onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
 		s := f.state
 		s.cfg.Defense = true
@@ -35,7 +40,16 @@ func surfaceLandFixture(t *testing.T, ap uint8, governor int) *factoryFixture {
 }
 
 func TestCR17SurfaceLandImmediateLaunch(t *testing.T) {
-	f := surfaceLandFixture(t, 5, 1)
+	for _, kind := range []model.ShipType{model.StypeShuttle, model.OtypeProbe} {
+		t.Run(model.ShipNames[kind], func(t *testing.T) {
+			checkSurfaceLandImmediateLaunch(t, kind)
+		})
+	}
+}
+
+func checkSurfaceLandImmediateLaunch(t *testing.T, kind model.ShipType) {
+	t.Helper()
+	f := surfaceLandHullFixture(t, kind, 5, 1)
 	assertActorStoreAgreement(t, f.actorEnrollmentFixture)
 	before, records := surfaceSaved(t, f), factoryBuildRecords(t, f)
 	want := landExpected(t, f, before, 0, 0, records)
@@ -414,9 +428,18 @@ func TestCR17SurfaceLandConflictsAndOutcomes(t *testing.T) {
 
 func TestCR17SurfaceLandCrash(t *testing.T) {
 	t.Parallel()
+	for _, kind := range []model.ShipType{model.StypeShuttle, model.OtypeProbe} {
+		t.Run(model.ShipNames[kind], func(t *testing.T) {
+			checkSurfaceLandCrash(t, kind)
+		})
+	}
+}
+
+func checkSurfaceLandCrash(t *testing.T, kind model.ShipType) {
+	t.Helper()
 	for _, point := range []string{"before", "write:1", "write:2", "before-commit", "after-commit", "preinstall", "installed"} {
 		t.Run(point, func(t *testing.T) {
-			f := surfaceLandFixture(t, 5, 0)
+			f := surfaceLandHullFixture(t, kind, 5, 0)
 			if err := f.state.Stop(ctxT(t, 10*time.Second)); err != nil {
 				t.Fatal(err)
 			}

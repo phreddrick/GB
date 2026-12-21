@@ -5,7 +5,7 @@ import (
 	"github.com/phreddrick/GB/go/internal/config"
 )
 
-// CommitSurfaceLand writes the settled Shuttle and its star AP together. The
+// CommitSurfaceLand writes the settled ship and its star AP together. The
 // unchanged planet, orbit, physical membership and relevant races are checked
 // in the same transaction. No allocator or RNG participates.
 func (s *Store) CommitSurfaceLand(in commandrules.SurfaceLand, cfg *config.Config) (CommandOutcome, error) {
