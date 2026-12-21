@@ -152,6 +152,8 @@ export async function checkSurveyTiles(page, homeURL, survey) {
   assert.deepEqual(new Set(symbols), new Set(palette.map(c => c.symbol)));
   await page.emulateMedia({ forcedColors: "none" });
   await page.keyboard.press("Tab");
+  assert.ok(await page.getByRole("button", {name:"Build ship", exact:true}).evaluate(el => el === document.activeElement));
+  await page.keyboard.press("Tab");
   assert.ok(await summary.evaluate(el => el === document.activeElement && el.matches(":focus-visible")));
   await page.keyboard.press("Enter");
   await table.waitFor();

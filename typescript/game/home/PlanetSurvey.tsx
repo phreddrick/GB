@@ -33,7 +33,7 @@ export function surfaceFleetOrigin(survey: Survey) {
   return "surface:" + survey.system + "/" + survey.orbit;
 }
 
-export function PlanetSurvey({ survey, fleet }: { survey: Survey; fleet: FleetSelection }) {
+export function PlanetSurvey({ survey, fleet, onBuild }: { survey: Survey; fleet: FleetSelection; onBuild: (x: number, y: number) => void }) {
   const { width, height, sectors, holdings, ships } = survey;
   const [filter, setFilter] = useState(sectors.some(c => c.controlled) ? "controlled" : "all");
   const [selected, setSelected] = useState<number>();
@@ -93,6 +93,7 @@ export function PlanetSurvey({ survey, fleet }: { survey: Survey; fleet: FleetSe
           <p><strong>Sector {cell.x}, {cell.y} · {tileKey[cell.terrain][1]}</strong><br/>
             {cell.controlled ? "Controlled by you" : "Outside your control"} · {shipNames(selected) || "No visible landed ships"}
             {cell.civilian_population !== undefined && <><br/><span>Civilians: {cell.civilian_population.toLocaleString()}</span></>}</p>}</div>
+        {cell?.controlled && <button type="button" onClick={() => onBuild(cell.x, cell.y)}>Build ship</button>}
         <ul className="surface-key" aria-label="Surface legend">{legend.map(kind =>
           <li key={kind}><Tile kind={kind}/>{tileKey[kind][1]}</li>)}
           <li><Tile kind="land" controlled/>Your control</li><li><Tile kind="land" count={1}/>Landed ships</li>

@@ -1031,7 +1031,7 @@
     "/api/v1/me/help/{topic}": {
       "get": {
         "operationId": "getBrowserHelpTopic",
-        "description": "One available command with optional local notes, or the general player-buildable ship catalog at ship-types. The catalog is independent of the signed-in player's technology and current construction site.",
+        "description": "One available command with optional local notes, or the player-buildable ship catalog at ship-types and its direct surface subset at planet-build-types. The catalog is independent of the signed-in player's technology and current construction site.",
         "security": [
           {
             "playerBearer": []
@@ -1044,7 +1044,7 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^([a-z]{1,32}|ship-types)$"
+              "pattern": "^([a-z]{1,32}|ship-types|planet-build-types)$"
             }
           }
         ],
@@ -2834,7 +2834,7 @@
             ]
           },
           "ship_types": {
-            "description": "Returned only for ship-types. Case-sensitive construction letters and canonical display names.",
+            "description": "Returned for ship-types and planet-build-types. Case-sensitive construction letters and canonical display names.",
             "type": "array",
             "minItems": 1,
             "maxItems": 64,

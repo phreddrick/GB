@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import type { components } from "../../shared/contract";
 import { shipLabel } from "./ship-label";
 
@@ -54,16 +54,17 @@ function ShipRoutes({ ships, bounds, selected }: { ships: NonNullable<Chart["int
   </svg>;
 }
 
-function worldCenter(field: HTMLElement, plane: HTMLElement, bounds: Bounds): Point {
-  const left = (field.scrollLeft + field.clientWidth / 2) / plane.offsetWidth;
-  const top = (field.scrollTop + field.clientHeight / 2) / plane.offsetHeight;
+function worldAt(field: HTMLElement, plane: HTMLElement, bounds: Bounds,
+  screen: Point = {x: field.clientWidth / 2, y: field.clientHeight / 2}): Point {
+  const left = (field.scrollLeft + screen.x) / plane.offsetWidth;
+  const top = (field.scrollTop + screen.y) / plane.offsetHeight;
   return { x: bounds.x + (left - .5) * 200 * bounds.extent, y: bounds.y - (top - .5) * 100 * bounds.extent };
 }
 
-function centerOn(field: HTMLElement, plane: HTMLElement, point: Point, bounds: Bounds) {
+function anchorAt(field: HTMLElement, plane: HTMLElement, point: Point, bounds: Bounds,
+  screen: Point = {x: field.clientWidth / 2, y: field.clientHeight / 2}) {
   const { left, top } = position(point, bounds);
-  field.scrollTo(plane.offsetWidth * left / 100 - field.clientWidth / 2,
-    plane.offsetHeight * top / 100 - field.clientHeight / 2);
+  field.scrollTo(plane.offsetWidth * left / 100 - screen.x, plane.offsetHeight * top / 100 - screen.y);
 }
 
 function StarChart({ chart, bounds, open, fleet }: { chart: Chart; fleet: FleetSelection; bounds: Bounds; open: (id: number) => void }) {
@@ -78,18 +79,41 @@ function StarChart({ chart, bounds, open, fleet }: { chart: Chart; fleet: FleetS
   const selectedKey = explored ? String(explored.id) : star && inspectionKey(star);
   if (selection !== selectedKey) setSelection(selectedKey);
   const [zoom, setZoom] = useState(1);
+  // Several wheel events can arrive before React lays out the new scale.
+  const requestedZoom = useRef(1);
   const field = useRef<HTMLDivElement>(null);
   const plane = useRef<HTMLDivElement>(null);
   const previousBounds = useRef(bounds);
-  const zoomAnchor = useRef<Point | null>(null);
+  const zoomAnchor = useRef<{ world: Point; screen?: Point } | null>(null);
   const drag = useRef<{ id: number; x: number; y: number; left: number; top: number } | null>(null);
   const dragged = useRef(false);
 
-  function changeZoom(next: number) {
-    if (!field.current || !plane.current) return;
-    zoomAnchor.current = zoom === 1 && star ? star : worldCenter(field.current, plane.current, bounds);
+  function changeZoom(next: number, screen?: Point) {
+    next = Math.max(1, Math.min(maxZoom, next));
+    if (!field.current || !plane.current || next === requestedZoom.current) return;
+    requestedZoom.current = next;
+    const world = !screen && zoom === 1 && star ? star : worldAt(field.current, plane.current, bounds, screen);
+    zoomAnchor.current = next === zoom ? null : { world, screen };
     setZoom(next);
   }
+
+  const wheelZoom = useEffectEvent((event: WheelEvent) => {
+    if (!event.ctrlKey || event.deltaY === 0 || !field.current) return;
+    event.preventDefault();
+    const rect = field.current.getBoundingClientRect();
+    const screen = {x: event.clientX - rect.left - field.current.clientLeft, y: event.clientY - rect.top - field.current.clientTop};
+    // A mouse detent (typically 100–120 pixels, or line/page units) moves
+    // one octave. Trackpad pinch events contribute fractions of that step.
+    const steps = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL
+      ? Math.max(-1, Math.min(1, event.deltaY / 100)) : Math.sign(event.deltaY);
+    changeZoom(requestedZoom.current * 2 ** -steps, screen);
+  });
+  useEffect(() => {
+    const viewport = field.current;
+    function onWheel(event: WheelEvent) { wheelZoom(event); }
+    viewport?.addEventListener("wheel", onWheel, {passive: false});
+    return () => viewport?.removeEventListener("wheel", onWheel);
+  }, []);
 
   // On a new actor snapshot keep looking at the same world location, even
   // when a moving ship changes the fitted bounds. Native scroll limits clamp
@@ -97,8 +121,8 @@ function StarChart({ chart, bounds, open, fleet }: { chart: Chart; fleet: FleetS
   useLayoutEffect(() => {
     const viewport = field.current!, surface = plane.current!;
     if (zoom > 1) {
-      const center = zoomAnchor.current ?? worldCenter(viewport, surface, previousBounds.current);
-      centerOn(viewport, surface, center, bounds);
+      const anchor = zoomAnchor.current ?? {world: worldAt(viewport, surface, previousBounds.current)};
+      anchorAt(viewport, surface, anchor.world, bounds, anchor.screen);
     } else {
       viewport.scrollTo(0, 0);
     }
@@ -127,11 +151,11 @@ function StarChart({ chart, bounds, open, fleet }: { chart: Chart; fleet: FleetS
   return <>
     <div className="universe-zoom" role="group" aria-label="Map zoom">
       <button type="button" onClick={() => changeZoom(zoom / 2)} disabled={zoom === 1}>Zoom out</button>
-      <output aria-label="Zoom level">{zoom}×</output>
+      <output aria-label="Zoom level">{Number(zoom.toFixed(2))}×</output>
       <button type="button" onClick={() => changeZoom(zoom * 2)} disabled={zoom === maxZoom}>Zoom in</button>
       <button type="button" onClick={() => changeZoom(1)} disabled={zoom === 1}>Fit map</button>
     </div>
-    {zoom > 1 && <p className="map-pan-hint" id="map-pan-hint">Drag to pan, or focus the chart and use the arrow keys.</p>}
+    <p className="map-pan-hint" id="map-pan-hint">Hold Ctrl and scroll to zoom.{zoom > 1 && " Drag to pan, or focus the chart and use the arrow keys."}</p>
     <div className="universe-window">
       <div className="star-field" role="group" aria-label="Star positions" ref={field}
         tabIndex={zoom > 1 ? 0 : undefined} aria-describedby={zoom > 1 ? "map-pan-hint" : undefined}
@@ -175,7 +199,7 @@ function StarChart({ chart, bounds, open, fleet }: { chart: Chart; fleet: FleetS
       const selected = stars.find(s => String(s.id) === key) ?? namedDots.find(s => inspectionKey(s) === key);
       if (!selected) return;
       setSelection(key);
-      if (zoom > 1) centerOn(field.current!, plane.current!, selected, bounds);
+      if (zoom > 1) anchorAt(field.current!, plane.current!, selected, bounds);
     }}>
       {stars.map(s => <option key={s.id} value={s.id}>{s.name} ({s.x}, {s.y})</option>)}
       {namedDots.length > 0 && <optgroup label="Unexplored">{namedDots.map(s =>

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -138,6 +139,35 @@ func TestPlanetSurfaceProbeBatchAccounting(t *testing.T) {
 			}
 			assertActorStoreAgreement(t, f.actorEnrollmentFixture)
 		})
+	}
+}
+
+func TestBrowserBuildRequiresTheConfirmedPlanet(t *testing.T) {
+	f := newSurfaceConstructionFixture(t)
+	before := factoryBuildRecords(t, f)
+	onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
+		req := &mapOrderResponder{}
+		f.state.cmdBuild(1, 0, []string{":", "6,2", "#planet:999/1"}, req)
+		if req.text() != "Build refused: command scope no longer matches the selected planet.\n" {
+			t.Fatal(req.text())
+		}
+	})
+	if after := factoryBuildRecords(t, f); !reflect.DeepEqual(before, after) {
+		t.Fatal("wrong planet changed persistent records")
+	}
+	onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
+		f.state.stars[f.star].SetExplored(1)
+		f.state.planets[f.star][f.planet].Info[0].Explored = true
+		req := &mapOrderResponder{}
+		target := "#planet:" + strconv.Itoa(int(f.star)) + "/" + strconv.Itoa(int(f.planet)+1)
+		f.state.cmdBuild(1, 0, []string{":", "6,2", target}, req)
+		if req.text() != "" {
+			t.Fatal(req.text())
+		}
+	})
+	built := f.snapshot(t)
+	if built.StoredShip == nil || built.StoredPlanet.Ships != 7 || built.StoredShip.Type != model.OtypeProbe {
+		t.Fatal("confirmed sector build did not persist a Probe")
 	}
 }
 

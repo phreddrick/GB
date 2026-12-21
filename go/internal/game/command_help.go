@@ -215,8 +215,8 @@ func (s *State) BrowserHelp(ctx context.Context, id net.Identity, name string) (
 			return engine.BrowserHelp{}, err
 		}
 		v := engine.BrowserHelp{Commands: []string{}}
-		if name == browserapi.ShipTypesTopic {
-			v.ShipTypes = browserShipTypes()
+		if name == browserapi.ShipTypesTopic || name == browserapi.PlanetBuildTypesTopic {
+			v.ShipTypes = browserShipTypes(name == browserapi.PlanetBuildTypesTopic)
 			return v, nil
 		}
 		// God accounts cannot acquire a browser command ticket.
