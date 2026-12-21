@@ -131,39 +131,25 @@ func TestProbeFuelReturnSurveyAndManualRefuel(t *testing.T) {
 		t.Fatalf("missing or duplicate diversion notices: %q", all)
 	}
 
-	autoProbeCommand(t, state, 1, 1, "cs /Cache/Target")
-	autoProbeCommand(t, state, 1, 1, "land #11 0,0")
-	if sh := savedAutoProbe(t, store, 11); !sh.Alive || !sh.Docked || sh.Fuel >= waiting.Fuel {
-		t.Fatalf("reserved fuel did not permit normal manual landing: %+v", sh)
-	}
-	before := digest(t, store)
-	var actorAP uint8
-	onActor(t, state, func() { actorAP = state.stars[0].AP[0] })
-	if reply := autoProbeCommand(t, state, 1, 1, "load #11 f 5"); !strings.Contains(reply, "Fuel transfer deferred") {
-		t.Fatalf("landing must cause the #151 transient fuel deferral: %s", reply)
-	}
-	if got := digest(t, store); got != before {
-		t.Fatal("the refused fuel transfer changed the durable world")
-	}
-	onActor(t, state, func() {
-		if state.stars[0].AP[0] != actorAP {
-			t.Error("the refused transfer charged actor AP")
-		}
-	})
-	nextProbeFuelTurn(t, state)
-	// Set a two-AP balance after the persist barrier, so load and launch
-	// each take one and the explicit restart runs with zero remaining.
+	// Three AP cover landing, loading and launching in the same turn. The
+	// explicit exploration restart below must also work at zero AP.
 	onActor(t, state, func() {
 		st := state.stars[0]
-		st.AP[0] = 2
+		st.AP[0] = 3
 		if err := store.PutStar(st); err != nil {
 			t.Error(err)
 		}
 	})
+	autoProbeCommand(t, state, 1, 1, "cs /Cache/Target")
+	autoProbeCommand(t, state, 1, 1, "land #11 0,0")
+	if sh := savedAutoProbe(t, store, 11); !sh.Alive || !sh.Docked || sh.Fuel >= waiting.Fuel ||
+		sh.ProbeOrder != waiting.ProbeOrder || savedProbeStar(t, store, 0).AP[0] != 2 {
+		t.Fatalf("landing did not durably use reserved fuel and one AP while preserving the refuel order: %+v", sh)
+	}
 	landed := savedAutoProbe(t, store, 11)
 	stock := savedProbePlanet(t, store, 0, 0).Info[0].Fuel
 	if reply := autoProbeCommand(t, state, 1, 1, "load #11 f 5"); strings.Contains(reply, "deferred") {
-		t.Fatalf("a persisted landing should allow loading: %s", reply)
+		t.Fatalf("atomic landing should allow immediate loading: %s", reply)
 	}
 	if sh := savedAutoProbe(t, store, 11); sh.Fuel != landed.Fuel+5 ||
 		math.Abs(sh.Mass-(landed.Mass+5*state.cfg.MassFuel)) > 1e-10 ||
@@ -171,7 +157,7 @@ func TestProbeFuelReturnSurveyAndManualRefuel(t *testing.T) {
 		t.Fatalf("loading did not atomically transfer five fuel and charge one stellar AP: %+v", sh)
 	}
 	autoProbeCommand(t, state, 1, 1, "launch #11")
-	if sh := savedAutoProbe(t, store, 11); sh.Docked {
+	if sh := savedAutoProbe(t, store, 11); sh.Docked || savedProbeStar(t, store, 0).AP[0] != 0 {
 		t.Fatalf("failed manual launch: %+v", sh)
 	}
 	onActor(t, state, func() {

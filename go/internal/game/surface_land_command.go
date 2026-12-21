@@ -29,7 +29,7 @@ func (s *State) handleSurfaceLand(p, g int, args []string, sess net.Responder) b
 	}
 
 	sh := s.ships[uint32(number)]
-	if sh == nil || !sh.Alive || int(sh.Owner) != p || sh.Type != model.StypeShuttle ||
+	if sh == nil || !sh.Alive || int(sh.Owner) != p || !commandrules.SupportsSurfaceLand(sh.Type) ||
 		sh.WhatOrbits != model.LevelPlan || sh.Docked || sh.Ships != 0 || sh.Hanger != 0 || sh.Damage != 0 {
 		return false
 	}

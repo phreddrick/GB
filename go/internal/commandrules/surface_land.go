@@ -10,8 +10,8 @@ import (
 
 var ErrSurfaceLandInput = errors.New("inconsistent or ineligible surface landing")
 
-// SurfaceLand is one ordinary, undamaged Shuttle landing without defensive
-// fire or a crash. Race slots relevant to defense or the sector warning are
+// SurfaceLand is one ordinary, undamaged Shuttle or Space Probe landing
+// without defensive fire or a crash. Race slots relevant to defense or the sector warning are
 // supplied as witnesses, including nil for an absent race.
 type SurfaceLand struct {
 	Player, Governor int
@@ -50,6 +50,11 @@ func LandingRaceIDs(in SurfaceLand, defense bool) []int {
 	return ids
 }
 
+// SupportsSurfaceLand reports which hulls share the checked surface landing.
+func SupportsSurfaceLand(kind model.ShipType) bool {
+	return kind == model.StypeShuttle || kind == model.OtypeProbe
+}
+
 func PlanSurfaceLand(in SurfaceLand, cfg *config.Config) (SurfaceLandChange, error) {
 	bad := ErrSurfaceLandInput
 	var out SurfaceLandChange
@@ -69,7 +74,7 @@ func PlanSurfaceLand(in SurfaceLand, cfg *config.Config) (SurfaceLandChange, err
 			break
 		}
 	}
-	if sh == nil || !sh.Alive || int(sh.Owner) != in.Player || sh.Type != model.StypeShuttle ||
+	if sh == nil || !sh.Alive || int(sh.Owner) != in.Player || !SupportsSurfaceLand(sh.Type) ||
 		sh.Docked || sh.Ships != 0 || sh.Hanger != 0 || sh.Damage != 0 || sh.WhatDest > model.LevelShip ||
 		model.Shipdata[sh.Type][model.AbilCanLand] == 0 || model.Shipdata[sh.Type][model.AbilSpeed] == 0 ||
 		sh.Resource > sh.MaxResource || sh.Destruct > sh.MaxDestruct || sh.Fuel > float64(sh.MaxFuel) ||
