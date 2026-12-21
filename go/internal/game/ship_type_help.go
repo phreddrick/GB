@@ -8,11 +8,13 @@ import (
 // Use the canonical build catalog rather than the options of a particular
 // race or builder. A sector supplies bit 1, while playable construction hulls
 // supply the other build paths through their AbilConstruct masks.
-func browserShipTypes() []engine.ShipTypeHelp {
+func browserShipTypes(planetOnly bool) []engine.ShipTypeHelp {
 	var buildMask int64 = 1
-	for _, design := range model.Shipdata {
-		if design[model.AbilProgrammd] != 0 && design[model.AbilGod] == 0 {
-			buildMask |= design[model.AbilConstruct]
+	if !planetOnly {
+		for _, design := range model.Shipdata {
+			if design[model.AbilProgrammd] != 0 && design[model.AbilGod] == 0 {
+				buildMask |= design[model.AbilConstruct]
+			}
 		}
 	}
 	var catalog []engine.ShipTypeHelp

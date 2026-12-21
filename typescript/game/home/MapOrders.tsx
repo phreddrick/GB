@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { isSystemChart, isSystemMap } from "../../shared/validators.js";
 import type { components } from "../../shared/contract";
 import { shipLabel } from "./ship-label";
 
@@ -54,7 +55,8 @@ function ShipDetails({ details }: { details: components["schemas"]["ShipDetails"
   </dl>;
 }
 
-export function MapOrders({ context, ready, status, send }: {
+export function MapOrders({ context, token, endSession, ready, status, send }: {
+  token: RefObject<string>; endSession: (message: string) => void;
   context: MapOrdersContext; ready: boolean; status: string;
   send: (command: string, description: string) => boolean;
 }) {
@@ -62,7 +64,48 @@ export function MapOrders({ context, ready, status, send }: {
   const [review, setReview] = useState<Review>();
   const picker = useRef<HTMLSelectElement>(null);
   const reviewTrigger = useRef<HTMLButtonElement>(null);
-  const target = targets.find(t => t.id === targetId);
+  const [browse, setBrowse] = useState(false);
+  const [systems, setSystems] = useState<components["schemas"]["SystemChart"]["stars"]>();
+  const [systemId, setSystemId] = useState("");
+  const [system, setSystem] = useState<components["schemas"]["SystemMap"]>();
+  const [readError, setReadError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const star = systems?.find(star => String(star.id) === systemId);
+  const remote = star && [{id: systemId, label: star.name + " · Star " + star.id},
+    ...(system && String(system.id) === systemId ? system.planets.flatMap(planet => planet.known ?
+      [{id: systemId + "/" + planet.orbit, label: star.name + " / " + planet.known.name + " · Orbit " + planet.orbit}] : []) : [])];
+  const offered = remote ?? targets;
+  const target = offered.find(t => t.id === targetId);
+  const haveSystems = systems !== undefined;
+  useEffect(() => {
+    if (!browse || (!systemId && haveSystems)) return;
+    const controller = new AbortController();
+    async function read() {
+      setReadError(false);
+      try {
+        const result = await fetch("/api/v1/me/systems" + (systemId ? "/" + systemId : ""), {
+          signal: controller.signal, cache: "no-store", credentials: "omit", redirect: "error",
+          referrerPolicy: "no-referrer", headers: { Authorization: "Bearer " + token.current },
+        });
+        if (controller.signal.aborted) return;
+        if (result.status === 401) { endSession("Session expired or revoked. Sign in again."); return; }
+        if (!result.ok) throw new Error();
+        const data: unknown = await result.json();
+        if (controller.signal.aborted) return;
+        if (systemId) {
+          if (!isSystemMap(data) || String(data.id) !== systemId) throw new Error();
+          setSystem(data);
+        } else {
+          if (!isSystemChart(data) || new Set(data.stars.map(star => star.id)).size !== data.stars.length) throw new Error();
+          setSystems(data.stars);
+        }
+      } catch {
+        if (!controller.signal.aborted) setReadError(true);
+      }
+    }
+    void read();
+    return () => controller.abort();
+  }, [browse, haveSystems, systemId, retry, token, endSession]);
   const navigation = ship.navigation;
   const probe = navigation?.probe;
   const mayReview = ready && !!navigation && !picking && !busy;
@@ -88,17 +131,30 @@ export function MapOrders({ context, ready, status, send }: {
     {atSource && ship.details && <ShipDetails details={ship.details} />}
     <button type="button" className="secondary" onClick={context.clear}>Deselect ship</button>
     {!navigation ? <p>{origin.startsWith("surface:") && location === "In orbit" ? "Open the system map to issue navigation orders." : "This ship is unavailable for map orders."}</p> : <>
+      <button type="button" disabled={picking || !!review} aria-expanded={browse} onClick={() => {
+        setBrowse(!browse);
+        if (browse && systemId) { setSystemId(""); setSystem(undefined); setTarget(""); setReadError(false); }
+      }}>{browse ? "Use current map destinations" : "Browse explored systems"}</button>
+      {browse && <label>Destination system<select value={systemId} disabled={!systems || !!review} onChange={event => {
+        setSystemId(event.target.value); setSystem(undefined); setTarget(""); setReview(undefined); setReadError(false);
+      }}>
+        <option value="">Current map</option>
+        {systems?.map(star => <option key={star.id} value={star.id}>{star.name} · Star {star.id}</option>)}
+      </select></label>}
+      {browse && readError && <p role="alert">Could not load destinations. <button type="button" onClick={() => setRetry(n => n + 1)}>Retry</button></p>}
+      {browse && !readError && (!systems || (systemId && String(system?.id) !== systemId)) && <p role="status">Loading destinations…</p>}
       <label>Map destination<select ref={picker} id="ship-map-destination" value={target?.id ?? ""} onChange={event => {
         setTarget(event.target.value); setReview(undefined);
       }}><option value="">Choose a destination</option>
-        {targets.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+        {offered.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
       </select></label>
       {targets.length > 0 && <button type="button" aria-pressed={picking} onClick={() => {
         setReview(undefined); setPicking(!picking);
+        if (!picking && systemId) { setSystemId(""); setSystem(undefined); setTarget(""); setReadError(false); }
         if (!picking) document.querySelector<HTMLButtonElement>(".map-star, .solar-planet[data-explored=true]")?.focus();
       }}>{picking ? "Cancel map pick" : "Pick destination on map"}</button>}
       {picking && <p role="status">Select an explored marker to choose it as the destination.</p>}
-      <p className="note">Choose a star in Universe or open its system to choose an explored planet.</p>
+      <p className="note">Pick a marker on the current map or browse explored systems.</p>
       {probe && (atSource ? <div role="group" aria-label="Probe automation">
         <p>Last seen automation: {modes[probe.mode]}{probe.mode !== "off" && navigation.speed === 0 && " (paused at speed 0)"}</p>
         {probe.fuel_state === "returning" && <p>Returning for fuel{probe.refuel_at ? " to " + probe.refuel_at : ""}.</p>}

@@ -5,6 +5,7 @@ import { isScopeStatus } from "../../shared/validators.js";
 import { useCommandCompletion } from "./CommandCompletion";
 import { MapOrders, type MapOrdersContext } from "./MapOrders";
 import { CommandHelp } from "./CommandHelp";
+import { SectorBuild, type BuildSite } from "./SectorBuild";
 
 const scopeProtocol = "gb.scope.v1";
 const historyLimit = 50;
@@ -55,6 +56,8 @@ type ConsoleProps = {
   endSession: (reason: string) => void;
   onCommandComplete: () => void;
   orders?: MapOrdersContext;
+  buildSite?: BuildSite;
+  closeBuild: () => void;
   mapPage?: string;
   visit?: MapVisit;
   displayed?: ScopeTarget;
@@ -62,7 +65,7 @@ type ConsoleProps = {
 };
 
 export function CommandConsole({ token, ticket, endSession, maxBytes, unavailable, onCommandComplete,
-  orders, mapPage, visit, displayed, readingMap }: ConsoleProps) {
+  orders, buildSite, closeBuild, mapPage, visit, displayed, readingMap }: ConsoleProps) {
   const notifyComplete = useEffectEvent(onCommandComplete);
   const socket = useRef<WebSocket | null>(null);
   const [phase, setPhase] = useState<Phase>(ticket.current ? "connecting" : unavailable);
@@ -259,9 +262,11 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
     }
   }
   return <>
+    {buildSite && <SectorBuild site={buildSite} token={token} endSession={endSession} close={closeBuild}
+      ready={ready && scope?.scope === "planet" && scope.path === buildSite.path} send={submitCommand} />}
     {orders && <MapOrders key={mapPage + ":" + orders.selection.origin + ":" + orders.selection.ship.number +
       ":" + (orders.selection.ship.navigation?.key ?? "")}
-      context={orders} ready={ready} status={status} send={submitCommand} />}
+      context={orders} token={token} endSession={endSession} ready={ready} status={status} send={submitCommand} />}
     {mapReply && <section className="panel map-order-reply" aria-label="Map order response">
       <h3>{mapReply.order}</h3><pre role="status">{mapReply.text}</pre></section>}
     <section className="panel command-console" aria-labelledby="console-title">

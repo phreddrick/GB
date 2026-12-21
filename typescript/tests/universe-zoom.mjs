@@ -43,6 +43,45 @@ export async function checkUniverseZoom(page, base) {
     await anchorButton.waitFor();
     assert.equal(await level.textContent(), "1×");
     assert.ok(await fit.isDisabled() && await zoomOut.isDisabled());
+    const cursor = await center(twinButton);
+    await page.mouse.move(cursor.x, cursor.y);
+    await page.keyboard.down("Control");
+    try {
+      // Exercise fractional device input on the same off-center star as a mouse detent.
+      const scale = () => field.locator(".star-plane").evaluate(el => parseFloat(el.style.width) / 100);
+      for (const dy of [-2, -3, 1]) {
+        const before = await scale();
+        await page.mouse.wheel(0, dy);
+        await page.waitForFunction(previous => parseFloat(document.querySelector(".star-plane").style.width) / 100 !== previous, before);
+        const after = await scale();
+        assert.ok(dy < 0 ? after > before : after < before);
+        assert.ok(Math.abs(after - before) < 0.05, "fine pinch changes the scale gradually");
+        const anchored = await center(twinButton);
+        assert.ok(Math.abs(anchored.x - cursor.x) < 2 && Math.abs(anchored.y - cursor.y) < 2);
+      }
+      await page.mouse.wheel(0, 120);
+      await page.waitForFunction(() => document.querySelector(".star-plane").style.width === "100%");
+      await page.mouse.wheel(0, -120);
+      await page.waitForFunction(() => document.querySelector("output[aria-label='Zoom level']")?.textContent === "2×");
+      const anchored = await center(twinButton);
+      assert.ok(Math.abs(anchored.x - cursor.x) < 2 && Math.abs(anchored.y - cursor.y) < 2, "wheel zoom retains the point under the cursor");
+      await page.mouse.wheel(0, 120);
+      await page.waitForFunction(() => document.querySelector("output[aria-label='Zoom level']")?.textContent === "1×");
+    } finally {
+      await page.keyboard.up("Control");
+    }
+    // Button steps from a fractional scale must still stop exactly at the upper limit.
+    await page.keyboard.down("Control");
+    try {
+      await page.mouse.wheel(0, -5);
+      await page.waitForFunction(() => parseFloat(document.querySelector(".star-plane").style.width) > 100);
+    } finally {
+      await page.keyboard.up("Control");
+    }
+    for (let i = 0; i < 4; i++) await zoomIn.click();
+    assert.equal(await level.textContent(), "16×");
+    assert.ok(await zoomIn.isDisabled());
+    await fit.click();
     const gap = (await center(twinButton)).x - (await center(anchorButton)).x;
     assert.ok(gap > 0 && gap < 32);
     const initialShip = await center(field.locator(".space-marker"));

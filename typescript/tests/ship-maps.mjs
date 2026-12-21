@@ -65,6 +65,19 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     const scopePath = panel.getByLabel("Command scope and action points").locator("code");
     assert.ok((await panel.getByRole("log").textContent()).includes("=== " + homePath + "  ("));
     assert.equal(await scopePath.textContent(), homePath);
+    const ownedTile = page.getByRole("region", {name:"Surface map"}).locator(".tile-controlled").first();
+    await ownedTile.click();
+    const sector = await ownedTile.getAttribute("data-cell");
+    await page.getByRole("button", {name:"Build ship", exact:true}).click();
+    const build = page.getByRole("dialog", {name:"Build ship"});
+    assert.match(await build.textContent(), new RegExp("Sector " + (Number(sector) % homeSurface.width) + ", " + Math.floor(Number(sector) / homeSurface.width)));
+    const hull = build.getByLabel("Hull type");
+    await hull.selectOption(":");
+    assert.equal(await hull.locator("option[value=s]").count(), 0, "factory-only Shuttle is excluded");
+    assert.ok(await build.getByRole("button", {name:"Confirm build"}).isEnabled());
+    await build.getByRole("button", {name:"Cancel",exact:true}).click();
+    await build.waitFor({state:"hidden"});
+    assert.ok(!frames.some(frame => frame.startsWith("build ")), "cancel did not send a command");
     await commandRead("cs #3", surfaceURL);
     const shipScope = await scopePath.textContent();
     assert.ok(shipScope.endsWith("/#3"));
@@ -212,6 +225,27 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     assert.equal(await scopePath.textContent(), manualScope);
     assert.deepEqual(frames.filter(line => line.startsWith("cs #star:")), ["cs #star:" + star]);
     await draft.fill("survey");
+    const remoteStar = (Number(star) + 1) % 256;
+    await page.route(chartURL, route => route.fulfill({json:{stars:[
+      {id:Number(star),name:homeName,x:0,y:0},
+      {id:remoteStar,name:"Remote",x:10,y:20},
+    ]}}), {times:1});
+    await page.route(chartURL + "/" + remoteStar, route => route.fulfill({json:{
+      id:remoteStar, name:"Remote", planets:[
+        {orbit:1, known:{name:"Known world",type:"earth",x:1,y:2}},
+        {orbit:2, known:null},
+      ],
+    }}), {times:1});
+    await navigation.getByRole("button",{name:"Browse explored systems"}).click();
+    await navigation.getByLabel("Destination system").selectOption(String(remoteStar));
+    await navigation.getByLabel("Map destination").selectOption(remoteStar + "/1");
+    assert.deepEqual(await navigation.getByLabel("Map destination").locator("option").evaluateAll(options => options.map(option => option.value)),
+      ["", String(remoteStar), remoteStar + "/1"]);
+    await review("destination");
+    await navigation.getByText(/Remote \/ Known world/).last().waitFor();
+    assert.equal(orders.length, 1, "reviewing a remote destination did not send an order");
+    await navigation.getByRole("button", {name:"Cancel review", exact:true}).click();
+    await navigation.getByRole("button", {name:"Use current map destinations"}).click();
     await navigation.getByLabel("Map destination").selectOption(target);
     await review("destination");
     await confirm("destination", systemURL, /#4 destination .*speed 2/);
@@ -256,6 +290,24 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     await page.getByRole("button",{name:new RegExp("^Survey .*orbit " + (placement.home_planet+1) + " ") }).press("Enter");
     await shuttle.getByText("In orbit", {exact:true}).waitFor();
     assert.match(await panel.getByRole("log").textContent(), /launched from planet/);
+    // Confirm from the actual home sector. The command response triggers a
+    // fresh Survey from the actor on both the loopback and HTTPS transports.
+    const site = homeSurface.sectors.find(cell => cell.controlled);
+    await page.getByRole("region", {name:"Surface map"}).locator(`[data-cell="${site.y * homeSurface.width + site.x}"]`).click();
+    await page.getByRole("button", {name:"Build ship", exact:true}).click();
+    await hull.selectOption(":");
+    assert.equal(await scopePath.textContent(), homePath);
+    const buildRefresh = page.waitForResponse(systemURL + "/planets/" + homeSurface.orbit + "/surface");
+    await build.getByRole("button", {name:"Confirm build"}).click();
+    const buildResponse = await buildRefresh;
+    assert.equal(buildResponse.status(), 200);
+    const built = await buildResponse.json();
+    assert.deepEqual(frames.filter(frame => frame.startsWith("build ")), [`build : ${site.x},${site.y} #planet:${source}`]);
+    const priorIds = new Set([...after.ships, ...after.orbiting].map(ship => ship.number));
+    const added = built.ships.filter(ship => !priorIds.has(ship.number));
+    assert.deepEqual(added.map(ship => [ship.type, ship.x, ship.y]), [["Space Probe", site.x, site.y]]);
+    const newShip = ships.getByRole("listitem").filter({has: page.getByRole("button", {name:`Select #${added[0].number} Space Probe`, exact:true})});
+    await newShip.getByText(`Landed · Sector ${site.x}, ${site.y}`, {exact:true}).waitFor();
     // A legacy/read-only login gets the real actor views, but no command ticket.
     await page.getByRole("button",{name:"Sign out"}).click();
     await page.route("**/auth/login", async route => {

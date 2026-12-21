@@ -641,6 +641,20 @@ func (s *State) deductAPs(playerNum, governor, n, starNum int, sdataLevel bool) 
 // cmdBuild handles the "build" player command.
 // Mirrors build() in build.c.
 func (s *State) cmdBuild(p, g int, args []string, sess net.Responder) {
+	// A browser map action includes the exact planet it was confirmed for.
+	// Compare it with the actor's scope before dispatching the ordinary build.
+	if len(args) == 3 && browserSession(sess) {
+		if target, guarded := strings.CutPrefix(args[2], "#planet:"); guarded {
+			place, ok := s.mapDestination(p, target)
+			dir := s.dirs[p-1][g]
+			if !ok || place.Level != model.LevelPlan || dir.Level != model.LevelPlan ||
+				place.StarNum != dir.StarNum || place.PlanetNum != dir.PlanetNum {
+				_ = sess.Send("Build refused: command scope no longer matches the selected planet.\n")
+				return
+			}
+			args = args[:2]
+		}
+	}
 	if s.handleCarrierProbe(p, g, args, sess) || s.handleCargoBuild(p, g, args, sess) || s.handleStarCargoBuild(p, g, args, sess) || s.handlePlanetFactoryBuild(p, g, args, sess) ||
 		s.handleSurfaceProbeBuild(p, g, args, sess) {
 		return

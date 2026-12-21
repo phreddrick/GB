@@ -51,6 +51,10 @@ func main() {
 		Mass: 5, BaseMass: 3, Popn: 2, Fuel: 80, MaxFuel: 100, MaxSpeed: 4, NextShip: planet.Ships}
 	if !probes {
 		sh.MaxCrew = 10
+		// Fund one ordinary planet-built Probe in this disposable player world.
+		planet.Info[1].Resource = 24
+		r.Tech = max(r.Tech, float64(model.Shipdata[model.OtypeProbe][model.AbilTech]))
+		check(s.PutRace(r))
 		// Give the two explored planets colliding prefixes in orbit order.
 		star, err := s.GetStar(home.StOrbits)
 		check(err)

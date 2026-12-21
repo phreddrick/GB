@@ -28,6 +28,7 @@ const (
 	Help                  = "/api/v1/me/help"
 	Topic                 = Help + "/{topic}"
 	ShipTypesTopic        = "ship-types"
+	PlanetBuildTypesTopic = "planet-build-types"
 	Completion            = "/api/v1/me/completion"
 )
 
@@ -53,7 +54,7 @@ func ValidPath(r *http.Request) bool {
 		}
 	}
 	t := r.PathValue("topic")
-	if t == ShipTypesTopic {
+	if t == ShipTypesTopic || t == PlanetBuildTypesTopic {
 		return true
 	}
 	if len(t) > 32 {

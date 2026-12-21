@@ -6,6 +6,7 @@ import type { components } from "../../shared/contract";
 import { isHomeView, isSystemChart, isSystemMap, isRaceProfile, isLoginToken, isLocalSignInOptions } from "../../shared/validators.js";
 import { PlanetSurvey, surfaceFleetOrigin, surveyForOrbit } from "./PlanetSurvey";
 import { CommandConsole, type ConsoleUnavailable, type MapVisit } from "./CommandConsole";
+import type { BuildSite } from "./SectorBuild";
 import { UniverseMap } from "./UniverseMap";
 import { RaceProfile } from "./PlayerDisplays";
 import { PlanetIcon, typeLabel } from "./PlanetIcon";
@@ -126,6 +127,7 @@ function Home() {
   const [profile, setProfile] = useState<components["schemas"]["RaceProfile"]>();
   const [survey, setSurvey] = useState<components["schemas"]["SurfaceMap"]>();
   const [selection, setSelection] = useState<SelectedShip>();
+  const [buildSite, setBuildSite] = useState<BuildSite>();
   const [targetId, setTargetId] = useState("");
   const [picking, setPicking] = useState(false);
   function resetTarget() { setPicking(false); setTargetId(""); }
@@ -134,7 +136,7 @@ function Home() {
     ticket.current = "";
     pending.current?.abort();
     token.current = "";
-    resetTarget(); setSelection(undefined); setSignedIn(false); setView(undefined); setSurvey(undefined); setDestination("home"); setChart(undefined); setSystem(undefined); setProfile(undefined); setMessage(reason); setBusy(false);
+    setBuildSite(undefined); resetTarget(); setSelection(undefined); setSignedIn(false); setView(undefined); setSurvey(undefined); setDestination("home"); setChart(undefined); setSystem(undefined); setProfile(undefined); setMessage(reason); setBusy(false);
   }, []);
   useEffect(() => {
     // Clear the view and credentials before the browser can cache a page for Back.
@@ -152,7 +154,7 @@ function Home() {
       setChart(undefined); setSystem(undefined); setProfile(undefined); setSurvey(undefined); setView(undefined);
     }
     if (!inPlace) {
-      clearView(); resetTarget();
+      setBuildSite(undefined); clearView(); resetTarget();
       if (selected !== destination) setSelection(previous => previous?.origin.startsWith("surface:") ? undefined : previous);
     }
     setDestination(selected); setMessage(""); setBusy(true);
@@ -283,10 +285,12 @@ function Home() {
     {message && <p role="alert" className="problem">{message}</p>}
     {view && <SystemView view={view} select={orbit => void request({ page: "survey", orbit })} />}
     {system && <SolarSystem system={system} fleet={fleet} select={orbit => void request({ page: "survey", system: system.id, orbit })} />}
-    {survey && <PlanetSurvey survey={survey} fleet={fleet} />}
+    {survey && <PlanetSurvey survey={survey} fleet={fleet} onBuild={(x, y) => setBuildSite({
+      system: survey.system, orbit: survey.orbit, path: "/" + survey.star + "/" + survey.planet, x, y,
+    })} />}
     {chart && <UniverseMap chart={chart} fleet={fleet} open={id => void request({ page: "system", system: id })} />}
     {profile && <RaceProfile profile={profile} />}
-    <CommandConsole visit={typeof destination === "object" ? destination : undefined} readingMap={busy}
+    <CommandConsole buildSite={buildSite} closeBuild={() => setBuildSite(undefined)} visit={typeof destination === "object" ? destination : undefined} readingMap={busy}
       displayed={survey ? {address: "#planet:" + survey.system + "/" + survey.orbit, path: "/" + survey.star + "/" + survey.planet} :
         system ? {address: "#star:" + system.id, path: "/" + system.name} : undefined}
       mapPage={chart ? "universe" : String(system?.id)}
