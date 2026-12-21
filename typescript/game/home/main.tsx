@@ -5,7 +5,7 @@ import { Layout } from "../../shared/Layout";
 import type { components } from "../../shared/contract";
 import { isHomeView, isSystemChart, isSystemMap, isRaceProfile, isLoginToken, isLocalSignInOptions } from "../../shared/validators.js";
 import { PlanetSurvey, surveyForOrbit } from "./PlanetSurvey";
-import { CommandConsole, type ConsoleUnavailable, type SystemVisit } from "./CommandConsole";
+import { CommandConsole, type ConsoleUnavailable, type MapVisit } from "./CommandConsole";
 import { UniverseMap } from "./UniverseMap";
 import { RaceProfile } from "./PlayerDisplays";
 import { PlanetIcon, typeLabel } from "./PlanetIcon";
@@ -15,7 +15,7 @@ import "./style.css";
 
 type Login = components["schemas"]["Login"];
 type View = components["schemas"]["HomeView"];
-type Destination = "home" | "universe" | "profile" | { page: "system"; system: number } | { page: "survey"; orbit: number; system?: number };
+type Destination = "home" | "universe" | "profile" | MapVisit;
 function titleFor(page: Destination) {
   if (typeof page === "object") return page.page === "survey" ? "Planet survey" : "Solar system";
   return { home: "Home system", universe: "Universe", profile: "Race profile" }[page];
@@ -121,7 +121,6 @@ function Home() {
   const [message, setMessage] = useState("");
   const [view, setView] = useState<View>();
   const [destination, setDestination] = useState<Destination>("home");
-  const [systemVisit, setSystemVisit] = useState<SystemVisit>();
   const [system, setSystem] = useState<components["schemas"]["SystemMap"]>();
   const [chart, setChart] = useState<components["schemas"]["SystemChart"]>();
   const [profile, setProfile] = useState<components["schemas"]["RaceProfile"]>();
@@ -135,7 +134,7 @@ function Home() {
     ticket.current = "";
     pending.current?.abort();
     token.current = "";
-    resetTarget(); setSelection(undefined); setSignedIn(false); setView(undefined); setSurvey(undefined); setDestination("home"); setSystemVisit(undefined); setChart(undefined); setSystem(undefined); setProfile(undefined); setMessage(reason); setBusy(false);
+    resetTarget(); setSelection(undefined); setSignedIn(false); setView(undefined); setSurvey(undefined); setDestination("home"); setChart(undefined); setSystem(undefined); setProfile(undefined); setMessage(reason); setBusy(false);
   }, []);
   useEffect(() => {
     // Clear the view and credentials before the browser can cache a page for Back.
@@ -152,8 +151,6 @@ function Home() {
     function clearView() {
       setChart(undefined); setSystem(undefined); setProfile(undefined); setSurvey(undefined); setView(undefined);
     }
-    const systemId = typeof selected === "object" && selected.page === "system" ? selected.system : undefined;
-    setSystemVisit(previous => systemId === undefined ? undefined : previous?.id === systemId ? previous : { id: systemId });
     if (!inPlace) { clearView(); resetTarget(); }
     setDestination(selected); setMessage(""); setBusy(true);
     try {
@@ -274,7 +271,9 @@ function Home() {
     {survey && <PlanetSurvey survey={survey} />}
     {chart && <UniverseMap chart={chart} fleet={fleet} open={id => void request({ page: "system", system: id })} />}
     {profile && <RaceProfile profile={profile} />}
-    <CommandConsole visit={systemVisit} displayedSystem={system?.name} readingSystem={busy}
+    <CommandConsole visit={typeof destination === "object" ? destination : undefined} readingMap={busy}
+      displayed={survey ? {address: "#planet:" + survey.system + "/" + survey.orbit, path: "/" + survey.star + "/" + survey.planet} :
+        system ? {address: "#star:" + system.id, path: "/" + system.name} : undefined}
       mapPage={chart ? "universe" : String(system?.id)}
       orders={selection && targets && {
         selection, targets, targetId, setTarget, picking, setPicking, busy,

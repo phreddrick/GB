@@ -32,7 +32,8 @@ function ScopeReadout({ value }: { value: Scope }) {
   </dl>;
 }
 
-export type SystemVisit = { id: number };
+export type MapVisit = { page: "system"; system: number } | { page: "survey"; orbit: number; system?: number };
+type ScopeTarget = { address: string; path: string };
 export type ConsoleUnavailable = "unavailable" | "busy" | "ineligible";
 type Phase = ConsoleUnavailable | "uncertain" | "connecting" | "ready" | "pending" | "disconnected";
 const stateText: Record<Phase, string> = {
@@ -55,13 +56,13 @@ type ConsoleProps = {
   onCommandComplete: () => void;
   orders?: MapOrdersContext;
   mapPage?: string;
-  visit?: SystemVisit;
-  displayedSystem?: string;
-  readingSystem: boolean;
+  visit?: MapVisit;
+  displayed?: ScopeTarget;
+  readingMap: boolean;
 };
 
 export function CommandConsole({ token, ticket, endSession, maxBytes, unavailable, onCommandComplete,
-  orders, mapPage, visit, displayedSystem, readingSystem }: ConsoleProps) {
+  orders, mapPage, visit, displayed, readingMap }: ConsoleProps) {
   const notifyComplete = useEffectEvent(onCommandComplete);
   const socket = useRef<WebSocket | null>(null);
   const [phase, setPhase] = useState<Phase>(ticket.current ? "connecting" : unavailable);
@@ -76,11 +77,12 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
   const pendingMapOrder = useRef("");
   const [mapReply, setMapReply] = useState<{ order: string; text: string }>();
   const submitted = useRef(false);
-  const pendingScope = useRef<{ visit: SystemVisit; path: string; confirmed: boolean } | undefined>(undefined);
-  const [attempted, setAttempted] = useState<SystemVisit>();
-  const [scopeError, setScopeError] = useState<SystemVisit>();
-  // A visit survives refreshes and ends when navigation leaves this system.
-  const needsScope = !!visit && visit !== attempted && (readingSystem || displayedSystem !== undefined);
+  const pendingScope = useRef<{ visit: MapVisit; path: string; confirmed: boolean } | undefined>(undefined);
+  const [attempted, setAttempted] = useState<{ visit: MapVisit; address: string }>();
+  const [scopeError, setScopeError] = useState<MapVisit>();
+  // Refreshes reuse the visit. A home-relative Survey can resolve to a different system.
+  const needsScope = !!visit && (readingMap || !!displayed) &&
+    (attempted?.visit !== visit || (!!displayed && attempted.address !== displayed.address));
   const ready = phase === "ready" && !needsScope;
   const [announcement, setAnnouncement] = useState({ id: 0, text: "" });
   const [notices, setNotices] = useState<{ id: number; text: string }[]>([]);
@@ -139,7 +141,8 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
           invalidateCompletion.current();
           setScope(snapshot);
           if (pendingScope.current && snapshot?.boundary === "command") {
-            pendingScope.current.confirmed = snapshot.scope === "star" && snapshot.path === pendingScope.current.path;
+            const expected = pendingScope.current.visit.page === "survey" ? "planet" : "star";
+            pendingScope.current.confirmed = snapshot.scope === expected && snapshot.path === pendingScope.current.path;
           }
           if (!snapshot) ws.close(4000, "Invalid scope frame");
         } else {
@@ -225,26 +228,28 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
     setPhase("pending");
     return true;
   }
-  const enterSystem = useEffectEvent((entry: SystemVisit) => {
-    if (visit !== entry || displayedSystem === undefined || phase !== "ready" || submitted.current) return;
-    setAttempted(entry);
-    if (transmit("cs #star:" + entry.id)) {
+  const enterMap = useEffectEvent((entry: MapVisit) => {
+    if (visit !== entry || !displayed || phase !== "ready" || submitted.current) return;
+    setAttempted({visit: entry, address: displayed.address});
+    setScopeError(undefined);
+    if (transmit("cs " + displayed.address)) {
       // A basic socket has only the ordinary cs reply. Negotiated sockets
       // also send an authoritative command snapshot before the completion.
-      pendingScope.current = { visit: entry, path: "/" + displayedSystem, confirmed: socket.current?.protocol !== scopeProtocol };
+      pendingScope.current = { visit: entry, path: displayed.path, confirmed: socket.current?.protocol !== scopeProtocol };
     } else setScopeError(entry);
   });
   useEffect(() => {
-    if (visit && needsScope && displayedSystem !== undefined && phase === "ready") enterSystem(visit);
-  }, [visit, needsScope, displayedSystem, phase]);
+    if (visit && needsScope && displayed && phase === "ready") enterMap(visit);
+  }, [visit, needsScope, displayed?.address, displayed?.path, phase]);
 
   function submitCommand(line: string, mapOrder = "") {
     if (!ready || !transmit(line, mapOrder)) return false;
     setScopeError(undefined);
     return true;
   }
+  const place = visit?.page === "survey" ? "planet" : "system";
   const status = (needsScope && phase === "ready") || (visit && pendingScope.current?.visit === visit && phase === "pending")
-    ? "Setting command scope to the displayed system…" : stateText[phase];
+    ? "Setting command scope to the displayed " + place + "…" : stateText[phase];
   function send(event: FormEvent) {
     event.preventDefault();
     if (submitCommand(command)) {
@@ -262,7 +267,7 @@ export function CommandConsole({ token, ticket, endSession, maxBytes, unavailabl
     <section className="panel command-console" aria-labelledby="console-title">
     <div className="chart-heading"><h2 id="console-title">Command console</h2><CommandHelp token={token} endSession={endSession} /></div>
     <p role="status">{status}</p>
-    {visit && scopeError === visit && <p role="alert" className="problem">Could not confirm command scope for {displayedSystem || "this system"}. Check your scope before sending a command.</p>}
+    {visit && scopeError === visit && <p role="alert" className="problem">Could not confirm command scope for {displayed?.path.slice(1) || "this " + place}. Check your scope before sending a command.</p>}
     {scope && <ScopeReadout value={scope} />}
     {basicSocket && <p className="note">Scope and AP are unavailable on this connection.</p>}
     {notices.length > 0 && <h3>Game notices</h3>}

@@ -52,6 +52,22 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
       assert.equal(response.status(), 200);
       return response.json();
     }
+    const homeSurface = await commandRead("survey", surfaceURL);
+    const homePath = "/" + homeSurface.star + "/" + homeSurface.planet;
+    const scopePath = panel.getByLabel("Command scope and action points").locator("code");
+    assert.ok((await panel.getByRole("log").textContent()).includes("=== " + homePath + "  ("));
+    assert.equal(await scopePath.textContent(), homePath);
+    await commandRead("cs #3", surfaceURL);
+    const shipScope = await scopePath.textContent();
+    assert.ok(shipScope.endsWith("/#3"));
+    const reload = page.waitForResponse(surfaceURL);
+    await page.getByRole("button", {name:"Refresh",exact:true}).click();
+    await reload;
+    await shuttle.getByText(/^Landed · Sector/).waitFor();
+    await panel.getByText("Ready for a command.").waitFor();
+    assert.equal(await scopePath.textContent(), shipScope);
+    const planetEntries = () => frames.filter(line => line.startsWith("cs #planet:"));
+    assert.deepEqual(planetEntries(), ["cs #planet:" + placement.home_star + "/" + homeSurface.orbit]);
     const after = await commandRead("launch #3", surfaceURL);
     assert.match(await panel.getByRole("log").textContent(), /launched from planet/);
     assert.deepEqual(after.orbiting, [{number:3,name:"Skylark",type:"Shuttle"}]);
@@ -165,7 +181,6 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     assert.equal(await navigation.getByRole("button",{name:"Review start at speed 1"}).count(), 0);
     await page.getByRole("button",{name:/^Open .* system$/}).click();
     await navigation.getByText(/#4 Far Scout/).waitFor();
-    const scopePath = panel.getByLabel("Command scope and action points").locator("code");
     const homeName = refreshed.stars.find(s => s.id === placement.home_star).name;
     await scopePath.getByText("/" + homeName, {exact:true}).waitFor();
     assert.equal(await draft.inputValue(), "survey");
@@ -211,6 +226,18 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
       "order #4 map space destination " + star, "order #4 map space destination " + target,
       "order #3 map " + source + " start " + target, "order #3 map " + source + " destination " + target,
       "order #3 map " + source + " start " + target]);
+    assert.deepEqual(planetEntries(), ["cs #planet:" + source], "choosing an orbit as an order target keeps console scope");
+    // Both are explored. Name-prefix lookup for Arc would select Arcadia at the earlier orbit.
+    const arcOrbit = Math.max(targetOrbit, homeSurface.orbit);
+    const priorOutput = await panel.getByRole("log").textContent();
+    await page.getByRole("button",{name:new RegExp("^Survey Arc, .*orbit " + arcOrbit + " ")}).press("Enter");
+    const exact = await commandRead("survey", systemURL + "/planets/" + arcOrbit + "/surface");
+    assert.equal(exact.planet, "Arc");
+    assert.ok((await panel.getByRole("log").textContent()).startsWith(priorOutput + "=== /" + homeName + "/Arc  ("));
+    assert.equal(await scopePath.textContent(), "/" + homeName + "/Arc");
+    assert.deepEqual(planetEntries(), ["cs #planet:" + source, "cs #planet:" + star + "/" + arcOrbit]);
+    await page.getByRole("button", {name:"Back to solar system"}).click();
+    await scopePath.getByText("/" + homeName, {exact:true}).waitFor();
     await page.getByRole("button",{name:new RegExp("^Survey .*orbit " + (placement.home_planet+1) + " ") }).press("Enter");
     await shuttle.getByText("In orbit", {exact:true}).waitFor();
     assert.match(await panel.getByRole("log").textContent(), /launched from planet/);

@@ -78,3 +78,41 @@ func TestBrowserSystemScopeByChartID(t *testing.T) {
 		}
 	})
 }
+
+func TestBrowserPlanetScopeByChartOrbit(t *testing.T) {
+	f := newEnrollmentActor(t)
+	enrollActor(t, f, actorEnrollmentRequest("operator"))
+	enrollActor(t, f, actorEnrollmentRequest("account-2"))
+	onEnrollmentActor(t, f, func() {
+		s := f.state
+		st := s.stars[1]
+		st.Name = "Sol"
+		st.SetExplored(2)
+		st.PlanetNames[0], st.PlanetNames[1] = "Arcadia", "Arc"
+		for i := range 2 {
+			s.planet(1, i).Info[1].Explored = true
+		}
+		r := &mapOrderResponder{}
+		s.cmdCS(2, 0, []string{"#planet:1/2"}, r)
+		dir := s.dirs[1][0]
+		snapshot := s.scopeStatus(net.Identity{PlayerNum: 2}, "command")
+		if r.text() != "" || dir.Level != model.LevelPlan || dir.StarNum != 1 || dir.PlanetNum != 1 || snapshot.Scope != "planet" || snapshot.Path != "/Sol/Arc" {
+			t.Fatalf("wrong numbered planet: %+v, %+v, %q", dir, snapshot, r.text())
+		}
+		s.planet(1, 0).Info[1].Explored = false
+		s.stars[0].Explored = 0
+		s.planet(0, 1).Info[1].Explored = true
+		for _, args := range [][]string{{"#planet:1/1"}, {"#planet:0/2"}, {"#planet:1"}, {"#planet:1/0"}, {"#planet:1/02"}, {"#planet:1/3"}, {"#planet:1/2", "extra"}} {
+			refusal := &mapOrderResponder{}
+			s.cmdCS(2, 0, args, refusal)
+			if refusal.text() != "cs: planet unavailable.\n" || s.dirs[1][0] != dir {
+				t.Fatalf("expected refusal preserving scope for %v: %q", args, refusal.text())
+			}
+		}
+		terminal := &recordingResponder{}
+		s.cmdCS(2, 0, []string{"#planet:1/2"}, terminal)
+		if terminal.text() != "cs: bad scope.\n" {
+			t.Fatal("terminal accepted browser-only planet reference")
+		}
+	})
+}

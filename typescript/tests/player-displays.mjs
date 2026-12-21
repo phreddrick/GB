@@ -127,10 +127,10 @@ export async function checkPlayerDisplays(page, base, player, placement, home) {
   assert.deepEqual(legacyHome.system, {...home, planets:home.planets.map(({type,...rest}) => rest)});
   if (beforeScope !== null) await scope.locator("code").getByText("/" + system.name, {exact:true}).waitFor();
   const orbitScope = beforeScope === null ? null : await scope.textContent();
-  await inspectRealOrbits(page, system, mapResponse.url(), homeIcon, async () => {
+  await inspectRealOrbits(page, system, mapResponse.url(), homeIcon, async path => {
     if (transcript !== null) {
       assert.equal(await log.textContent(), transcript);
-      assert.equal(await scope.textContent(), orbitScope);
+      await scope.locator("code").getByText(path, {exact:true}).waitFor();
     }
   });
   await page.getByRole("button", {name:"Back to universe"}).click();

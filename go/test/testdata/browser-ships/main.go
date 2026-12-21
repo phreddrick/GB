@@ -49,6 +49,14 @@ func main() {
 		StOrbits: home.StOrbits, DestStar: home.StOrbits, PNumOrbits: home.PNumOrbits, DestPNum: home.PNumOrbits,
 		XPos: home.XPos, YPos: home.YPos, LandX: home.LandX, LandY: home.LandY,
 		Mass: 5, BaseMass: 3, Popn: 2, Fuel: 80, MaxFuel: 100, MaxSpeed: 4, NextShip: planet.Ships}
+	if !probes {
+		// Give the two explored planets colliding prefixes in orbit order.
+		star, err := s.GetStar(home.StOrbits)
+		check(err)
+		star.PlanetNames[min(home.PNumOrbits, targetIndex)] = "Arcadia"
+		star.PlanetNames[max(home.PNumOrbits, targetIndex)] = "Arc"
+		check(s.PutStar(star))
+	}
 	if probes {
 		sh.Name, sh.Type, sh.Docked, sh.Popn = "Survey Probe", model.OtypeProbe, false, 0
 		sh.WhatDest, sh.Fuel = model.LevelUniv, 0

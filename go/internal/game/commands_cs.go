@@ -72,13 +72,18 @@ func (s *State) cmdCS(p, g int, args []string, sess net.Responder) {
 
 	// "cs <place>" — change to specified scope
 	var where model.Place
-	if id, exact := strings.CutPrefix(args[0], "#star:"); exact && browserSession(sess) {
+	kind, address, exact := strings.Cut(args[0], ":")
+	if exact && (kind == "#star" || kind == "#planet") && browserSession(sess) {
 		// Chart IDs avoid prefix collisions and names with command delimiters.
 		// Older servers reject this nonnumeric ship reference without changing scope.
+		level, label := uint8(model.LevelStar), "system"
+		if kind == "#planet" {
+			level, label = model.LevelPlan, "planet"
+		}
 		var ok bool
-		where, ok = s.mapDestination(p, id)
-		if len(args) != 1 || !ok || where.Level != model.LevelStar {
-			_ = sess.Send("cs: system unavailable.\n")
+		where, ok = s.mapDestination(p, address)
+		if len(args) != 1 || !ok || where.Level != level {
+			_ = sess.Send("cs: " + label + " unavailable.\n")
 			return
 		}
 	} else {

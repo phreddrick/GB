@@ -121,10 +121,10 @@ export async function inspectRealOrbits(page, system, systemURL, homeIcon, check
       else await page.keyboard.press(action);
       assert.equal((await response).status(), 200);
       await page.getByRole("heading", {name:"Planetary holdings"}).waitFor();
-      await checkSession();
+      await checkSession("/" + system.name + "/" + name);
       await page.getByRole("button", {name:"Back to solar system"}).click();
       await panel.getByRole("group", {name:"Planet orbits"}).waitFor();
-      await checkSession();
+      await checkSession("/" + system.name);
       assert.deepEqual(reads.splice(0), [url], action + " must request only the selected orbit once");
     }
   } finally {

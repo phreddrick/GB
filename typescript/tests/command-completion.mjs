@@ -8,6 +8,12 @@ export async function checkCommandCompletion(page, system, shipNumber, touch = f
   const toggle = panel.getByRole("button", { name: "Complete", exact: true });
   const list = panel.getByRole("listbox", { name: "Command completions" });
   await panel.getByText("Ready for a command.").waitFor();
+  // A prior Survey can leave this governor at the home planet. The stale
+  // completion witness below needs two genuinely different server scopes.
+  await input.fill("cs /");
+  await input.press("Enter");
+  await panel.getByLabel("Command scope and action points").locator("code").getByText("/", {exact:true}).waitFor();
+  await panel.getByText("Ready for a command.").waitFor();
   const transcript = await panel.getByRole("log").textContent();
   const currentScope = await panel.getByLabel("Command scope and action points").textContent();
   const operation = async (method = "click") => {
