@@ -181,7 +181,7 @@ func TestSurfaceConstructionDefersFactoryActivation(t *testing.T) {
 	assertActorStoreAgreement(t, f.actorEnrollmentFixture)
 }
 
-func TestSurfaceConstructionDefersLegacyLaunch(t *testing.T) {
+func TestSurfaceConstructionDefersProbeLaunch(t *testing.T) {
 	f := newSurfaceConstructionFixture(t)
 	enableSurfaceConstructionAutoload(t, f)
 	buildPendingSurfaceHull(t, f, model.OtypeProbe)
@@ -201,11 +201,11 @@ func TestSurfaceConstructionDefersLegacyLaunch(t *testing.T) {
 	after := f.snapshot(t)
 	if after.StoredShip.Docked || after.StoredShip.Fuel >= before.StoredShip.Fuel ||
 		int(before.Star.AP[0])-int(after.Star.AP[0]) != 1 {
-		t.Fatal("settled legacy launch did not preserve its fuel and AP behavior")
+		t.Fatal("settled Probe launch did not preserve its fuel and AP behavior")
 	}
 	disk, err := f.store.GetStar(f.star)
-	if err != nil || disk.AP != before.Star.AP {
-		t.Fatal("legacy launch unexpectedly saved the AP debit", err)
+	if err != nil || disk.AP != after.Star.AP {
+		t.Fatal("checked launch did not save the AP debit", err)
 	}
 }
 
@@ -323,8 +323,9 @@ func TestLegacySurfaceLaunchAllowsLinkedWreck(t *testing.T) {
 	if err != nil || saved == nil || !saved.Alive {
 		t.Fatal("expected a linked actor-only wreck", err)
 	}
+	expectPendingSurfaceAction(t, f, "launch #7", "surface-launch.before", "Launch deferred")
 	before := f.snapshot(t)
-	if reply := f.command(t, "launch #7"); !strings.Contains(reply, "launched from planet") || f.state.Mode() != ModeServing {
+	if reply := f.command(t, "launch #7 ignored"); !strings.Contains(reply, "launched from planet") || f.state.Mode() != ModeServing {
 		t.Fatal("legacy launch did not tolerate the linked wreck", reply)
 	}
 	after := f.snapshot(t)

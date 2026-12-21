@@ -159,13 +159,17 @@ func TestPlanetSurfaceProbeBuildThenFuelAndLaunch(t *testing.T) {
 		math.Abs(loaded.StoredShip.Mass-loaded.StoredShip.BaseMass-20*f.cfg.MassFuel) > 1e-9 {
 		t.Fatal("unexpected fuel, mass, planet stock or AP after immediate load")
 	}
+	beforeLaunch := surfaceSaved(t, f)
+	want := factoryBuildRecords(t, f)
 	if reply := f.command(t, "launch #7"); !strings.Contains(reply, "launched from planet") || f.state.Mode() != ModeServing {
 		t.Fatal("same-turn launch did not complete", reply)
 	}
-	launched := f.snapshot(t)
-	if launched.StoredShip.Docked || launched.StoredShip.Fuel >= 20 || launched.Star.AP[0] != star.AP[0]-2 || scrapStar(t, f).AP[0] != star.AP[0]-1 {
-		t.Fatal("legacy launch fuel or volatile launch AP changed")
+	beforeLaunch.checkResult(t, f, false, want)
+	reopenTransferStoreUnflushed(t, f.actorEnrollmentFixture)
+	if !reflect.DeepEqual(want, factoryBuildRecords(t, f)) || scrapStar(t, f).AP[0] != star.AP[0]-2 {
+		t.Fatal("cold reopen before a turn must retain the entire launch debit and hull state")
 	}
+	assertActorStoreAgreement(t, f.actorEnrollmentFixture)
 	waitTransferSegment(t, f.actorEnrollmentFixture)
 	reopenTransferStoreUnflushed(t, f.actorEnrollmentFixture)
 	if snap := f.snapshot(t); snap.StoredShip.Docked || snap.Star.AP[0] != star.AP[0]-2 || snap.StoredPlanet.Info[0].Fuel != 10 {

@@ -14,7 +14,7 @@ var (
 	ErrSurfaceNoAP        = errors.New("not enough AP to launch")
 )
 
-// SurfaceLaunch describes one numeric Shuttle selection. The directory is
+// SurfaceLaunch describes one numeric Shuttle or Space Probe selection. The directory is
 // witnessed by the caller, but does not constrain explicit-ID ship selection.
 // Offsets are sampled once by the actor, and rechecked by the store planner.
 type SurfaceLaunch struct {
@@ -34,6 +34,11 @@ type SurfaceLaunchChange struct {
 	Gravity, Fuel float64
 }
 
+// SupportsSurfaceLaunch reports which hulls share the checked surface launch.
+func SupportsSurfaceLaunch(kind model.ShipType) bool {
+	return kind == model.StypeShuttle || kind == model.OtypeProbe
+}
+
 func PlanSurfaceLaunch(in SurfaceLaunch, cfg *config.Config) (SurfaceLaunchChange, error) {
 	var out SurfaceLaunchChange
 	if cfg == nil || in.Player < 1 || in.Player > model.MaxPlayers || in.Governor < 0 || in.Governor > model.MaxGovernors ||
@@ -50,7 +55,7 @@ func PlanSurfaceLaunch(in SurfaceLaunch, cfg *config.Config) (SurfaceLaunchChang
 	}
 	// Numeric legacy selection checks race ownership but not assignment to
 	// the issuing governor. A peer destination belongs to the old route.
-	if sh == nil || !sh.Alive || int(sh.Owner) != in.Player || sh.Type != model.StypeShuttle ||
+	if sh == nil || !sh.Alive || int(sh.Owner) != in.Player || !SupportsSurfaceLaunch(sh.Type) ||
 		!sh.Docked || sh.WhatDest >= model.LevelShip || sh.Ships != 0 || sh.Hanger != 0 {
 		return out, ErrSurfaceLaunchInput
 	}
