@@ -195,6 +195,7 @@ function Home() {
         headers.set("X-GB-Probe-Orders", "1");
         headers.set("X-GB-Probe-Fuel", "1");
       }
+      if (typeof selected === "object" && selected.page === "survey") headers.set("X-GB-Sector-Civilians", "1");
       if (typeof selected === "object" && selected.page === "system") headers.set("X-GB-Star-Orbit-Ships", "1");
       if (selected === "universe") {
         headers.set("X-GB-Ship-Routes", "1");

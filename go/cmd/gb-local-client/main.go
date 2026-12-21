@@ -197,6 +197,9 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 				}
 			}
 		}
+		if strings.HasSuffix(path, "/surface") && r.Header.Get(browserapi.SectorCiviliansHeader) == "1" {
+			req.Header.Set(browserapi.SectorCiviliansHeader, "1")
+		}
 		if path == browserapi.Chart || r.Pattern == browserapi.System {
 			for _, header := range []string{browserapi.MapOrdersHeader, browserapi.ProbeOrdersHeader, browserapi.ProbeFuelHeader} {
 				if r.Header.Get(header) == "1" {

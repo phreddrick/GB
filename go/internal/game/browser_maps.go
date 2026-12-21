@@ -287,11 +287,16 @@ func (s *State) SurfaceMap(ctx context.Context, id gbnet.Identity, system *int, 
 		v := engine.SurfaceMap{System: int(star.Number), Star: star.Name, Planet: star.PlanetNames[orbit-1], Orbit: orbit, Width: w, Height: h,
 			Sectors: make([]engine.SurfaceCell, 0, w*h), Ships: []engine.LandedShip{}, Holdings: engine.SurveyHoldings{Population: info.Popn, Troops: info.Troops, Resources: info.Resource}}
 		for i, sec := range p.Sectors {
-			kind := "unknown"
-			if int(sec.Type) < len(sectorNames) {
-				kind = sectorNames[sec.Type]
+			controlled := int(sec.Owner) == id.PlayerNum
+			cell := engine.SurfaceCell{
+				SurveySector: engine.SurveySector{X: i % w, Y: i / w, Terrain: surveyTerrain(sec.Condition)},
+				Controlled:   controlled,
 			}
-			v.Sectors = append(v.Sectors, engine.SurfaceCell{SurveySector: engine.SurveySector{X: i % w, Y: i / w, Terrain: kind}, Controlled: int(sec.Owner) == id.PlayerNum})
+			if opts.SectorCivilians && controlled {
+				count := sec.Popn
+				cell.CivilianPopulation = &count
+			}
+			v.Sectors = append(v.Sectors, cell)
 		}
 		held := s.heldMapShips()
 		if opts.Ships {

@@ -91,7 +91,8 @@ export function PlanetSurvey({ survey, fleet }: { survey: Survey; fleet: FleetSe
         <p id="surface-guide" className="surface-guide">X runs across, Y runs down. Outlined sectors are yours. Number badges count your landed ships. Click a sector or use the arrow keys on the map to inspect it.</p>
         <div className="sector-inspector" aria-live="polite" aria-atomic="true">{cell && selected !== undefined &&
           <p><strong>Sector {cell.x}, {cell.y} · {tileKey[cell.terrain][1]}</strong><br/>
-            {cell.controlled ? "Controlled by you" : "Outside your control"} · {shipNames(selected) || "No visible landed ships"}</p>}</div>
+            {cell.controlled ? "Controlled by you" : "Outside your control"} · {shipNames(selected) || "No visible landed ships"}
+            {cell.civilian_population !== undefined && <><br/><span>Civilians: {cell.civilian_population.toLocaleString()}</span></>}</p>}</div>
         <ul className="surface-key" aria-label="Surface legend">{legend.map(kind =>
           <li key={kind}><Tile kind={kind}/>{tileKey[kind][1]}</li>)}
           <li><Tile kind="land" controlled/>Your control</li><li><Tile kind="land" count={1}/>Landed ships</li>

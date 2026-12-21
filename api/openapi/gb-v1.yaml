@@ -839,6 +839,12 @@
             }
           },
           {
+            "name": "X-GB-Sector-Civilians",
+            "in": "header",
+            "description": "Send 1 to include civilian counts for sectors controlled by the requesting race.",
+            "schema": { "type": "string", "enum": ["1"] }
+          },
+          {
             "name": "X-GB-Ship-Details",
             "in": "header",
             "description": "Send 1 to include max report details for ships visible to this governor.",
@@ -901,6 +907,12 @@
               "minimum": 1,
               "maximum": 10
             }
+          },
+          {
+            "name": "X-GB-Sector-Civilians",
+            "in": "header",
+            "description": "Send 1 to include civilian counts for sectors controlled by the requesting race.",
+            "schema": { "type": "string", "enum": ["1"] }
           },
           {
             "name": "X-GB-Ship-Details",
@@ -2473,6 +2485,11 @@
           },
           "controlled": {
             "type": "boolean"
+          },
+          "civilian_population": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
           }
         },
         "required": [

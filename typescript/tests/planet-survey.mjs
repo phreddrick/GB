@@ -12,6 +12,9 @@ export async function checkPlayerSurvey(page, homeURL, system, authorization) {
   assert.deepEqual([survey.star, survey.planet, survey.orbit], [system.name, planet.name, planet.orbit]);
   assert.equal(survey.sectors.length, survey.width * survey.height);
   assert.equal(survey.sectors.filter(c => c.controlled).length, planet.sectors);
+  const owned = survey.sectors.find(c => c.controlled);
+  assert.ok(Number.isInteger(owned.civilian_population) && owned.civilian_population > 0);
+  assert.ok(survey.sectors.filter(c => !c.controlled).every(c => c.civilian_population === undefined));
   assert.equal(planet.sectors, 1);
   assert.ok(new Set(survey.sectors.map(s => s.terrain)).size > 1);
   assert.deepEqual(survey.ships.map(s => s.number), system.ships.map(s => s.number));
@@ -24,6 +27,8 @@ export async function checkPlayerSurvey(page, homeURL, system, authorization) {
   assert.ok(new Set(fills).size > 1, "sparse real fixture rendered a monochrome map");
   const map = page.getByRole("region", { name: "Surface map" });
   assert.equal(page.viewportSize().width, 1280);
+  await map.locator(".tile-controlled").click();
+  await page.locator(".sector-inspector").getByText("Civilians: " + owned.civilian_population.toLocaleString(), {exact:true}).waitFor();
   const dimensions = await map.evaluate(el => [el.scrollLeft, el.scrollWidth, el.clientWidth]);
   assert.equal(dimensions[0], 0);
   assert.equal(dimensions[1], dimensions[2], `desktop ${survey.width}-column surface should fit without scrolling`);
@@ -68,7 +73,7 @@ export async function checkSurveyTiles(page, homeURL, survey) {
   const url = homeURL + "/planets/" + survey.orbit + "/surface";
   const terrains = ["sea", "land", "mountain", "gas", "ice", "forest", "desert", "plated", "wasted", "unknown"];
   const surface = { ...survey, width: 21, height: 3,
-    sectors: Array.from({length:63}, (_, i) => ({ x:i % 21, y:Math.floor(i / 21), terrain:terrains[i % 10], controlled:i === 23 })),
+    sectors: Array.from({length:63}, (_, i) => ({ x:i % 21, y:Math.floor(i / 21), terrain:terrains[i % 10], controlled:i === 23, ...(i === 23 ? {civilian_population:0} : {}) })),
     ships: [{number:7,name:"Beacon",type:"Probe",x:2,y:1},{number:21,name:"Tide",type:"Shuttle",x:2,y:1}] };
   const originalSize = page.viewportSize();
   await page.setViewportSize({ width: 320, height: 700 });
@@ -135,6 +140,7 @@ export async function checkSurveyTiles(page, homeURL, survey) {
   const stacked = map.locator(".tile-controlled");
   await stacked.click();
   await page.getByText("Sector 2, 1 · Gas", {exact:true}).waitFor();
+  await page.locator(".sector-inspector").getByText("Civilians: 0", {exact:true}).waitFor();
   assert.match(await page.locator(".sector-inspector").innerText(), /Controlled by you · #7 Beacon · Probe; #21 Tide · Shuttle/);
   if (process.env.GB_SURVEY_MOBILE_SCREENSHOT) {
     await page.screenshot({ path: process.env.GB_SURVEY_MOBILE_SCREENSHOT, fullPage: true });

@@ -35,8 +35,14 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 		p := s.planet(star, orbit-1)
 		p.Info[b.Player-1] = model.PlInfo{Explored: true, Resource: 17}
 		p.MaxX, p.MaxY = 3, 2
-		p.Sectors = []model.Sector{{Type: model.SectorSea, Owner: 1, Crystals: 8}, {Type: model.SectorIce}, {Type: model.SectorMount},
-			{Type: model.SectorLand, Condition: model.SectorWasted, Owner: 2}, {Type: model.SectorForest}, {Type: model.SectorDesert}}
+		p.Sectors = []model.Sector{
+			{Type: model.SectorSea, Condition: model.SectorSea, Owner: 1, Crystals: 8, Popn: 982},
+			{Type: model.SectorIce, Condition: model.SectorIce},
+			{Type: model.SectorMount, Condition: model.SectorMount},
+			{Type: model.SectorLand, Condition: model.SectorForest, Owner: 2, Popn: 17},
+			{Type: model.SectorForest, Condition: model.SectorWasted},
+			{Type: model.SectorDesert, Condition: model.SectorDesert},
+		}
 		template := model.Ship{Owner: 2, Governor: 1, Type: model.StypeShuttle, Alive: true, Active: true, Speed: 1, Docked: true, StOrbits: a.Star, DestStar: a.Star,
 			WhatOrbits: model.LevelPlan, WhatDest: model.LevelPlan, PNumOrbits: a.Planet, DestPNum: a.Planet, LandX: 0, LandY: 1}
 		// Two overlapping owned ships, followed by each distinct exclusion.
@@ -137,9 +143,9 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 	if err != nil || v.Width != 3 || v.Height != 2 || len(v.Sectors) != 6 || v.Holdings.Resources != 17 {
 		t.Fatal(v, err)
 	}
-	for i, terrain := range []string{"sea", "ice", "mountain", "land", "forest", "desert"} {
+	for i, terrain := range []string{"sea", "ice", "mountain", "forest", "wasted", "desert"} {
 		cell := v.Sectors[i]
-		if cell.X != i%3 || cell.Y != i/3 || cell.Terrain != terrain || cell.Controlled != (i == 3) {
+		if cell.X != i%3 || cell.Y != i/3 || cell.Terrain != terrain || cell.Controlled != (i == 3) || cell.CivilianPopulation != nil {
 			t.Fatal(cell)
 		}
 	}
@@ -160,6 +166,19 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 	detailedSystem, err := f.state.SystemMap(ctx, id, star, opts)
 	if err != nil || len(detailedSystem.Planets[orbit-1].Known.Orbiting) != 2 || detailedSystem.Planets[orbit-1].Known.Orbiting[0].Details == nil {
 		t.Fatalf("authorized system details: %+v, %v", detailedSystem, err)
+	}
+	census, err := f.state.SurfaceMap(ctx, id, &star, orbit, engine.MapOptions{SectorCivilians: true})
+	if err != nil || len(census.Sectors) != len(v.Sectors) {
+		t.Fatalf("surface civilian counts: %+v, %v", census, err)
+	}
+	for i, cell := range census.Sectors {
+		if i == 3 {
+			if cell.CivilianPopulation == nil || *cell.CivilianPopulation != 17 {
+				t.Fatalf("owned sector population: %+v", cell)
+			}
+		} else if cell.CivilianPopulation != nil {
+			t.Fatalf("exposed civilian population outside the player's control: %+v", cell)
+		}
 	}
 	wantOrbit := []engine.MapShip{
 		{Number: 25, Type: "Shuttle"}, // launched despite stale planetary destination
