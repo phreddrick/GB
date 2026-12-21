@@ -275,13 +275,15 @@ async function checkShipTypes(page, dialog, olderServer = false) {
   }
 }
 
-export async function checkConsoleSurvey(page, prior, star) {
+export async function checkConsoleSurvey(page, prior, map) {
+  const path = "/" + map.star + "/" + map.planet;
   assert.equal(await consoleRegion(page).getByRole("log").textContent(), prior);
-  assert.equal(await consoleRegion(page).getByLabel("Command scope and action points").locator("code").textContent(), "/" + star);
-  assert.equal(await run(page, "survey"), prior + "Scope must be a planet to survey.\n");
+  const transcript = await run(page, "survey");
+  assert.ok(transcript.startsWith(prior + "=== " + path + "  (" + map.width + "x" + map.height + ") ===\n"));
+  assert.equal(await consoleRegion(page).getByLabel("Command scope and action points").locator("code").textContent(), path);
   await page.getByRole("button", { name: "Back to home system" }).click();
   await page.getByText("Homeworld", { exact: true }).waitFor();
-  assert.equal(await consoleRegion(page).getByRole("log").textContent(), prior + "Scope must be a planet to survey.\n");
+  assert.equal(await consoleRegion(page).getByRole("log").textContent(), transcript);
 }
 
 export async function checkLocalScope(page, system, commitSegment) {
@@ -489,8 +491,49 @@ export async function checkConsoleFeedback(t, browser, url, player) {
       const newVisit = nextLine();
       await open(1);
       assert.deepEqual(await newVisit, ["cs #star:1"]);
+      const home = page.getByRole("navigation",{name:"Signed-in views"}).getByRole("button",{name:"Home system"});
+      await home.click();
+      const surfaceURL = "**/api/v1/me/home-system/planets/*/surface";
+      const read = page.waitForResponse(surfaceURL);
+      await page.getByRole("button", {name:/^Survey .*orbit /}).first().click();
+      const planet = await (await read).json();
+      await page.getByRole("heading", {name:"Planetary holdings"}).waitFor();
+      // Star completion releases the queued planet visit before the next player command.
+      const planetEntry = nextLine();
+      done();
+      assert.deepEqual(await planetEntry, ["cs #planet:" + planet.system + "/" + planet.orbit]);
+      await panel.getByText("Setting command scope to the displayed planet…").waitFor();
+      await input.fill("map");
+      assert.ok(await panel.getByRole("button",{name:"Send",exact:true}).isDisabled());
+      await input.press("Enter");
+      assert.equal(lines.at(-1), "cs #planet:" + planet.system + "/" + planet.orbit);
+      await open(0);
+      const backAtStar = nextLine();
+      socket.send("cs: planet unavailable.\n");
+      done();
+      assert.deepEqual(await backAtStar, ["cs #star:0"]);
+      socket.send(Buffer.concat([Buffer.from([2]), Buffer.from(JSON.stringify({
+        boundary:"command", scope:"star", path:"/Solis", ap_pool:"star", available_ap:4, durable_ap:4,
+      }))]));
       done();
       await ready();
+      assert.equal(await panel.getByRole("alert").count(),0);
+      const beforeFailedRead = lines.slice();
+      await home.click();
+      await page.route(surfaceURL, route => route.fulfill({status:404}), {times:1});
+      await page.getByRole("button", {name:/^Survey .*orbit /}).first().click();
+      await page.getByText("This planet is no longer visible.").waitFor();
+      await ready();
+      assert.deepEqual(lines,beforeFailedRead);
+      const retryEntry = nextLine();
+      await page.getByRole("button",{name:"Retry",exact:true}).click();
+      assert.deepEqual(await retryEntry, ["cs #planet:" + planet.system + "/" + planet.orbit]);
+      socket.send("cs: planet unavailable.\n");
+      done();
+      await panel.getByRole("alert").getByText("Could not confirm command scope for " + planet.star + "/" + planet.planet +
+        ". Check your scope before sending a command.", {exact:true}).waitFor();
+      await ready();
+      assert.equal(lines.length, beforeFailedRead.length + 1);
     } finally { await page.close(); }
   });
   for (const stage of ["before welcome", "idle after welcome"]) {

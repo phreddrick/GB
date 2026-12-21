@@ -145,7 +145,7 @@ export async function checkDevHTTPS(fixture, players, placements, playerURL, lis
       assert.deepEqual(refused, [404, "no-store"]);
       await page.getByRole("heading", { name: "Planetary holdings" }).waitFor();
       if (prior) {
-        await checkConsoleSurvey(page, prior, system.name);
+        await checkConsoleSurvey(page, prior, map);
         assert.equal(sockets, 1);
       }
       await page.getByRole("button", { name: "Sign out" }).click();
