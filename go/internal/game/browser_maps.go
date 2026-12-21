@@ -254,7 +254,7 @@ func (s *State) SystemMap(ctx context.Context, id gbnet.Identity, number int, op
 }
 
 // A nil system selects the current governor's assigned home at admission.
-func (s *State) SurfaceMap(ctx context.Context, id gbnet.Identity, system *int, orbit int, includeShips bool) (engine.SurfaceMap, error) {
+func (s *State) SurfaceMap(ctx context.Context, id gbnet.Identity, system *int, orbit int, opts engine.MapOptions) (engine.SurfaceMap, error) {
 	return call(s, ctx, opBrowserMaps, func() (engine.SurfaceMap, error) {
 		var star *model.Star
 		var err error
@@ -278,14 +278,19 @@ func (s *State) SurfaceMap(ctx context.Context, id gbnet.Identity, system *int, 
 		v := engine.SurfaceMap{System: int(star.Number), Star: star.Name, Planet: star.PlanetNames[orbit-1], Orbit: orbit, Width: w, Height: h,
 			Sectors: make([]engine.SurfaceCell, 0, w*h), Ships: []engine.LandedShip{}, Holdings: engine.SurveyHoldings{Population: info.Popn, Troops: info.Troops, Resources: info.Resource}}
 		for i, sec := range p.Sectors {
-			kind := "unknown"
-			if int(sec.Type) < len(sectorNames) {
-				kind = sectorNames[sec.Type]
+			controlled := int(sec.Owner) == id.PlayerNum
+			cell := engine.SurfaceCell{
+				SurveySector: engine.SurveySector{X: i % w, Y: i / w, Terrain: surveyTerrain(sec.Condition)},
+				Controlled:   controlled,
 			}
-			v.Sectors = append(v.Sectors, engine.SurfaceCell{SurveySector: engine.SurveySector{X: i % w, Y: i / w, Terrain: kind}, Controlled: int(sec.Owner) == id.PlayerNum})
+			if opts.SectorCivilians && controlled {
+				count := sec.Popn
+				cell.CivilianPopulation = &count
+			}
+			v.Sectors = append(v.Sectors, cell)
 		}
 		held := s.heldMapShips()
-		if includeShips {
+		if opts.Ships {
 			v.Orbiting = []engine.MapShip{}
 		}
 		for n, sh := range s.ships {
@@ -293,7 +298,7 @@ func (s *State) SurfaceMap(ctx context.Context, id gbnet.Identity, system *int, 
 				continue
 			}
 			if !sh.Docked {
-				if includeShips {
+				if opts.Ships {
 					v.Orbiting = append(v.Orbiting, mapShip(sh))
 				}
 			} else if landed(sh) && sh.WhatDest == model.LevelPlan && sh.DestStar == sh.StOrbits && sh.DestPNum == sh.PNumOrbits && sh.LandX < p.MaxX && sh.LandY < p.MaxY {

@@ -34,12 +34,17 @@ func (s *State) PlanetSurvey(ctx context.Context, ident gbnet.Identity, orbit in
 			if int(sector.Owner) != ident.PlayerNum {
 				continue
 			}
-			terrain := "unknown"
-			if int(sector.Condition) < len(sectorNames) {
-				terrain = sectorNames[sector.Condition]
-			}
-			view.Sectors = append(view.Sectors, engine.SurveySector{X: i % width, Y: i / width, Terrain: terrain})
+			view.Sectors = append(view.Sectors, engine.SurveySector{X: i % width, Y: i / width, Terrain: surveyTerrain(sector.Condition)})
 		}
 		return view, nil
 	})
+}
+
+// Survey colors describe the current environment, which terraforming can change
+// independently of the sector's original geology.
+func surveyTerrain(condition uint8) string {
+	if int(condition) < len(sectorNames) {
+		return sectorNames[condition]
+	}
+	return "unknown"
 }

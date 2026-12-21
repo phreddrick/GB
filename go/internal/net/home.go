@@ -87,7 +87,8 @@ func (srv *Server) playerViewRead(w http.ResponseWriter, r *http.Request, key []
 		}
 		if selected != "" {
 			orbit, _ := strconv.Atoi(selected)
-			view, err = srv.game.SurfaceMap(ctx, claims.identity(), system, orbit, opts.Ships)
+			opts.SectorCivilians = r.Header.Get(browserapi.SectorCiviliansHeader) == "1"
+			view, err = srv.game.SurfaceMap(ctx, claims.identity(), system, orbit, opts)
 		} else {
 			opts.StarOrbit = r.Header.Get(browserapi.StarOrbitHeader) == "1"
 			view, err = srv.game.SystemMap(ctx, claims.identity(), *system, opts)

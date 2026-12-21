@@ -110,7 +110,7 @@ func TestBrowserDisplaysActorScope(t *testing.T) {
 	}
 	inspect(delegate, north, east)
 	inspect(god, east, north)
-	if _, err := f.state.SurfaceMap(ctx, delegate, &namedNorth.ID, 1, true); !errors.Is(err, engine.ErrSurveyNotFound) {
+	if _, err := f.state.SurfaceMap(ctx, delegate, &namedNorth.ID, 1, engine.MapOptions{Ships: true}); !errors.Is(err, engine.ErrSurveyNotFound) {
 		t.Fatal("inspection granted access to a surface", err)
 	}
 	if _, err := f.state.SystemMap(ctx, delegate, int(a.Star), engine.MapOptions{OrbitTypes: true, Ships: true}); !errors.Is(err, engine.ErrSurveyNotFound) {

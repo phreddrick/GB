@@ -1,7 +1,7 @@
 package engine
 
 type MapOptions struct {
-	Unexplored, StarNames, OrbitTypes, Ships, Orders, ProbeOrders, ProbeFuel, StarOrbit, ShipRoutes bool
+	Unexplored, StarNames, OrbitTypes, Ships, Orders, ProbeOrders, ProbeFuel, StarOrbit, ShipRoutes, SectorCivilians bool
 }
 
 type MapNavigation struct {
@@ -96,7 +96,8 @@ type SurfaceMap struct {
 
 type SurfaceCell struct {
 	SurveySector
-	Controlled bool `json:"controlled"`
+	Controlled         bool    `json:"controlled"`
+	CivilianPopulation *uint16 `json:"civilian_population,omitempty"`
 }
 
 type LandedShip struct {

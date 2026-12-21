@@ -35,8 +35,14 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 		p := s.planet(star, orbit-1)
 		p.Info[b.Player-1] = model.PlInfo{Explored: true, Resource: 17}
 		p.MaxX, p.MaxY = 3, 2
-		p.Sectors = []model.Sector{{Type: model.SectorSea, Owner: 1, Crystals: 8}, {Type: model.SectorIce}, {Type: model.SectorMount},
-			{Type: model.SectorLand, Condition: model.SectorWasted, Owner: 2}, {Type: model.SectorForest}, {Type: model.SectorDesert}}
+		p.Sectors = []model.Sector{
+			{Type: model.SectorSea, Condition: model.SectorSea, Owner: 1, Crystals: 8, Popn: 982},
+			{Type: model.SectorIce, Condition: model.SectorIce},
+			{Type: model.SectorMount, Condition: model.SectorMount},
+			{Type: model.SectorLand, Condition: model.SectorForest, Owner: 2, Popn: 17},
+			{Type: model.SectorForest, Condition: model.SectorWasted},
+			{Type: model.SectorDesert, Condition: model.SectorDesert},
+		}
 		template := model.Ship{Owner: 2, Governor: 1, Type: model.StypeShuttle, Alive: true, Active: true, Speed: 1, Docked: true, StOrbits: a.Star, DestStar: a.Star,
 			WhatOrbits: model.LevelPlan, WhatDest: model.LevelPlan, PNumOrbits: a.Planet, DestPNum: a.Planet, LandX: 0, LandY: 1}
 		// Two overlapping owned ships, followed by each distinct exclusion.
@@ -86,7 +92,7 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 		t.Fatal("fixture login", err)
 	}
 	id := gbnet.Identity{PlayerNum: b.Player, Governor: 1, Revision: auth.Revision, ExpiresAt: time.Now().Add(time.Hour).Unix()}
-	if _, err := f.state.SurfaceMap(ctx, id, &star, orbit, true); !errors.Is(err, engine.ErrSurveyNotFound) {
+	if _, err := f.state.SurfaceMap(ctx, id, &star, orbit, engine.MapOptions{Ships: true}); !errors.Is(err, engine.ErrSurveyNotFound) {
 		t.Fatal("unexplored star surface", err)
 	}
 	if _, err := f.state.SystemMap(ctx, id, star, engine.MapOptions{OrbitTypes: true, Ships: true}); !errors.Is(err, engine.ErrSurveyNotFound) {
@@ -114,7 +120,7 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 			t.Fatalf("type-only orbit %s: %v, %v", tc.want, system, err)
 		}
 	}
-	if _, err := f.state.SurfaceMap(ctx, id, &star, orbit, true); !errors.Is(err, engine.ErrSurveyNotFound) {
+	if _, err := f.state.SurfaceMap(ctx, id, &star, orbit, engine.MapOptions{Ships: true}); !errors.Is(err, engine.ErrSurveyNotFound) {
 		t.Fatal("type-only planet returned a surface", err)
 	}
 	legacy, err := f.state.SystemMap(ctx, id, star, engine.MapOptions{})
@@ -130,22 +136,35 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 	if sys.Planets[orbit-1].Type != "unknown" || sys.Planets[orbit-1].Known.Type != "unknown" {
 		t.Fatal("unknown stored kind", sys)
 	}
-	if _, err := f.state.SurfaceMap(ctx, id, &star, 3-orbit, true); !errors.Is(err, engine.ErrSurveyNotFound) {
+	if _, err := f.state.SurfaceMap(ctx, id, &star, 3-orbit, engine.MapOptions{Ships: true}); !errors.Is(err, engine.ErrSurveyNotFound) {
 		t.Fatal("unexplored planet", err)
 	}
-	v, err := f.state.SurfaceMap(ctx, id, &star, orbit, true)
+	v, err := f.state.SurfaceMap(ctx, id, &star, orbit, engine.MapOptions{Ships: true})
 	if err != nil || v.Width != 3 || v.Height != 2 || len(v.Sectors) != 6 || v.Holdings.Resources != 17 {
 		t.Fatal(v, err)
 	}
-	for i, terrain := range []string{"sea", "ice", "mountain", "land", "forest", "desert"} {
+	for i, terrain := range []string{"sea", "ice", "mountain", "forest", "wasted", "desert"} {
 		cell := v.Sectors[i]
-		if cell.X != i%3 || cell.Y != i/3 || cell.Terrain != terrain || cell.Controlled != (i == 3) {
+		if cell.X != i%3 || cell.Y != i/3 || cell.Terrain != terrain || cell.Controlled != (i == 3) || cell.CivilianPopulation != nil {
 			t.Fatal(cell)
 		}
 	}
 	if len(v.Ships) != 2 || v.Ships[0] != (engine.LandedShip{Number: 20, Name: "A", Type: model.ShipNames[model.StypeShuttle], X: 0, Y: 1}) ||
 		v.Ships[1] != (engine.LandedShip{Number: 21, Name: "B", Type: model.ShipNames[model.StypeShuttle], X: 0, Y: 1}) {
 		t.Fatal(v.Ships)
+	}
+	census, err := f.state.SurfaceMap(ctx, id, &star, orbit, engine.MapOptions{SectorCivilians: true})
+	if err != nil || len(census.Sectors) != len(v.Sectors) {
+		t.Fatalf("surface civilian counts: %+v, %v", census, err)
+	}
+	for i, cell := range census.Sectors {
+		if i == 3 {
+			if cell.CivilianPopulation == nil || *cell.CivilianPopulation != 17 {
+				t.Fatalf("owned sector population: %+v", cell)
+			}
+		} else if cell.CivilianPopulation != nil {
+			t.Fatalf("exposed civilian population outside the player's control: %+v", cell)
+		}
 	}
 	wantOrbit := []engine.MapShip{
 		{Number: 25, Type: "Shuttle"}, // launched despite stale planetary destination
@@ -182,7 +201,7 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 	if err != nil || legacy.Planets[orbit-1].Known.Orbiting != nil {
 		t.Fatal("legacy system", legacy, err)
 	}
-	legacySurface, err := f.state.SurfaceMap(ctx, id, &star, orbit, false)
+	legacySurface, err := f.state.SurfaceMap(ctx, id, &star, orbit, engine.MapOptions{})
 	if err != nil || legacySurface.Orbiting != nil || !reflect.DeepEqual(legacySurface.Ships, v.Ships) {
 		t.Fatal("legacy surface", legacySurface, err)
 	}
@@ -207,7 +226,7 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 		p.Sectors[0].Crystals = 0
 		p.Sectors[0].Popn = 938
 	})
-	other, err := f.state.SurfaceMap(ctx, id, &star, orbit, true)
+	other, err := f.state.SurfaceMap(ctx, id, &star, orbit, engine.MapOptions{Ships: true})
 	if err != nil || !reflect.DeepEqual(other, v) {
 		t.Fatal("foreign or neutral identity leaked")
 	}
@@ -221,7 +240,7 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 		if !errors.Is(e, want) || system.Planets != nil {
 			t.Fatal(system, e)
 		}
-		surface, e := f.state.SurfaceMap(ctx, id, &star, orbit, true)
+		surface, e := f.state.SurfaceMap(ctx, id, &star, orbit, engine.MapOptions{Ships: true})
 		if !errors.Is(e, want) || surface.Sectors != nil || surface.Orbiting != nil {
 			t.Fatal(surface, e)
 		}

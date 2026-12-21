@@ -827,6 +827,12 @@
             }
           },
           {
+            "name": "X-GB-Sector-Civilians",
+            "in": "header",
+            "description": "Send 1 to include civilian counts for sectors controlled by the requesting race.",
+            "schema": { "type": "string", "enum": ["1"] }
+          },
+          {
             "name": "X-GB-Map-Ships",
             "in": "header",
             "description": "Send 1 to request authorized exterior ships for this view.",
@@ -883,6 +889,12 @@
               "minimum": 1,
               "maximum": 10
             }
+          },
+          {
+            "name": "X-GB-Sector-Civilians",
+            "in": "header",
+            "description": "Send 1 to include civilian counts for sectors controlled by the requesting race.",
+            "schema": { "type": "string", "enum": ["1"] }
           },
           {
             "name": "X-GB-Map-Ships",
@@ -2449,6 +2461,11 @@
           },
           "controlled": {
             "type": "boolean"
+          },
+          "civilian_population": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
           }
         },
         "required": [
