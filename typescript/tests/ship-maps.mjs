@@ -52,6 +52,14 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
       assert.equal(response.status(), 200);
       return response.json();
     }
+    await shuttle.getByRole("button", {name:/Select .*Skylark/}).click();
+    const shipPane = page.getByRole("region", {name:"Ship navigation"});
+    const details = shipPane.getByLabel("Ship details");
+    const fact = label => details.locator("div").filter({has:page.getByText(label, {exact:true})}).locator("dd");
+    assert.equal(await fact("Fuel").textContent(), "80.0 / 100");
+    assert.equal(await fact("Crew").textContent(), "2 / 10");
+    assert.equal(await fact("Mass").textContent(), "5.00");
+    assert.equal(await fact("Damage").textContent(), "0%");
     const homeSurface = await commandRead("survey", surfaceURL);
     const homePath = "/" + homeSurface.star + "/" + homeSurface.planet;
     const scopePath = panel.getByLabel("Command scope and action points").locator("code");
@@ -70,7 +78,12 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     assert.deepEqual(planetEntries(), ["cs #planet:" + placement.home_star + "/" + homeSurface.orbit]);
     const after = await commandRead("launch #3", surfaceURL);
     assert.match(await panel.getByRole("log").textContent(), /launched from planet/);
-    assert.deepEqual(after.orbiting, [{number:3,name:"Skylark",type:"Shuttle"}]);
+    assert.equal(after.orbiting.length, 1);
+    const {details: launched, ...launchedIdentity} = after.orbiting[0];
+    assert.deepEqual(launchedIdentity, {number:3,name:"Skylark",type:"Shuttle"});
+    assert.ok(launched.fuel < 80);
+    await shipPane.getByText(/Skylark/).first().waitFor();
+    await details.getByText(launched.fuel.toFixed(1) + " / 100", {exact:true}).waitFor();
     assert.deepEqual(after.ships.map(sh => sh.number), [placement.government_ship]);
     await shuttle.getByText("In orbit", {exact:true}).waitFor();
     assert.deepEqual(await page.locator(".surface-chart .ship-count").allTextContents(), ["1"]);
@@ -79,11 +92,12 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     const deep = page.getByRole("list",{name:"Interstellar ships"});
     await deep.getByText("X 14200.25 · Y -12700.5").waitFor();
     assert.match(await deep.textContent(), /#4 Far Scout/);
+    assert.equal(await shipPane.count(), 0, "Leaving Survey clears its ship selection.");
     assert.equal(await page.locator(".space-marker").count(), 1);
     if (process.env.GB_SHIP_CHART_SCREENSHOT) await page.locator(".universe-map").screenshot({path: process.env.GB_SHIP_CHART_SCREENSHOT});
     await page.getByRole("button",{name:"Zoom in",exact:true}).click();
     const refreshed = await commandRead("who", url + "/api/v1/me/systems");
-    const {navigation: scout, destination, ...scoutIdentity} = refreshed.interstellar[0];
+    const {navigation: scout, destination, details: courseDetails, ...scoutIdentity} = refreshed.interstellar[0];
     assert.equal(refreshed.interstellar.length, 1);
     const outer = refreshed.unexplored[0];
     assert.deepEqual(destination, {label:outer.name, x:outer.x, y:outer.y});
@@ -113,6 +127,7 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     await checkRouteAlignment(outerDot);
     assert.equal(scout.speed, 2);
     assert.match(scout.key, /^[A-Z2-7]{26,64}$/);
+    assert.equal(typeof courseDetails.fuel, "number");
     assert.deepEqual(scoutIdentity, {number:4,name:"Far Scout",type:"Shuttle",x:14200.25,y:-12700.5});
     assert.equal(await page.getByLabel("Zoom level").textContent(), "2×");
     await page.getByRole("button",{name:"Fit map",exact:true}).click();
@@ -216,7 +231,7 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     await confirm("destination", systemURL, /#3 destination .*speed 0/);
     await review("start");
     await confirm("start", systemURL, /#3 destination .*speed 1/);
-    await navigation.getByText(/Last seen speed 1/).waitFor();
+    await navigation.getByLabel("Ship details").locator("div").filter({has:page.getByText("Speed", {exact:true})}).getByText(/^1 \/ /).waitFor();
     assert.equal(orders[0].split(" ").at(-1), scout.key);
     assert.equal(orders[1].split(" ").at(-1), scout.key);
     const shuttleKey = orders[2].split(" ").at(-1);
@@ -357,7 +372,7 @@ async function checkProbeOrders({page, url, placement, orders, frames, ctl}) {
   const fleet = page.getByRole("list", {name:"Ships in orbit"});
   const survey = fleet.getByRole("button", {name:/Survey Probe/});
   await survey.press("Enter");
-  await navigation.getByText(/Last seen speed 0/).waitFor();
+  await navigation.getByLabel("Ship details").locator("div").filter({has:page.getByText("Speed", {exact:true})}).getByText(/^0 \/ /).waitFor();
   await button("Survey this system").click();
   assert.equal(orders.length, 2);
   // A real disposable scheduled-engine segment reloads the actor's ship
@@ -377,7 +392,7 @@ async function checkProbeOrders({page, url, placement, orders, frames, ctl}) {
   assert.equal(readSurvey().navigation.probe.mode, "survey");
   assert.equal(readSurvey().navigation.speed, 1);
   await navigation.getByText("Last seen automation: Survey this system", {exact:true}).waitFor();
-  await navigation.getByText(/Last seen speed 1/).waitFor();
+  await navigation.getByLabel("Ship details").locator("div").filter({has:page.getByText("Speed", {exact:true})}).getByText(/^1 \/ /).waitFor();
 
   await page.getByRole("button", {name:"Back to universe"}).click();
   await page.getByRole("list", {name:"Interstellar ships"}).getByRole("button", {name:/Scout Probe/}).click();

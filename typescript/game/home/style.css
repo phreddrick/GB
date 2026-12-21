@@ -207,6 +207,9 @@ button.space-marker { z-index: 1; pointer-events: auto; padding: .32rem; border:
 button.orbit-fleet-badge { transform: translate(-100%, -100%); margin: -.45rem; min-width: 1.5rem; min-height: 1.5rem; pointer-events: auto; }
 .fleet button[aria-pressed=true], .space-marker[aria-pressed=true], .orbit-fleet-badge[aria-pressed=true] { outline: 2px solid #ffe2a7; outline-offset: 2px; }
 .map-orders, .map-order-reply { margin-block: 1rem; overflow-wrap: anywhere; }
+.ship-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .5rem 1rem; }
+.ship-details dt { font-size: .875rem; }
+.ship-details dd { margin: 0; font-variant-numeric: tabular-nums; }
 .map-orders label { display: grid; gap: .4rem; margin-top: 1rem; }
 .map-orders select { max-width: 100%; }
 .map-orders button { margin: .25rem .5rem .25rem 0; }

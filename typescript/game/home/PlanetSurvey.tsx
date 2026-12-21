@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { components } from "../../shared/contract";
 import { shipLabel } from "./ship-label";
+import type { FleetSelection } from "./MapOrders";
 import { isSurfaceMap } from "../../shared/validators.js";
 
 type Survey = components["schemas"]["SurfaceMap"];
@@ -28,7 +29,11 @@ function Tile({ kind, controlled = false, count = 0, index, selected }: { kind: 
   </span>;
 }
 
-export function PlanetSurvey({ survey }: { survey: Survey }) {
+export function surfaceFleetOrigin(survey: Survey) {
+  return "surface:" + survey.system + "/" + survey.orbit;
+}
+
+export function PlanetSurvey({ survey, fleet }: { survey: Survey; fleet: FleetSelection }) {
   const { width, height, sectors, holdings, ships } = survey;
   const [filter, setFilter] = useState(sectors.some(c => c.controlled) ? "controlled" : "all");
   const [selected, setSelected] = useState<number>();
@@ -46,6 +51,12 @@ export function PlanetSurvey({ survey }: { survey: Survey }) {
   const visible = cells.filter(c => filter === "all" || (filter === "controlled" ? c.controlled : landed.has(c.y * width + c.x)));
 
   const cell = selected === undefined ? undefined : cells[selected];
+  function selectShip(ship: components["schemas"]["MapShip"], location: string) {
+    const origin = surfaceFleetOrigin(survey);
+    return <><button type="button" aria-pressed={fleet.selected?.origin === origin && fleet.selected.ship.number === ship.number}
+      aria-label={"Select " + shipLabel(ship)} onClick={() => fleet.onSelect({ ship, origin, location })}>{shipLabel(ship)}</button>
+      <span>{location}</span></>;
+  }
   const shipNames = (key: number) => (landed.get(key) ?? []).map(shipLabel).join("; ");
   function move(event: KeyboardEvent<HTMLDivElement>) {
     const index = selected ?? 0;
@@ -101,8 +112,8 @@ export function PlanetSurvey({ survey }: { survey: Survey }) {
       </section>
       <section className="panel"><h2>Planetary ships</h2>
         {ships.length || survey.orbiting?.length ? <ul className="fleet" aria-label="Planetary ships">
-          {ships.map(sh => <li key={sh.number}><strong>{shipLabel(sh)}</strong><span>Landed · Sector {sh.x}, {sh.y}</span></li>)}
-          {survey.orbiting?.map(sh => <li key={sh.number}><strong>{shipLabel(sh)}</strong><span>In orbit</span></li>)}
+          {ships.map(sh => <li key={sh.number}>{selectShip(sh, "Landed · Sector " + sh.x + ", " + sh.y)}</li>)}
+          {survey.orbiting?.map(sh => <li key={sh.number}>{selectShip(sh, "In orbit")}</li>)}
         </ul> : <p>{survey.orbiting ? "No visible ships at this planet." : "No visible landed ships."}</p>}
       </section>
       <section className="panel"><h2>Planetary holdings</h2>

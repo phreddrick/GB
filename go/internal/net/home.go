@@ -53,6 +53,7 @@ func (srv *Server) playerViewRead(w http.ResponseWriter, r *http.Request, key []
 		ProbeOrders: r.Header.Get(browserapi.ProbeOrdersHeader) == "1",
 		ProbeFuel:   r.Header.Get(browserapi.ProbeFuelHeader) == "1",
 		Ships:       r.Header.Get(browserapi.MapShipsHeader) == "1",
+		ShipDetails: r.Header.Get(browserapi.ShipDetailsHeader) == "1",
 		OrbitTypes:  r.Header.Get(browserapi.OrbitTypesHeader) == "1",
 		Unexplored:  r.Header.Get(browserapi.UnexploredHeader) == "1",
 	}
@@ -87,7 +88,7 @@ func (srv *Server) playerViewRead(w http.ResponseWriter, r *http.Request, key []
 		}
 		if selected != "" {
 			orbit, _ := strconv.Atoi(selected)
-			view, err = srv.game.SurfaceMap(ctx, claims.identity(), system, orbit, opts.Ships)
+			view, err = srv.game.SurfaceMap(ctx, claims.identity(), system, orbit, opts)
 		} else {
 			opts.StarOrbit = r.Header.Get(browserapi.StarOrbitHeader) == "1"
 			view, err = srv.game.SystemMap(ctx, claims.identity(), *system, opts)

@@ -1,7 +1,7 @@
 package engine
 
 type MapOptions struct {
-	Unexplored, StarNames, OrbitTypes, Ships, Orders, ProbeOrders, ProbeFuel, StarOrbit, ShipRoutes bool
+	Unexplored, StarNames, OrbitTypes, Ships, Orders, ProbeOrders, ProbeFuel, StarOrbit, ShipRoutes, ShipDetails bool
 }
 
 type MapNavigation struct {
@@ -18,7 +18,29 @@ type MapProbeNavigation struct {
 	RefuelAt  string `json:"refuel_at,omitempty"`
 }
 
+// ShipDetails is the selected ship's read-only max report.
+type ShipDetails struct {
+	Fuel           float64 `json:"fuel"`
+	MaxFuel        uint16  `json:"max_fuel"`
+	Resources      uint16  `json:"resources"`
+	MaxResources   int     `json:"max_resources"`
+	Destruct       uint16  `json:"destruct"`
+	MaxDestruct    int     `json:"max_destruct"`
+	Crew           uint16  `json:"crew"`
+	MaxCrew        uint16  `json:"max_crew"`
+	Troops         uint16  `json:"troops"`
+	Hangar         uint16  `json:"hangar"`
+	MaxHangar      uint16  `json:"max_hangar"`
+	Speed          uint8   `json:"speed"`
+	MaxSpeed       uint16  `json:"max_speed"`
+	Damage         uint8   `json:"damage"`
+	Mass           float64 `json:"mass"`
+	Crystals       uint16  `json:"crystals"`
+	MountedCrystal bool    `json:"mounted_crystal"`
+}
+
 type MapShip struct {
+	Details    *ShipDetails   `json:"details,omitempty"`
 	Navigation *MapNavigation `json:"navigation,omitempty"`
 	Number     uint32         `json:"number"`
 	Name       string         `json:"name"`
@@ -100,11 +122,12 @@ type SurfaceCell struct {
 }
 
 type LandedShip struct {
-	Number uint32 `json:"number"`
-	Name   string `json:"name"`
-	Type   string `json:"type"`
-	X      int    `json:"x"`
-	Y      int    `json:"y"`
+	Details *ShipDetails `json:"details,omitempty"`
+	Number  uint32       `json:"number"`
+	Name    string       `json:"name"`
+	Type    string       `json:"type"`
+	X       int          `json:"x"`
+	Y       int          `json:"y"`
 }
 
 type BrowserHelp struct {
