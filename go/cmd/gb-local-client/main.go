@@ -20,6 +20,7 @@ import (
 	"unicode"
 
 	"github.com/gorilla/websocket"
+	"github.com/phreddrick/GB/go/internal/browseraccount"
 	"github.com/phreddrick/GB/go/internal/browserapi"
 	"github.com/phreddrick/GB/go/internal/enrollmentapi"
 	"github.com/phreddrick/GB/go/internal/model"
@@ -89,6 +90,7 @@ func localHandler(addr string, gamePort int, dist string, timeout time.Duration,
 	// strings. Rebuild only the credentials and opt-ins used by each route.
 	type gameRoute struct{ method, path string }
 	routes := []gameRoute{
+		{"GET", browseraccount.OptionsPath}, {"POST", browseraccount.LoginPath}, {"GET", browseraccount.SelfPath},
 		{"GET", "/status"}, {"GET", "/readyz"}, {"POST", "/auth/login"}, {"GET", "/api/v1/me/home-system"},
 		{"GET", "/api/v1/me/universe"}, {"GET", "/api/v1/me/race-profile"},
 	}
@@ -110,10 +112,10 @@ func localHandler(addr string, gamePort int, dist string, timeout time.Duration,
 				return
 			}
 			target := game
-			if route.path == "/auth/login" || strings.HasPrefix(route.path, "/api/v1/me/") {
+			if isLogin(route.path) || route.path == browseraccount.OptionsPath || route.path == browseraccount.SelfPath || strings.HasPrefix(route.path, "/api/v1/me/") {
 				target += "/api/browser"
 			}
-			if route.path == "/auth/login" && r.Header.Get("X-GB-Console") == "1" && r.Header.Get("Origin") != "http://"+addr {
+			if (route.path == browseraccount.LoginPath || isLogin(route.path) && r.Header.Get("X-GB-Console") == "1") && r.Header.Get("Origin") != "http://"+addr {
 				http.Error(w, "same origin required", http.StatusForbidden)
 				return
 			}
@@ -145,18 +147,20 @@ func localHandler(addr string, gamePort int, dist string, timeout time.Duration,
 	})
 }
 
+func isLogin(path string) bool { return path == "/auth/login" || path == browseraccount.LoginPath }
+
 const maxGameBody = 16 << 10
 
 func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, method, target, path string) {
 	var payload io.Reader
 	survey := strings.HasPrefix(path, "/api/v1/me/home-system/planets/")
 	playerRead := strings.HasPrefix(path, "/api/v1/me/")
-	private := path == "/auth/login" || playerRead
+	private := isLogin(path) || playerRead || path == browseraccount.SelfPath || path == browseraccount.OptionsPath
 	if private && r.URL.RawQuery != "" {
 		http.Error(w, "unexpected query", http.StatusBadRequest)
 		return
 	}
-	if path == "/auth/login" {
+	if isLogin(path) {
 		mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if mediaType != "application/json" {
 			http.Error(w, "expected JSON", http.StatusUnsupportedMediaType)
@@ -177,14 +181,17 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 	// Only the validated route goes in Path. The request authority comes
 	// exclusively from the adapter's fixed numeric-loopback target.
 	req.URL.Path += path
-	if path == "/auth/login" {
+	if isLogin(path) {
 		req.Header.Set("Content-Type", "application/json")
+		if path == browseraccount.LoginPath {
+			req.Header.Set("Origin", "http://"+req.URL.Host)
+		}
 		if r.Header.Get("X-GB-Console") == "1" {
 			req.Header.Set("X-GB-Console", "1")
 			req.Header.Set("Origin", "http://"+req.URL.Host)
 		}
 	}
-	if playerRead {
+	if playerRead || path == browseraccount.SelfPath {
 		if len(r.Header.Values("Authorization")) > 1 {
 			http.Error(w, "sign in required", http.StatusUnauthorized)
 			return
@@ -229,7 +236,7 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if private && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusServiceUnavailable || (playerRead && resp.StatusCode == http.StatusNotFound)) {
+	if private && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusServiceUnavailable || (resp.StatusCode == http.StatusNotFound && (playerRead || path == browseraccount.OptionsPath || path == browseraccount.LoginPath || path == browseraccount.SelfPath))) {
 		http.Error(w, http.StatusText(resp.StatusCode), resp.StatusCode)
 		return
 	}
@@ -258,7 +265,7 @@ func serveGameJSON(w http.ResponseWriter, r *http.Request, client *http.Client, 
 		http.Error(w, "invalid game server response", http.StatusBadGateway)
 		return
 	}
-	if status := resp.Header.Get("X-GB-Console-Status"); path == "/auth/login" && (status == "busy" || status == "ineligible") {
+	if status := resp.Header.Get("X-GB-Console-Status"); isLogin(path) && (status == "busy" || status == "ineligible") {
 		w.Header().Set("X-GB-Console-Status", status)
 	}
 	w.Header().Set("Content-Type", "application/json")

@@ -1,3 +1,4 @@
+import { checkBrowserAccounts } from "./browser-accounts.mjs";
 import { checkUniverseZoom } from "./universe-zoom.mjs";
 import { checkShipMaps } from "./ship-maps.mjs";
 import { checkCommandCompletion } from "./command-completion.mjs";
@@ -58,6 +59,8 @@ export async function checkHomeSystem({ t, dir, browser, defaultURL, playerURL, 
 
   await t.test("private HTTPS serves real Go cost, status and two actor-scoped home and survey views", () => checkDevHTTPS(hosted, players, placements, playerURL));
   await manual.stop();
+  await t.test("independent account and mapped deputy sign-in over loopback and private HTTPS", () =>
+    checkBrowserAccounts({browser, dir, defaultURL, hosted, gameEnv, gameID, startGame, player:players[1]}));
   for (const [transport, url] of [["loopback", defaultURL], ["private HTTPS", hosted.url]]) {
     await t.test(transport + " map ship selection, exact destination, separate start, read-only access and ship refresh", () =>
       checkShipMaps({browser, dir, url, spki: transport === "private HTTPS" ? hosted.spki : undefined,

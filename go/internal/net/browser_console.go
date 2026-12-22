@@ -60,6 +60,7 @@ func (srv *Server) registerBrowserGame(mux *http.ServeMux, origin, readDomain st
 	_, _ = io.WriteString(mac, readDomain)
 	key := mac.Sum(nil)
 	tickets := &consoleTickets{pending: make(map[string]consoleTicket)}
+	srv.registerAccounts(mux, origin, key, tickets)
 	mux.HandleFunc("POST /auth/login", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-GB-Console") == "1" {
 			if origins := r.Header.Values("Origin"); len(origins) != 1 || origins[0] != origin {

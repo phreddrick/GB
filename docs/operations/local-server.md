@@ -35,6 +35,7 @@ Precedence, lowest to highest: built-in defaults, the JSON file named by
 | `GB_WS_ALLOWED_ORIGINS` | empty | comma-separated browser origins allowed to open WebSockets (`https://host[:port]`). Empty means same-origin only; requests without an `Origin` header (non-browser clients) are always allowed. |
 | `GB_WS_MAX_MESSAGE_BYTES` | 4096 | per-frame read limit; larger frames close the connection |
 | `GB_ENROLL_PREVIEW` | `false` | retired compatibility flag; web enrollment remains disabled |
+| `GB_BROWSER_ACCOUNTS_FILE` | unset | protected browser account directory and optional per-world memberships ([provisioning and lifecycle](../architecture/browser-accounts.md)) |
 | `GB_ENROLL_AUTHORITY_FILE` | unset | protected private operator authority; default denies enrollment (section 6) |
 | `GB_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `GB_DOCS_DIR`, `GB_TLS_CERT`, `GB_TLS_KEY` | | help-file directory; TLS for the player listener |

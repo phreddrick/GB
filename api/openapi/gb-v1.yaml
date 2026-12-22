@@ -339,6 +339,70 @@
         }
       }
     },
+    "/api/local/account-options": {
+      "get": {
+        "operationId": "browserAccountOptions",
+        "description": "Private browser transports only. Account sessions and gameplay credentials have separate authority.",
+        "responses": {
+          "200": {
+            "description": "Browser account response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserAccountOptions"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/account": {
+      "post": {
+        "operationId": "browserAccountLogin",
+        "description": "Private browser transports only. Account sessions and gameplay credentials have separate authority.",
+        "responses": {
+          "200": {
+            "description": "Browser account response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserAccountSession"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserAccountLogin"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/local/account": {
+      "get": {
+        "operationId": "browserAccountSelf",
+        "description": "Private browser transports only. Account sessions and gameplay credentials have separate authority.",
+        "responses": {
+          "200": {
+            "description": "Browser account response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserAccountSelf"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/login": {
       "post": {
         "operationId": "playerLogin",
@@ -2135,6 +2199,72 @@
           "height",
           "sectors",
           "holdings"
+        ]
+      },
+      "BrowserAccountOptions": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "account_login": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "account_login"
+        ]
+      },
+      "BrowserAccountLogin": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "username": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "minLength": 1,
+            "maxLength": 72
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ]
+      },
+      "BrowserAccountSession": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "account_token": {
+            "type": "string",
+            "pattern": "^\\S+$"
+          },
+          "expires_at": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "game": {
+            "$ref": "#/components/schemas/LoginToken"
+          }
+        },
+        "required": [
+          "account_token",
+          "expires_at"
+        ]
+      },
+      "BrowserAccountSelf": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          }
+        },
+        "required": [
+          "account_id"
         ]
       },
       "LocalSignInOptions": {

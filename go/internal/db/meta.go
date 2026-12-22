@@ -1,6 +1,8 @@
 package db
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +26,19 @@ var (
 	// same schedule and counters (CR-21).
 	KeySchedule = []byte("schedule")
 )
+
+// GameID identifies this initialization across turns and server restarts.
+func (record *UniverseRecord) GameID() string {
+	if record == nil {
+		return ""
+	}
+	raw, e := json.Marshal(record)
+	if e != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return "universe-" + hex.EncodeToString(sum[:])
+}
 
 // UniverseRecord is the initialisation metadata written by universe init.
 type UniverseRecord struct {

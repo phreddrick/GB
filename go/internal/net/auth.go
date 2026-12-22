@@ -133,25 +133,35 @@ func (srv *Server) login(w http.ResponseWriter, r *http.Request, key []byte, tic
 		return
 	}
 
-	now := time.Now()
-	token, err := issueToken(key, authResp.PlayerNum, req.Governor, authResp.God, authResp.Revision)
+	reply, err := srv.issueLoginGrant(w, key, tickets, authResp, req.Governor)
 	if err != nil {
-		srv.metrics.Logins.Inc("error")
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	writeJSON(w, http.StatusOK, reply)
+}
+
+type loginGrant struct {
+	Token           string `json:"token"`
+	CommandTicket   string `json:"command_ticket,omitempty"`
+	ExpiresAt       int64  `json:"expires_at,omitempty"`
+	CommandMaxBytes int64  `json:"command_max_bytes,omitempty"`
+}
+
+func (srv *Server) issueLoginGrant(w http.ResponseWriter, key []byte, tickets *consoleTickets, authResp AuthResult, governor int) (loginGrant, error) {
+	now := time.Now()
+	token, err := issueToken(key, authResp.PlayerNum, governor, authResp.God, authResp.Revision)
+	if err != nil {
+		srv.metrics.Logins.Inc("error")
+		return loginGrant{}, err
+	}
 	srv.metrics.Logins.Inc("ok")
 
-	reply := struct {
-		Token           string `json:"token"`
-		CommandTicket   string `json:"command_ticket,omitempty"`
-		ExpiresAt       int64  `json:"expires_at,omitempty"`
-		CommandMaxBytes int64  `json:"command_max_bytes,omitempty"`
-	}{Token: token}
+	reply := loginGrant{Token: token}
 	if tickets != nil {
 		reply.ExpiresAt = now.Add(tokenTTL).Unix()
 		reply.CommandMaxBytes = srv.cfg.WSMaxMessageBytes
-		reply.CommandTicket = tickets.issue(Identity{PlayerNum: authResp.PlayerNum, Governor: req.Governor,
+		reply.CommandTicket = tickets.issue(Identity{PlayerNum: authResp.PlayerNum, Governor: governor,
 			God: authResp.God, Revision: authResp.Revision, ExpiresAt: reply.ExpiresAt}, now)
 		if authResp.God {
 			w.Header().Set("X-GB-Console-Status", "ineligible")
@@ -159,5 +169,5 @@ func (srv *Server) login(w http.ResponseWriter, r *http.Request, key []byte, tic
 			w.Header().Set("X-GB-Console-Status", "busy")
 		}
 	}
-	writeJSON(w, http.StatusOK, reply)
+	return reply, nil
 }

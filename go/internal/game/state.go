@@ -30,6 +30,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/phreddrick/GB/go/internal/browseraccount"
 	"github.com/phreddrick/GB/go/internal/commandrules"
 	"github.com/phreddrick/GB/go/internal/config"
 	"github.com/phreddrick/GB/go/internal/db"
@@ -128,6 +129,8 @@ type State struct {
 	haltReason       string           // under statusMu
 	haltStack        string           // under statusMu
 	maint            maintenanceState // under statusMu (maintenance.go)
+	browserAccounts  *browseraccount.Directory
+	accountWorld     string
 	enrollmentPolicy *EnrollmentPolicy
 	testHooks        *testHooks
 	loopStarted      bool
@@ -160,6 +163,7 @@ func (c *command) outcome() error {
 
 // Options configure New. Zero values select the defaults.
 type Options struct {
+	BrowserAccounts *browseraccount.Directory
 	// TrustedEnrollment is never configured by production transports in CR-07D.
 	TrustedEnrollment *EnrollmentPolicy
 	Logger            *slog.Logger      // default: slog.Default()
@@ -186,15 +190,16 @@ func New(cfg *config.Config, store *db.Store, opts Options) (*State, error) {
 		opts.Now = time.Now
 	}
 	s := &State{
-		cfg:     cfg,
-		store:   store,
-		logger:  opts.Logger.With("component", "engine"),
-		metrics: NewMetrics(opts.Registry),
-		now:     opts.Now,
-		cmdCh:   make(chan *command, 256),
-		adminCh: make(chan *adminRequest, 16),
-		stopCh:  make(chan struct{}),
-		stopped: make(chan struct{}),
+		browserAccounts: opts.BrowserAccounts,
+		cfg:             cfg,
+		store:           store,
+		logger:          opts.Logger.With("component", "engine"),
+		metrics:         NewMetrics(opts.Registry),
+		now:             opts.Now,
+		cmdCh:           make(chan *command, 256),
+		adminCh:         make(chan *adminRequest, 16),
+		stopCh:          make(chan struct{}),
+		stopped:         make(chan struct{}),
 	}
 	if opts.TrustedEnrollment != nil && opts.TrustedEnrollment.Authorize != nil && opts.TrustedEnrollment.Prepare != nil {
 		policy := *opts.TrustedEnrollment
@@ -344,6 +349,9 @@ func (s *State) loadAll() error {
 
 // publishWorld refreshes the world part of the status snapshot and gauges.
 func (s *State) publishWorld(rec *db.UniverseRecord) {
+	if s.browserAccounts != nil {
+		s.accountWorld = rec.GameID()
+	}
 	stars, races := 0, 0
 	for _, st := range s.stars {
 		if st != nil {
