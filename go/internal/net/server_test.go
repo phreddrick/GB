@@ -628,6 +628,10 @@ func pipeWS(t *testing.T) (server, client *websocket.Conn) {
 	return nil, nil
 }
 
+func (f *fakeEngine) BrowserMembership(context.Context, string) (AuthResult, error) {
+	return AuthResult{}, nil
+}
+
 func (f *fakeEngine) AuthenticateDual(ctx context.Context, race, racePassword, governorPassword string, g int) (AuthResult, error) {
 	return f.Authenticate(ctx, race, racePassword, g)
 }

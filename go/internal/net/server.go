@@ -13,6 +13,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/phreddrick/GB/go/internal/browseraccount"
 	"github.com/phreddrick/GB/go/internal/config"
 	"github.com/phreddrick/GB/go/internal/engine"
 	"github.com/phreddrick/GB/go/internal/enroll"
@@ -26,6 +27,7 @@ type GameIface interface {
 	// Authentication (runs on the actor).
 	Authenticate(ctx context.Context, raceName, password string, governor int) (AuthResult, error)
 	AuthenticateDual(ctx context.Context, raceName, racePassword, governorPassword string, governor int) (AuthResult, error)
+	BrowserMembership(context.Context, string) (AuthResult, error)
 	ValidateSession(ctx context.Context, ident Identity) (bool, error)
 	WelcomeSession(ctx context.Context, ident Identity) (string, error)
 
@@ -57,6 +59,7 @@ type GameIface interface {
 
 // AuthResult is returned by GameIface.Authenticate.
 type AuthResult struct {
+	Governor  int
 	Revision  string
 	OK        bool
 	PlayerNum int
@@ -96,22 +99,25 @@ func NewMetrics(r *metrics.Registry) *Metrics {
 
 // Server is the player-facing HTTP/WebSocket server.
 type Server struct {
-	cfg      *config.Config
-	game     GameIface
-	registry *SessionRegistry
-	http     *http.Server
-	logger   *slog.Logger
-	metrics  *Metrics
-	upgrader websocket.Upgrader
-	draining atomic.Bool
-	listener net.Listener
-	timing   wsTiming
+	browserAccounts *browseraccount.Directory
+	accountChecks   chan struct{}
+	cfg             *config.Config
+	game            GameIface
+	registry        *SessionRegistry
+	http            *http.Server
+	logger          *slog.Logger
+	metrics         *Metrics
+	upgrader        websocket.Upgrader
+	draining        atomic.Bool
+	listener        net.Listener
+	timing          wsTiming
 }
 
 // Options configure New.
 type Options struct {
-	Logger   *slog.Logger
-	Registry *metrics.Registry
+	BrowserAccounts *browseraccount.Directory
+	Logger          *slog.Logger
+	Registry        *metrics.Registry
 }
 
 // New creates a Server bound to the given config and game interface. It
@@ -124,6 +130,7 @@ func New(cfg *config.Config, g GameIface, opts Options) *Server {
 		opts.Registry = metrics.NewRegistry()
 	}
 	srv := &Server{
+		browserAccounts: opts.BrowserAccounts, accountChecks: make(chan struct{}, 2),
 		cfg:     cfg,
 		game:    g,
 		logger:  opts.Logger.With("component", "player-http"),

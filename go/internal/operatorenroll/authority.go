@@ -270,15 +270,7 @@ func WriteAccount(path string, a Account) error {
 // GameID binds operator authority to the immutable universe initialization
 // record rather than a rebindable deployment nickname. It survives turns.
 func GameID(record *db.UniverseRecord) string {
-	if record == nil {
-		return ""
-	}
-	raw, e := json.Marshal(record)
-	if e != nil {
-		return ""
-	}
-	sum := sha256.Sum256(raw)
-	return "universe-" + hex.EncodeToString(sum[:])
+	return record.GameID()
 }
 func (p *Provider) CheckStore(store *db.Store) error {
 	if p == nil || store == nil {

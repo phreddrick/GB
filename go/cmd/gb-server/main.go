@@ -50,6 +50,7 @@ import (
 	"time"
 
 	"github.com/phreddrick/GB/go/internal/admin"
+	"github.com/phreddrick/GB/go/internal/browseraccount"
 	"github.com/phreddrick/GB/go/internal/config"
 	"github.com/phreddrick/GB/go/internal/db"
 	"github.com/phreddrick/GB/go/internal/engine"
@@ -141,6 +142,17 @@ func run() int {
 		return exitConfig
 	}
 	gameOpts := game.Options{Logger: logger, Registry: registry}
+	if path := cfg.BrowserAccountsFile; path != "" {
+		data, e := operatorenroll.ReadProtected(path)
+		if e == nil {
+			gameOpts.BrowserAccounts, e = browseraccount.Decode(data)
+		}
+		if e != nil {
+			logger.Error("browser account file invalid or unreadable")
+			_ = store.Close()
+			return exitConfig
+		}
+	}
 	if enrollmentProvider != nil {
 		if enrollmentProvider.CheckStore(store) != nil {
 			logger.Error("operator authority does not match the initialized universe")
@@ -177,7 +189,7 @@ func run() int {
 	}
 
 	// 3. Listeners.
-	srv := gbnet.New(cfg, gameState, gbnet.Options{Logger: logger, Registry: registry})
+	srv := gbnet.New(cfg, gameState, gbnet.Options{Logger: logger, Registry: registry, BrowserAccounts: gameOpts.BrowserAccounts})
 	gameState.SetRegistry(srv.Registry())
 	if _, err := srv.Listen(); err != nil {
 		logger.Error("player listener", slog.String("op", "startup"), slog.String("err", err.Error()))

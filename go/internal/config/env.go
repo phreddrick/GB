@@ -191,6 +191,7 @@ func applyEnv(cfg *Config, getenv LookupEnv) ([]string, error) {
 
 	integer("GB_UPDATE_MINUTES", &cfg.DefaultUpdateMinutes)
 	integer("GB_MOVES_PER_UPDATE", &cfg.MovesPerUpdate)
+	str("GB_BROWSER_ACCOUNTS_FILE", &cfg.BrowserAccountsFile)
 	str("GB_ENROLL_AUTHORITY_FILE", &cfg.EnrollmentAuthorityFile)
 	str("GB_LOG_LEVEL", &cfg.LogLevel)
 	integer("GB_SHUTDOWN_TIMEOUT", &cfg.ShutdownTimeoutSeconds)

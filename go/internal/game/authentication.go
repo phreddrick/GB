@@ -102,10 +102,39 @@ func (s *State) validSession(ident gbnet.Identity) bool {
 		return false
 	}
 	revision := authRevision(race, g, dual)
-	return len(ident.Revision) == len(revision) && subtle.ConstantTimeCompare([]byte(ident.Revision), []byte(revision)) == 1
+	if subtle.ConstantTimeCompare([]byte(ident.Revision), []byte(revision)) == 1 {
+		return true
+	}
+	bound := s.browserAccounts.BoundRevision(s.accountWorld, race, g, revision)
+	return bound != "" && subtle.ConstantTimeCompare([]byte(ident.Revision), []byte(bound)) == 1
 }
 func (s *State) ValidateSession(ctx context.Context, ident gbnet.Identity) (bool, error) {
 	return call(s, ctx, opAuthenticate, func() (bool, error) { return s.validSession(ident), nil })
+}
+
+// BrowserMembership is called only after the private transport verifies an
+// independent account password. No player or governor comes from the client.
+func (s *State) BrowserMembership(ctx context.Context, accountID string) (gbnet.AuthResult, error) {
+	return call(s, ctx, opAuthenticate, func() (gbnet.AuthResult, error) {
+		m, ok := s.browserAccounts.Membership(accountID, s.accountWorld)
+		if !ok {
+			return gbnet.AuthResult{}, nil
+		}
+		race := s.commandPrincipal(m.Player, m.Governor)
+		if race == nil {
+			return gbnet.AuthResult{}, nil
+		}
+		dual, err := s.store.EnrollmentRequiresDual(m.Player)
+		if err != nil {
+			return gbnet.AuthResult{}, errors.New("authentication authority unavailable")
+		}
+		revision := s.browserAccounts.BoundRevision(s.accountWorld, race, m.Governor, authRevision(race, m.Governor, dual))
+		if revision == "" {
+			return gbnet.AuthResult{}, nil
+		}
+		s.initializeLoginScope(race, m.Governor)
+		return gbnet.AuthResult{OK: true, PlayerNum: m.Player, Governor: m.Governor, Revision: revision}, nil
+	})
 }
 
 // WelcomeSession verifies and reads the welcome data at one actor admission.

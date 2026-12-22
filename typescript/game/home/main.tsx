@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { Layout } from "../../shared/Layout";
 import type { components } from "../../shared/contract";
-import { isHomeView, isSystemChart, isSystemMap, isRaceProfile, isLoginToken, isLocalSignInOptions } from "../../shared/validators.js";
+import { isBrowserAccountOptions, isBrowserAccountSession, isBrowserAccountSelf, isHomeView, isSystemChart, isSystemMap, isRaceProfile, isLoginToken, isLocalSignInOptions } from "../../shared/validators.js";
 import { PlanetSurvey, surfaceFleetOrigin, surveyForOrbit } from "./PlanetSurvey";
 import { CommandConsole, type ConsoleUnavailable, type MapVisit } from "./CommandConsole";
 import type { BuildSite } from "./SectorBuild";
@@ -14,7 +14,7 @@ import type { SelectedShip } from "./MapOrders";
 import { SolarSystem } from "./SolarSystem";
 import "./style.css";
 
-type Login = components["schemas"]["Login"];
+type Login = components["schemas"]["Login"] | components["schemas"]["BrowserAccountLogin"];
 type View = components["schemas"]["HomeView"];
 type Destination = "home" | "universe" | "profile" | MapVisit;
 function titleFor(page: Destination) {
@@ -56,6 +56,20 @@ function RaceName() {
 }
 
 function SignIn({ busy, message, submit }: { busy: boolean; message: string; submit: (login: Login) => void }) {
+  const [supported, setSupported] = useState(false);
+  const [account, setAccount] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function discover() {
+      try {
+        const response = await fetch("/api/local/account-options", {...privateRequest, signal: controller.signal});
+        const data: unknown = response.ok && await response.json();
+        if (!controller.signal.aborted && isBrowserAccountOptions(data)) setSupported(data.account_login);
+      } catch { /* Older backends still offer race sign-in. */ }
+    }
+    void discover();
+    return () => controller.abort();
+  }, []);
   const [legacy, setLegacy] = useState(false);
   function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -63,20 +77,27 @@ function SignIn({ busy, message, submit }: { busy: boolean; message: string; sub
     const fields = new FormData(form);
     const identity = { race: String(fields.get("race")), governor: Number(fields.get("governor")) };
     const racePassword = String(fields.get("race_password"));
-    const login: Login = legacy ? { ...identity, password: racePassword } :
+    const login: Login = account ? {username:String(fields.get("username")), password:String(fields.get("account_password"))} : legacy ? { ...identity, password: racePassword } :
       { ...identity, race_password: racePassword, governor_password: String(fields.get("governor_password")) };
     form.querySelectorAll<HTMLInputElement>('input[type="password"]').forEach(input => { input.value = ""; });
     submit(login);
   }
   return <section className="panel home-login"><h2>Player sign-in</h2>
-    <form onSubmit={signIn}>
+    {supported && <label>Sign-in method<select value={account ? "account" : "race"} onChange={e => setAccount(e.target.value === "account")}>
+      <option value="race">Race and governor</option><option value="account">Browser account</option>
+    </select></label>}
+    <form key={account ? "account" : "race"} onSubmit={signIn}>
+      {account ? <>
+        <label>Username<input name="username" autoComplete="username" required /></label>
+        <label>Account password<input name="account_password" type="password" autoComplete="current-password" required /></label>
+      </> : <>
       <div className="fields">
         <RaceName />
         <label>Governor number<input name="governor" type="number" min="0" max="5" defaultValue="0" required /></label>
       </div>
       <label>Race password<input name="race_password" type="password" autoComplete="off" required /></label>
       {!legacy && <label>Governor password<input name="governor_password" type="password" autoComplete="off" required /></label>}
-      <label className="legacy"><input type="checkbox" checked={legacy} onChange={e => setLegacy(e.target.checked)} />Legacy single-password account</label>
+      <label className="legacy"><input type="checkbox" checked={legacy} onChange={e => setLegacy(e.target.checked)} />Legacy single-password account</label></>}
       {message && <p role="alert" className="problem">{message}</p>}
       <button disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
     </form>
@@ -117,6 +138,7 @@ function Home() {
   const [maxBytes, setMaxBytes] = useState(0);
   const expiryTimer = useRef<number | undefined>(undefined);
   const pending = useRef<AbortController | null>(null);
+  const [accountID, setAccountID] = useState("");
   const [signedIn, setSignedIn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -133,6 +155,7 @@ function Home() {
   function resetTarget() { setPicking(false); setTargetId(""); }
   const clearSession = useCallback((reason = "") => {
     window.clearTimeout(expiryTimer.current);
+    setAccountID("");
     ticket.current = "";
     pending.current?.abort();
     token.current = "";
@@ -160,14 +183,30 @@ function Home() {
     setDestination(selected); setMessage(""); setBusy(true);
     try {
       if (login) {
-        const response = await fetch("/auth/login", { ...options, method: "POST",
+        const isAccount = "username" in login;
+        const response = await fetch(isAccount ? "/auth/account" : "/auth/login", { ...options, method: "POST",
           headers: { "Content-Type": "application/json", "X-GB-Console": "1" }, body: JSON.stringify(login) });
         if (controller.signal.aborted) return;
         if (!response.ok) {
           if (response.status === 401 || response.status === 400) { setMessage("Sign-in refused. Check your credentials."); return; }
           throw new Error();
         }
-        const session: unknown = await response.json();
+        let session: unknown = await response.json();
+        if (controller.signal.aborted) return;
+        if (isAccount) {
+          if (!isBrowserAccountSession(session)) throw new Error();
+          if (!session.game) {
+            const self = await fetch("/api/local/account", {...options, headers:{Authorization:"Bearer " + session.account_token}});
+            const data: unknown = self.ok && await self.json();
+            if (controller.signal.aborted) return;
+            if (!isBrowserAccountSelf(data)) throw new Error();
+            setAccountID(data.account_id);
+            expiryTimer.current = window.setTimeout(() => clearSession("Session expired. Sign in again."),
+              Math.max(0, session.expires_at * 1000 - Date.now()));
+            return;
+          }
+          session = session.game;
+        }
         if (!isLoginToken(session) || !session.token) throw new Error();
         if (controller.signal.aborted) return;
         token.current = session.token;
@@ -302,6 +341,11 @@ function Home() {
       onCommandComplete={() => {
         if (destination === "universe" || typeof destination === "object") void request(destination, undefined, true);
       }} />
-  </> : <SignIn busy={busy} message={message} submit={login => void request("home", login)} />}</Layout>;
+  </> : accountID ? <section className="panel">
+    <h2>Browser account</h2><p>Signed in as {accountID}.</p>
+    <p>Game access is unavailable for this sign-in.</p>
+    <a href="/racegen/">Open Racegen</a><p>Opening Racegen ends this sign-in. Drafts stay in this browser until you clear them. Game registration is not open here.</p>
+    <button type="button" onClick={() => clearSession()}>Sign out</button>
+  </section> : <SignIn busy={busy} message={message} submit={login => void request("home", login)} />}</Layout>;
 }
 createRoot(document.getElementById("root")!).render(<Home />);
