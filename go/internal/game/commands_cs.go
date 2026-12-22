@@ -81,7 +81,7 @@ func (s *State) cmdCS(p, g int, args []string, sess net.Responder) {
 			level, label = model.LevelPlan, "planet"
 		}
 		var ok bool
-		where, ok = s.mapDestination(p, address)
+		where, ok = s.exploredMapPlace(p, address)
 		if len(args) != 1 || !ok || where.Level != level {
 			_ = sess.Send("cs: " + label + " unavailable.\n")
 			return

@@ -231,6 +231,9 @@ func (s *State) SystemMap(ctx context.Context, id gbnet.Identity, number int, op
 				}
 				if p.Info[id.PlayerNum-1].Explored {
 					orbit.Known = &engine.PlanetDetails{Name: star.PlanetNames[i], Type: kind, X: p.XPos, Y: p.YPos}
+				} else if opts.OrbitNames {
+					name := star.PlanetNames[i]
+					orbit.Name = &name
 				}
 			}
 			v.Planets = append(v.Planets, orbit)

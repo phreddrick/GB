@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { isSystemChart, isSystemMap } from "../../shared/validators.js";
 import type { components } from "../../shared/contract";
+import { planetTargets } from "./orbit-targets";
 import { shipLabel } from "./ship-label";
 
 type Ship = components["schemas"]["MapShip"];
@@ -72,8 +73,7 @@ export function MapOrders({ context, token, endSession, ready, status, send }: {
   const [retry, setRetry] = useState(0);
   const star = systems?.find(star => String(star.id) === systemId);
   const remote = star && [{id: systemId, label: star.name + " · Star " + star.id},
-    ...(system && String(system.id) === systemId ? system.planets.flatMap(planet => planet.known ?
-      [{id: systemId + "/" + planet.orbit, label: star.name + " / " + planet.known.name + " · Orbit " + planet.orbit}] : []) : [])];
+    ...(system && String(system.id) === systemId ? planetTargets(system) : [])];
   const offered = remote ?? targets;
   const target = offered.find(t => t.id === targetId);
   const haveSystems = systems !== undefined;
@@ -83,9 +83,11 @@ export function MapOrders({ context, token, endSession, ready, status, send }: {
     async function read() {
       setReadError(false);
       try {
+        const headers = new Headers({Authorization: "Bearer " + token.current});
+        if (systemId) headers.set("X-GB-Orbit-Names", "1");
         const result = await fetch("/api/v1/me/systems" + (systemId ? "/" + systemId : ""), {
           signal: controller.signal, cache: "no-store", credentials: "omit", redirect: "error",
-          referrerPolicy: "no-referrer", headers: { Authorization: "Bearer " + token.current },
+          referrerPolicy: "no-referrer", headers,
         });
         if (controller.signal.aborted) return;
         if (result.status === 401) { endSession("Session expired or revoked. Sign in again."); return; }
@@ -151,9 +153,9 @@ export function MapOrders({ context, token, endSession, ready, status, send }: {
       {targets.length > 0 && <button type="button" aria-pressed={picking} onClick={() => {
         setReview(undefined); setPicking(!picking);
         if (!picking && systemId) { setSystemId(""); setSystem(undefined); setTarget(""); setReadError(false); }
-        if (!picking) document.querySelector<HTMLButtonElement>(".map-star, .solar-planet[data-explored=true]")?.focus();
+        if (!picking) document.querySelector<HTMLButtonElement>(".map-star, .solar-planet[data-destination=true]")?.focus();
       }}>{picking ? "Cancel map pick" : "Pick destination on map"}</button>}
-      {picking && <p role="status">Select an explored marker to choose it as the destination.</p>}
+      {picking && <p role="status">Select a destination marker on the current map.</p>}
       <p className="note">Pick a marker on the current map or browse explored systems.</p>
       {probe && (atSource ? <div role="group" aria-label="Probe automation">
         <p>Last seen automation: {modes[probe.mode]}{probe.mode !== "off" && navigation.speed === 0 && " (paused at speed 0)"}</p>

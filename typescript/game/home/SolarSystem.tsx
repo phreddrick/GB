@@ -1,5 +1,6 @@
 import type { FleetSelection } from "./MapOrders";
 import { Fragment, useState } from "react";
+import { orbitName } from "./orbit-targets";
 import { shipLabel } from "./ship-label";
 import { PlanetIcon, orbitType, typeLabel } from "./PlanetIcon";
 import type { components } from "../../shared/contract";
@@ -20,7 +21,7 @@ function orbitLayout(planets: System["planets"]) {
     // No bearing is available for an unknown planet or a zero-length vector.
     const angle = hasBearing ? Math.atan2(-known.y, known.x) : orbit * 2.39996;
     const anchor = onRing(radius, angle);
-    return { orbit, known, kind: orbitType(planet), radius, angle, hasBearing, anchor, marker: anchor };
+    return { orbit, known, name: orbitName(planet), kind: orbitType(planet), radius, angle, hasBearing, anchor, marker: anchor };
   });
 
   // Give measured bearings priority. For conjunctions, displace the numbered
@@ -69,17 +70,18 @@ export function SolarSystem({ system, select, fleet }: { system: System; fleet: 
             </g>
           </svg>
           {points.map(p => {
-            const label = p.known ? `Survey ${p.known.name}, ${typeLabel(p.kind)}, orbit ${p.orbit} (explored)`
-              : `Inspect orbit ${p.orbit}, ${typeLabel(p.kind)}, unexplored`;
+            const pick = p.name !== undefined ? fleet.pickTarget : undefined;
+            const label = pick ? `Choose ${p.name} as destination, orbit ${p.orbit} (${p.known ? "explored" : "unexplored"})` : p.known ? `Survey ${p.name}, ${typeLabel(p.kind)}, orbit ${p.orbit} (explored)`
+              : `Inspect ${p.name === undefined ? "" : p.name + ", "}orbit ${p.orbit}, ${typeLabel(p.kind)}, unexplored`;
             const ships = p.known?.orbiting ?? [];
             return <Fragment key={p.orbit}><button type="button" className="solar-planet"
               style={{ left: (50 + p.marker.x / 2.4) + "%", top: (50 + p.marker.y / 2.4) + "%" }}
-              data-explored={!!p.known} data-selected={p.orbit === orbit} aria-controls={p.known ? undefined : "orbit-detail"}
-              aria-label={fleet.pickTarget && p.known ? `Choose ${p.known.name} as destination, orbit ${p.orbit}` : label} title={fleet.pickTarget && p.known ? "Choose destination" : label} onFocus={() => setOrbit(p.orbit)}
+              data-destination={p.name !== undefined} data-explored={!!p.known} data-selected={p.orbit === orbit} aria-controls={p.known ? undefined : "orbit-detail"}
+              aria-label={label} title={label} onFocus={() => setOrbit(p.orbit)}
               onClick={() => {
-                if (!p.known) setOrbit(p.orbit);
-                else if (fleet.pickTarget) fleet.pickTarget(system.id + "/" + p.orbit);
-                else select(p.orbit);
+                if (pick) pick(system.id + "/" + p.orbit);
+                else if (p.known) select(p.orbit);
+                else setOrbit(p.orbit);
               }}>
               <PlanetIcon kind={p.kind}/><span className="planet-number">{p.orbit}</span>
             </button>
@@ -94,12 +96,12 @@ export function SolarSystem({ system, select, fleet }: { system: System; fleet: 
             </Fragment>;
           })}
         </div>
-        <figcaption id="solar-caption">Orbits not to scale. {fleet.pickTarget ? "Pick an explored planet for ship #" + fleet.selected?.ship.number + "." : "Select an explored planet to open Survey."} Dashed markers show unexplored orbits at schematic positions.</figcaption>
+        <figcaption id="solar-caption">Orbits not to scale. {fleet.pickTarget ? "Pick a destination planet for ship #" + fleet.selected?.ship.number + "." : "Select an explored planet to open Survey."} Dashed markers show unexplored orbits at schematic positions.</figcaption>
       </figure>
       <div id="orbit-detail" className="orbit-detail">
         {selected ? <div aria-live="polite" aria-atomic="true">
-          <p className="orbit-number">Orbit {orbit}</p>
-          <h3>{known?.name ?? "Unexplored"}</h3>
+          <p className="orbit-number">Orbit {orbit}{!known && selected.name !== undefined && " · Unexplored"}</p>
+          <h3>{orbitName(selected) ?? "Unexplored"}</h3>
           <p className="orbit-type"><PlanetIcon kind={kind}/>{typeLabel(kind)}</p>
           {known && <dl className="coordinates" aria-label="Planet position relative to star">
             <div><dt>X</dt><dd>{known.x.toFixed(1)}</dd></div><div><dt>Y</dt><dd>{known.y.toFixed(1)}</dd></div>

@@ -993,7 +993,7 @@
     "/api/v1/me/systems/{system}": {
       "get": {
         "operationId": "getSystemMap",
-        "description": "All orbits of an explored star. Request orbit types to include the terminal planet classification on valid records, even before planet exploration. Names and positions require planet exploration.",
+        "description": "All orbits of an explored star. Request orbit types to include the terminal planet classification on valid records, even before planet exploration. Request orbit names to identify valid unexplored planets as ship destinations. Positions and surface details require planet exploration.",
         "security": [
           {
             "playerBearer": []
@@ -1009,6 +1009,12 @@
               "minimum": 0,
               "maximum": 255
             }
+          },
+          {
+            "name": "X-GB-Orbit-Names",
+            "in": "header",
+            "description": "Send 1 to include the name of each valid unexplored planet. Explored planets already have known.name.",
+            "schema": { "type": "string", "enum": ["1"] }
           },
           {
             "name": "X-GB-Orbit-Types",
@@ -3041,6 +3047,10 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "name": {
+            "type": "string",
+            "description": "Opt-in display name for a valid unexplored orbit. Does not grant Survey access."
+          },
           "orbit": {
             "type": "integer",
             "minimum": 1,

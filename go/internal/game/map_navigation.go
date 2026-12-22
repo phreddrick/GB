@@ -66,12 +66,22 @@ func (s *State) mapDestination(player int, target string) (model.Place, bool) {
 	place := model.Place{Level: model.LevelStar, StarNum: star.Number}
 	if planetary {
 		n, err := strconv.Atoi(orbit)
-		if err != nil || strconv.Itoa(n) != orbit || n < 1 || n > model.MaxPlanets || s.exploredPlanet(player, star, n-1) == nil {
+		if err != nil || strconv.Itoa(n) != orbit || n < 1 || n > model.MaxPlanets || s.planetAtOrbit(star, n-1) == nil {
 			return model.Place{}, false
 		}
 		place.Level, place.PlanetNum = model.LevelPlan, uint8(n-1)
 	}
 	return place, true
+}
+
+// Scope, build and ship-origin checks require an explored planet. A flight
+// destination only requires a valid orbit in an explored system.
+func (s *State) exploredMapPlace(player int, target string) (model.Place, bool) {
+	place, ok := s.mapDestination(player, target)
+	if ok && place.Level == model.LevelPlan {
+		ok = s.exploredPlanet(player, s.stars[place.StarNum], int(place.PlanetNum)) != nil
+	}
+	return place, ok
 }
 
 // Actor command, admitted on the ordinary browser command session. Match the
@@ -96,7 +106,7 @@ func (s *State) mapNavigationOrder(p, g int, args []string, sess gbnet.Responder
 	origin := args[2]
 	inSpace := origin == "space" && ship.WhatOrbits == model.LevelUniv
 	if !inSpace {
-		place, ok := s.mapDestination(p, origin)
+		place, ok := s.exploredMapPlace(p, origin)
 		if !ok || ship.WhatOrbits != place.Level || ship.StOrbits != place.StarNum ||
 			(place.Level == model.LevelPlan && ship.PNumOrbits != place.PlanetNum) {
 			_ = sess.Send("Ship unavailable at the selected location. Refresh the map.\n")

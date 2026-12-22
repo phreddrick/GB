@@ -7,7 +7,7 @@ const typeName = p => {
   return kinds.includes(kind) && kind !== "unknown" ? kind : "Unknown";
 };
 const markerName = p => p.known ? `Survey ${p.known.name}, ${typeName(p)}, orbit ${p.orbit} (explored)`
-  : `Inspect orbit ${p.orbit}, ${typeName(p)}, unexplored`;
+  : `Inspect ${p.name === undefined ? "" : p.name + ", "}orbit ${p.orbit}, ${typeName(p)}, unexplored`;
 
 async function checkGeometry(page, system) {
   const chart = plot(page);
@@ -42,6 +42,7 @@ async function checkGeometry(page, system) {
   for (const [i, p] of system.planets.entries()) {
     const b = buttons[i], r = rings[i];
     assert.equal(await markers.nth(i).getAttribute("aria-label"), markerName(p));
+    assert.equal(await markers.nth(i).getAttribute("title"), markerName(p));
     assert.ok(r.stroke !== "none" && r.radius > (i ? rings[i - 1].radius : star.width));
     assert.ok(Math.abs(Math.hypot(b.x, b.y) - r.radius) < 1, "marker is on its numbered ring");
     assert.ok(b.width >= 24 && Math.max(Math.abs(b.x), Math.abs(b.y)) + b.width / 2 < width / 2);
@@ -80,14 +81,19 @@ export async function inspectRealOrbits(page, system, systemURL, homeIcon, check
   const hidden = system.planets.filter(p => !p.known);
   assert.equal(await plot(page).getByRole("button", {name:/unexplored$/}).count(), hidden.length);
   for (const p of hidden) {
-    assert.deepEqual(Object.keys(p).sort(), ["known", "orbit", "type"]);
+    assert.deepEqual(Object.keys(p).sort(), ["known", "name", "orbit", "type"]);
     assert.equal(p.known, null);
+    assert.ok(p.name, "terminal-visible planet name");
     assert.ok(kinds.includes(p.type) && p.type !== "unknown", "real unexplored planet has a canonical type");
   }
   const { name, type, x, y } = planet.known;
   const unseen = plot(page).getByRole("button", {name:markerName(hidden[0]), exact:true});
+  await unseen.hover();
+  await unseen.focus();
+  await page.getByRole("heading", {name:hidden[0].name,exact:true}).waitFor();
+  assert.match(await page.locator("#orbit-detail .orbit-number").innerText(), /Unexplored/);
   await unseen.click();
-  await page.getByRole("heading", {name:"Unexplored",exact:true}).waitFor();
+  await page.getByRole("heading", {name:hidden[0].name,exact:true}).waitFor();
   assert.equal(await page.locator("#orbit-detail .orbit-type").innerText(), typeName(hidden[0]));
   assert.equal(await unseen.getAttribute("data-selected"), "true");
   assert.equal(await page.getByLabel("Planet position relative to star").count(), 0);
@@ -111,7 +117,7 @@ export async function inspectRealOrbits(page, system, systemURL, homeIcon, check
     for (const action of ["click", "Enter", "Space", "touch"]) {
       if (action === "touch") await page.setViewportSize({width:320,height:720});
       await unseen.press("Space");
-      await page.getByRole("heading", {name:"Unexplored",exact:true}).waitFor();
+      await page.getByRole("heading", {name:hidden[0].name,exact:true}).waitFor();
       await known.focus();
       await panel.getByRole("heading", {name,exact:true}).waitFor();
       assert.deepEqual(reads, [], "inspection and keyboard focus must not request a surface");
@@ -203,7 +209,7 @@ export async function checkDenseOrbits(page, base) {
     if (process.env.GB_SYSTEM_MOBILE_SCREENSHOT) await panel.screenshot({path:process.env.GB_SYSTEM_MOBILE_SCREENSHOT});
     await page.getByRole("button", {name:"Refresh",exact:true}).click();
     assert.deepEqual(await checkGeometry(page, system), points);
-    for (const invalid of [{...planets[0], type:"bogus"}, {...planets[0], type:"Forest"}, {...planets[3], owner:2}]) {
+    for (const invalid of [{...planets[0], type:"bogus"}, {...planets[0], type:"Forest"}, {...planets[3], owner:2}, {...planets[3], name:42}]) {
       map = {...system, planets:planets.map(p => p.orbit === invalid.orbit ? invalid : p)};
       const loaded = page.waitForResponse(url);
       await page.getByRole("button", {name:/^(Retry|Refresh)$/}).first().click();

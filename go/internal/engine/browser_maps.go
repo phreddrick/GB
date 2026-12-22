@@ -1,7 +1,7 @@
 package engine
 
 type MapOptions struct {
-	Unexplored, StarNames, OrbitTypes, Ships, Orders, ProbeOrders, ProbeFuel, StarOrbit, ShipRoutes, ShipDetails, SectorCivilians bool
+	Unexplored, StarNames, OrbitTypes, OrbitNames, Ships, Orders, ProbeOrders, ProbeFuel, StarOrbit, ShipRoutes, ShipDetails, SectorCivilians bool
 }
 
 type MapNavigation struct {
@@ -89,7 +89,9 @@ type SystemMap struct {
 }
 
 type Orbit struct {
-	Orbit int `json:"orbit"`
+	// For a valid unexplored planet, distinguish an unnamed orbit from a missing record.
+	Name  *string `json:"name,omitempty"`
+	Orbit int     `json:"orbit"`
 	// Type is opt-in. Known details still require planet exploration.
 	Type  string         `json:"type,omitempty"`
 	Known *PlanetDetails `json:"known"`

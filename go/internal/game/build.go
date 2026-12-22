@@ -645,7 +645,7 @@ func (s *State) cmdBuild(p, g int, args []string, sess net.Responder) {
 	// Compare it with the actor's scope before dispatching the ordinary build.
 	if len(args) == 3 && browserSession(sess) {
 		if target, guarded := strings.CutPrefix(args[2], "#planet:"); guarded {
-			place, ok := s.mapDestination(p, target)
+			place, ok := s.exploredMapPlace(p, target)
 			dir := s.dirs[p-1][g]
 			if !ok || place.Level != model.LevelPlan || dir.Level != model.LevelPlan ||
 				place.StarNum != dir.StarNum || place.PlanetNum != dir.PlanetNum {

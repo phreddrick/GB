@@ -91,6 +91,7 @@ func (srv *Server) playerViewRead(w http.ResponseWriter, r *http.Request, key []
 			opts.SectorCivilians = r.Header.Get(browserapi.SectorCiviliansHeader) == "1"
 			view, err = srv.game.SurfaceMap(ctx, claims.identity(), system, orbit, opts)
 		} else {
+			opts.OrbitNames = r.Header.Get(browserapi.OrbitNamesHeader) == "1"
 			opts.StarOrbit = r.Header.Get(browserapi.StarOrbitHeader) == "1"
 			view, err = srv.game.SystemMap(ctx, claims.identity(), *system, opts)
 		}

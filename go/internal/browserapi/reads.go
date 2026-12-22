@@ -20,6 +20,7 @@ const (
 	MapShipsHeader        = "X-GB-Map-Ships"
 	StarNamesHeader       = "X-GB-Unexplored-Names"
 	UnexploredHeader      = "X-GB-Unexplored-Positions"
+	OrbitNamesHeader      = "X-GB-Orbit-Names"
 	OrbitTypesHeader      = "X-GB-Orbit-Types"
 	Chart                 = "/api/v1/me/systems"
 	System                = Chart + "/{system}"

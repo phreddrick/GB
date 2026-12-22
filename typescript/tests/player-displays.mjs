@@ -100,6 +100,7 @@ export async function checkPlayerDisplays(page, base, player, placement, home) {
   await marker.press("Enter");
   const mapResponse = await detail;
   assert.equal(await mapResponse.request().headerValue("x-gb-orbit-types"), "1");
+  assert.equal(await mapResponse.request().headerValue("x-gb-orbit-names"), "1");
   const system = await mapResponse.json();
   assert.equal(system.id, stars[0].id);
   assert.ok(system.planets.length >= 2);
@@ -117,7 +118,7 @@ export async function checkPlayerDisplays(page, base, player, placement, home) {
     const requests = [`systems/${id}`, `systems/${id}/planets/1/surface`,
       `systems/${own}/planets/${orbit}/surface`, "help/shout", "help/quit"];
     return Promise.all(requests.map(async path => {
-      const res = await fetch("/api/v1/me/" + path, {headers:{Authorization:auth, "X-GB-Orbit-Types":"1", "X-GB-Unexplored-Positions":"1", "X-GB-Unexplored-Names":"1"}});
+      const res = await fetch("/api/v1/me/" + path, {headers:{Authorization:auth, "X-GB-Orbit-Names":"1", "X-GB-Orbit-Types":"1", "X-GB-Unexplored-Positions":"1", "X-GB-Unexplored-Names":"1"}});
       return [res.status, res.headers.get("cache-control"), await res.text()];
     }));
   }, {id:1-stars[0].id,own:stars[0].id,orbit:system.planets.find(p => p.known === null).orbit,auth});
