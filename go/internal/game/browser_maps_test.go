@@ -95,16 +95,24 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 	if _, err := f.state.SurfaceMap(ctx, id, &star, orbit, engine.MapOptions{Ships: true}); !errors.Is(err, engine.ErrSurveyNotFound) {
 		t.Fatal("unexplored star surface", err)
 	}
-	if _, err := f.state.SystemMap(ctx, id, star, engine.MapOptions{OrbitTypes: true, Ships: true}); !errors.Is(err, engine.ErrSurveyNotFound) {
+	namedOpts := engine.MapOptions{OrbitNames: true, OrbitTypes: true, Ships: true}
+	if _, err := f.state.SystemMap(ctx, id, star, namedOpts); !errors.Is(err, engine.ErrSurveyNotFound) {
 		t.Fatal("unexplored star", err)
 	}
 	onEnrollmentActor(t, f, func() {
+		f.state.stars[star].PlanetNames[0], f.state.stars[star].PlanetNames[1] = "Arcadia", "Arc"
 		f.state.stars[star].SetExplored(b.Player)
 		f.state.planet(star, orbit-1).Info[b.Player-1].Explored = false
 	})
-	unexplored, err := f.state.SystemMap(ctx, id, star, engine.MapOptions{OrbitTypes: true, Ships: true})
+	unexplored, err := f.state.SystemMap(ctx, id, star, namedOpts)
 	if err != nil || len(unexplored.Planets) != 2 || unexplored.Planets[0].Known != nil || unexplored.Planets[1].Known != nil {
 		t.Fatal(unexplored, err)
+	}
+	for i, want := range []string{"Arcadia", "Arc"} {
+		slot := unexplored.Planets[i]
+		if slot.Orbit != i+1 || slot.Name == nil || *slot.Name != want || slot.Type == "" {
+			t.Fatalf("unexplored planet %d: %+v", i, slot)
+		}
 	}
 	// A delegated governor can see the terminal map classification, but not
 	// the explored details or surface of this other player's homeworld.
@@ -250,7 +258,7 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 		if !errors.Is(e, want) || chart.Stars != nil || chart.Unexplored != nil || chart.Interstellar != nil {
 			t.Fatal(chart, e)
 		}
-		system, e := f.state.SystemMap(ctx, id, star, engine.MapOptions{OrbitTypes: true, Ships: true})
+		system, e := f.state.SystemMap(ctx, id, star, namedOpts)
 		if !errors.Is(e, want) || system.Planets != nil {
 			t.Fatal(system, e)
 		}
@@ -274,7 +282,7 @@ func TestBrowserMapsAndHelpAuthority(t *testing.T) {
 			bad.Info[b.Player-1].Explored = true
 		}
 		onEnrollmentActor(t, f, func() { f.state.planets[a.Star][index] = bad })
-		m, err := f.state.SystemMap(ctx, id, star, engine.MapOptions{OrbitTypes: true, Ships: true})
+		m, err := f.state.SystemMap(ctx, id, star, namedOpts)
 		if err != nil || m.Planets[index] != (engine.Orbit{Orbit: orbit}) {
 			t.Fatal("invalid orbit record contributed data", m, err)
 		}

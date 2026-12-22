@@ -171,7 +171,6 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     const star = String(placement.home_star);
     const source = star + "/" + (placement.home_planet + 1);
     const targetOrbit = placement.home_planet === 0 ? 2 : 1;
-    const target = star + "/" + targetOrbit;
     const chartURL = url + "/api/v1/me/systems";
     const systemURL = chartURL + "/" + star;
     async function review(action) {
@@ -212,7 +211,14 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     const homeName = refreshed.stars.find(s => s.id === placement.home_star).name;
     await scopePath.getByText("/" + homeName, {exact:true}).waitFor();
     assert.equal(await draft.inputValue(), "survey");
-    await commandRead("map", systemURL);
+    const displayed = await commandRead("map", systemURL);
+    const unseen = displayed.planets.find(p => !p.known && p.name);
+    assert.ok(unseen, "a real unexplored planet in the displayed system");
+    const target = star + "/" + unseen.orbit;
+    const destinationReply = (number, speed) =>
+      "#" + number + " destination /" + homeName + "/" + unseen.name + " (map " + target + "); speed " + speed + ".";
+    assert.deepEqual(await navigation.getByLabel("Map destination").locator("option").evaluateAll(opts => opts.map(o => o.value)),
+      ["", ...displayed.planets.map(p => star + "/" + p.orbit)]);
     assert.ok((await panel.getByRole("log").textContent()).includes("Star /" + homeName + " —"));
     await commandRead("cs #3", systemURL);
     await panel.getByLabel("Command scope and action points").getByText("ship", {exact:true}).waitFor();
@@ -230,25 +236,29 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
       {id:Number(star),name:homeName,x:0,y:0},
       {id:remoteStar,name:"Remote",x:10,y:20},
     ]}}), {times:1});
-    await page.route(chartURL + "/" + remoteStar, route => route.fulfill({json:{
-      id:remoteStar, name:"Remote", planets:[
-        {orbit:1, known:{name:"Known world",type:"earth",x:1,y:2}},
-        {orbit:2, known:null},
-      ],
-    }}), {times:1});
+    await page.route(chartURL + "/" + remoteStar, async route => {
+      assert.equal(await route.request().headerValue("X-GB-Orbit-Names"), "1");
+      await route.fulfill({json:{
+        id:remoteStar, name:"Remote", planets:[
+          {orbit:1, known:{name:"Known world",type:"earth",x:1,y:2}},
+          {orbit:2, known:null}, // Slot without destination metadata.
+          {orbit:3, known:null, name:"Outer world"},
+        ],
+      }});
+    }, {times:1});
     await navigation.getByRole("button",{name:"Browse explored systems"}).click();
     await navigation.getByLabel("Destination system").selectOption(String(remoteStar));
-    await navigation.getByLabel("Map destination").selectOption(remoteStar + "/1");
+    await navigation.getByLabel("Map destination").selectOption(remoteStar + "/3");
     assert.deepEqual(await navigation.getByLabel("Map destination").locator("option").evaluateAll(options => options.map(option => option.value)),
-      ["", String(remoteStar), remoteStar + "/1"]);
+      ["", String(remoteStar), remoteStar + "/1", remoteStar + "/3"]);
     await review("destination");
-    await navigation.getByText(/Remote \/ Known world/).last().waitFor();
+    await navigation.getByText(/Remote \/ Outer world/).last().waitFor();
     assert.equal(orders.length, 1, "reviewing a remote destination did not send an order");
     await navigation.getByRole("button", {name:"Cancel review", exact:true}).click();
     await navigation.getByRole("button", {name:"Use current map destinations"}).click();
     await navigation.getByLabel("Map destination").selectOption(target);
     await review("destination");
-    await confirm("destination", systemURL, /#4 destination .*speed 2/);
+    await confirm("destination", systemURL, destinationReply(4, 2));
     const fleet = page.getByRole("list",{name:"Ships in orbit"});
     await fleet.getByText("#3 Skylark · Shuttle").waitFor();
     const badge = page.locator(".orbit-fleet-badge");
@@ -257,14 +267,16 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     await badge.click();
     assert.equal(await fleet.getByRole("button").getAttribute("aria-pressed"), "true");
     await navigation.getByRole("button",{name:"Pick destination on map"}).click();
-    await page.getByRole("button",{name:new RegExp("Choose .* as destination, orbit " + targetOrbit + "$")}).click();
+    await page.getByRole("button",{name:"Choose " + unseen.name + " as destination, orbit " + unseen.orbit + " (unexplored)", exact:true}).press("Enter");
+    assert.equal(orders.length, 2, "choosing an unexplored orbit does not send an order");
+    assert.equal(await scopePath.textContent(), manualScope);
     assert.equal(await navigation.getByLabel("Map destination").inputValue(), target);
     await review("start");
     await confirm("start", systemURL, /Speed unchanged/);
     await review("destination");
-    await confirm("destination", systemURL, /#3 destination .*speed 0/);
+    await confirm("destination", systemURL, destinationReply(3, 0));
     await review("start");
-    await confirm("start", systemURL, /#3 destination .*speed 1/);
+    await confirm("start", systemURL, destinationReply(3, 1));
     await navigation.getByLabel("Ship details").locator("div").filter({has:page.getByText("Speed", {exact:true})}).getByText(/^1 \/ /).waitFor();
     assert.equal(orders[0].split(" ").at(-1), scout.key);
     assert.equal(orders[1].split(" ").at(-1), scout.key);
@@ -470,7 +482,7 @@ async function checkProbeOrders({page, url, placement, orders, frames, ctl}) {
     authorization, "X-GB-Map-Ships":"1", "X-GB-Map-Orders":"1", "X-GB-Probe-Orders":"1", "X-GB-Orbit-Types":"1",
   }})).json(), {url:arrivedURL, authorization});
   const {star_orbit, ...priorShape} = arrivedSystem;
-  assert.deepEqual(older, priorShape);
+  assert.deepEqual(older, {...priorShape, planets:priorShape.planets.map(({name, ...slot}) => slot)});
   const atStar = page.getByRole("list",{name:"Ships in star orbit"}).getByRole("button",{name:/Scout Probe/});
   await atStar.press("Enter");
   await navigation.getByText(star.name + " · Star orbit", {exact:false}).waitFor();

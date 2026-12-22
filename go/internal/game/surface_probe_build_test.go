@@ -157,9 +157,15 @@ func TestBrowserBuildRequiresTheConfirmedPlanet(t *testing.T) {
 	}
 	onEnrollmentActor(t, f.actorEnrollmentFixture, func() {
 		f.state.stars[f.star].SetExplored(1)
+		target := "#planet:" + strconv.Itoa(int(f.star)) + "/" + strconv.Itoa(int(f.planet)+1)
+		f.state.planets[f.star][f.planet].Info[0].Explored = false
+		denied := &mapOrderResponder{}
+		f.state.cmdBuild(1, 0, []string{":", "6,2", target}, denied)
+		if denied.text() != "Build refused: command scope no longer matches the selected planet.\n" {
+			t.Fatal("unexplored build target", denied.text())
+		}
 		f.state.planets[f.star][f.planet].Info[0].Explored = true
 		req := &mapOrderResponder{}
-		target := "#planet:" + strconv.Itoa(int(f.star)) + "/" + strconv.Itoa(int(f.planet)+1)
 		f.state.cmdBuild(1, 0, []string{":", "6,2", target}, req)
 		if req.text() != "" {
 			t.Fatal(req.text())

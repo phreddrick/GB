@@ -30,7 +30,7 @@ func TestBrowserMapNavigationOrders(t *testing.T) {
 		st := s.stars[1]
 		st.SetExplored(2)
 		st.PlanetNames[0], st.PlanetNames[1] = "Lunaris", "Luna"
-		s.planet(1, 1).Info[1].Explored = true
+		s.planet(1, 1).Info[1].Explored = false
 		s.planet(1, 0).Info[1].Explored = false
 		s.stars[2].Explored = 0
 		sh := &model.Ship{Number: 24, Owner: 2, Governor: 1, Type: model.StypeShuttle, Active: true, Alive: true,
@@ -58,7 +58,7 @@ func TestBrowserMapNavigationOrders(t *testing.T) {
 			t.Error("stopped ship moved")
 		}
 		for _, args := range []string{
-			"#24 map space start 1", "#24 map space destination 2", "#24 map space destination 1/1",
+			"#24 map space start 1", "#24 map space destination 2", "#24 map space destination 2/1", "#24 map space destination 1/3",
 			"#24 map space destination 1/0", "#24 map space destination 01/2", "#24 map space destination /Sol/Luna",
 			"#24 map 1/2 destination 1", "#24 map space start 1/2 extra", "#24,25 map space destination 1",
 		} {
@@ -77,6 +77,10 @@ func TestBrowserMapNavigationOrders(t *testing.T) {
 		if (sh.XPos == before.XPos && sh.YPos == before.YPos) || sh.Fuel >= before.Fuel {
 			t.Error("scheduled movement did not advance or consume fuel")
 		}
+		if s.planet(1, 1).Info[1].Explored {
+			t.Fatal("ordering travel granted surface exploration")
+		}
+		s.planet(1, 1).Info[1].Explored = true
 		sh.WhatOrbits, sh.StOrbits, sh.PNumOrbits = model.LevelPlan, 1, 1
 		if out := send("#24 map 1/2 destination 1"); !strings.Contains(out, "(map 1); speed 1") || sh.WhatDest != model.LevelStar {
 			t.Error(out)
@@ -96,7 +100,7 @@ func TestBrowserMapNavigationOrders(t *testing.T) {
 		} {
 			mutate()
 			prev := *sh
-			if out := send("#24 map 1/2 destination 1"); !strings.Contains(out, "unavailable") || !reflect.DeepEqual(prev, *sh) {
+			if out := send("#24 map 1/2 destination 1/1"); !strings.Contains(out, "unavailable") || !reflect.DeepEqual(prev, *sh) {
 				t.Errorf("%s: %s", name, out)
 			}
 			*sh = baseline

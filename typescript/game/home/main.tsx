@@ -14,6 +14,7 @@ import { UniverseMap } from "./UniverseMap";
 import { RaceProfile } from "./PlayerDisplays";
 import { PlanetIcon, typeLabel } from "./PlanetIcon";
 import type { SelectedShip } from "./MapOrders";
+import { planetTargets } from "./orbit-targets";
 import { SolarSystem } from "./SolarSystem";
 import "./style.css";
 
@@ -257,7 +258,10 @@ function Home() {
         headers.set("X-GB-Probe-Fuel", "1");
       }
       if (typeof selected === "object" && selected.page === "survey") headers.set("X-GB-Sector-Civilians", "1");
-      if (typeof selected === "object" && selected.page === "system") headers.set("X-GB-Star-Orbit-Ships", "1");
+      if (typeof selected === "object" && selected.page === "system") {
+        headers.set("X-GB-Star-Orbit-Ships", "1");
+        headers.set("X-GB-Orbit-Names", "1");
+      }
       if (selected === "universe") {
         headers.set("X-GB-Ship-Routes", "1");
         headers.set("X-GB-Unexplored-Positions", "1");
@@ -328,7 +332,7 @@ function Home() {
     } : undefined };
 
   const targets = chart ? chart.stars.map(s => ({ id: String(s.id), label: s.name + " · Star " + s.id })) :
-    system?.planets.flatMap(p => p.known ? [{ id: system.id + "/" + p.orbit, label: system.name + " / " + p.known.name + " · Orbit " + p.orbit }] : []);
+    system ? planetTargets(system) : undefined;
   const selectedOnSurface = !!survey && selection?.origin === surfaceFleetOrigin(survey);
   return <Layout title={titleFor(destination)} onHome={signedIn ? () => void request() : undefined}>{signedIn ? <>
     <div className="session-bar"><nav className="player-views" aria-label="Signed-in views">{(["home", "universe", "profile"] as const).map(page =>
