@@ -5,6 +5,7 @@ package net
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -217,6 +218,9 @@ func (b *DevBrowser) HTTP(srv *Server) *http.Server {
 		select {
 		case slots <- struct{}{}:
 			defer func() { <-slots }()
+			if r.Method == http.MethodPost && r.URL.Path == "/auth/oidc/start" {
+				r = r.WithContext(context.WithValue(r.Context(), oidcClientKey{}, ip.Unmap()))
+			}
 			mux.ServeHTTP(w, r)
 		default:
 			http.Error(w, "client busy", http.StatusServiceUnavailable)
