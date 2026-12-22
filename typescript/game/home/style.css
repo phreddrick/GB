@@ -214,3 +214,5 @@ button.orbit-fleet-badge { transform: translate(-100%, -100%); margin: -.45rem; 
 .map-orders select { max-width: 100%; }
 .map-orders button { margin: .25rem .5rem .25rem 0; }
 .map-order-reply pre { white-space: pre-wrap; }
+
+:root { --review-fixture-color: #123456; }
