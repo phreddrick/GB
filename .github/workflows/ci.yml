@@ -104,7 +104,28 @@ jobs:
           fetch-depth: 0 # the growth gate compares against the base revision
           persist-credentials: false
 
+      - &pr-impact
+        name: Classify the exact PR change
+        id: impact
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-list --parents -1 HEAD)" = "$GITHUB_SHA $BASE_SHA $HEAD_SHA"
+          helper=.github/scripts/ci_impact.py
+          entry=$(git ls-tree "$BASE_SHA" -- "$helper")
+          if [[ -z "$entry" ]]; then
+            # Introducing this policy: the base has no trusted classifier yet.
+            echo "lane=full" >> "$GITHUB_OUTPUT"
+          else
+            git show "$BASE_SHA:$helper" > "$RUNNER_TEMP/ci-impact.py"
+            python3 -I "$RUNNER_TEMP/ci-impact.py" "$BASE_SHA" "$HEAD_SHA" "$GITHUB_SHA"
+          fi
+
       - name: Entry points are tracked (CR-01 guard)
+        if: &full-pr-or-push github.event_name != 'pull_request' || (steps.impact.outputs.lane != 'docs' && steps.impact.outputs.lane != 'browser')
         run: |
           # Every command's main.go must be tracked (Phase 0 found go/cmd
           # ignored by a loose pattern). Test files may accompany them.
@@ -126,18 +147,22 @@ jobs:
           go env GOTOOLCHAIN
 
       - name: go build
+        if: *full-pr-or-push
         working-directory: go
         run: go build ./...
 
       - name: gofmt (strict)
+        if: *full-pr-or-push
         working-directory: go
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
 
       - name: go vet (strict)
+        if: *full-pr-or-push
         working-directory: go
         run: go vet ./...
 
       - name: go mod verify and tidy check
+        if: *full-pr-or-push
         working-directory: go
         run: |
           go mod verify
@@ -145,28 +170,34 @@ jobs:
           git diff --exit-code -- go.mod go.sum
 
       - name: Golden fixtures reproduce from the C reference
+        if: *full-pr-or-push
         working-directory: test/ctool
         run: make check
 
       - name: go test and inventory reconciliation (records of what actually executed)
+        if: *full-pr-or-push
         env:
           GB_TEST_SUMMARY: ${{ runner.temp }}/known-defects.txt
           GB_INVENTORY_RECORDS: ${{ runner.temp }}/inventory-records
         run: test/scripts/inventory-check.sh 2>&1 | tee "$RUNNER_TEMP/inventory.txt"
 
       - name: go test -race (all packages, two complementary game groups)
+        if: *full-pr-or-push
         run: test/scripts/race-check.sh
 
       - name: Golden mutation self-checks (temporary copies)
+        if: *full-pr-or-push
         run: test/scripts/golden-mutations.sh
 
       - name: govulncheck (strict, same toolchain as the build)
+        if: *full-pr-or-push
         working-directory: go
         run: |
           go version
           go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
       - name: Lint gate (golangci-lint v2.15.0 report validated and compared with the baseline)
+        if: *full-pr-or-push
         run: test/scripts/lint-gate.sh "$RUNNER_TEMP/lint.json" 2>&1 | tee "$RUNNER_TEMP/lintdiff.txt"
 
       - name: Acknowledgment gate (pull requests only)
@@ -207,23 +238,32 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      lane: ${{ steps.impact.outputs.lane }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+
+      - *pr-impact
 
       - name: Build the legacy root Dockerfile from tracked sources only (unchanged Phase 0 check)
+        if: *full-pr-or-push
         run: docker build --tag gb:ci .
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: *full-pr-or-push
         with:
           go-version: ${{ env.GO_VERSION }}
           check-latest: false
           cache: false
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: *full-pr-or-push
 
       - name: Build metadata (commit time as SOURCE_DATE_EPOCH; no remote cache)
+        if: *full-pr-or-push
         id: meta
         run: |
           mkdir -p "$RUNNER_TEMP/images"
@@ -234,6 +274,7 @@ jobs:
           echo "SOURCE_DATE_EPOCH=$epoch created=$created sha=$GITHUB_SHA"
 
       - name: Build target server (deploy/docker/Dockerfile, context go/, linux/amd64, no push)
+        if: *full-pr-or-push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           SOURCE_DATE_EPOCH: ${{ steps.meta.outputs.epoch }}
@@ -259,6 +300,7 @@ jobs:
             type=docker,dest=${{ runner.temp }}/images/gb-server.docker.tar,rewrite-timestamp=true
 
       - name: Build target gbctl (same Dockerfile and context, no push)
+        if: *full-pr-or-push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           SOURCE_DATE_EPOCH: ${{ steps.meta.outputs.epoch }}
@@ -284,6 +326,7 @@ jobs:
             type=docker,dest=${{ runner.temp }}/images/gbctl.docker.tar,rewrite-timestamp=true
 
       - name: Image checks (digests, UID 65532, static binaries, no shell, distinct images, read-only start, secret refusal)
+        if: *full-pr-or-push
         env:
           IMAGES_DIR: ${{ runner.temp }}/images
           RECORD_OUT: ${{ runner.temp }}/image-build-record.json
@@ -292,6 +335,7 @@ jobs:
         run: .github/scripts/image-checks.sh "$IMAGES_DIR" "$RECORD_OUT"
 
       - name: Upload OCI and Docker archives for the scan, SBOM and kind jobs (7 days)
+        if: *full-pr-or-push
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: container-images
@@ -300,6 +344,7 @@ jobs:
           retention-days: 7
 
       - name: Upload the build record (90 days)
+        if: *full-pr-or-push
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-build-record
@@ -317,6 +362,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+
+      - *pr-impact
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -364,6 +412,29 @@ jobs:
             if [ "$rc" -ne 0 ]; then echo "a digest is pinned but strict validation fails:"; cat "$RUNNER_TEMP/strict.txt"; exit 1; fi
             echo "published digest pinned: --require-published-image passes"
           fi
+
+      - name: Build browser and typecheck generated contract
+        if: &pr-browser github.event_name == 'pull_request' && steps.impact.outputs.browser != 'false'
+        working-directory: typescript
+        run: |
+          npm ci
+          npm run build
+          git diff --exit-code -- shared
+
+      - name: Verify isolated UI edits reproduce the committed ZIP before running browser tests
+        if: github.event_name == 'pull_request' && steps.impact.outputs.lane == 'browser'
+        working-directory: typescript
+        run: |
+          python3 scripts/package-browser.py "$RUNNER_TEMP/browser.zip"
+          git cat-file blob "$GITHUB_SHA:deploy/kustomize/optional/dev-browser/release/browser.zip" > "$RUNNER_TEMP/committed-browser.zip"
+          cmp "$RUNNER_TEMP/browser.zip" "$RUNNER_TEMP/committed-browser.zip"
+
+      - name: Serial Chromium suite
+        if: *pr-browser
+        working-directory: typescript
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: node --test tests/browser.test.mjs
 
       - name: Summary
         if: always()
@@ -427,6 +498,7 @@ jobs:
   image-scan:
     name: image scan (trivy)
     needs: docker
+    if: &needs-ci-images github.event_name != 'pull_request' || (needs.docker.outputs.lane != 'docs' && needs.docker.outputs.lane != 'browser')
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
@@ -521,6 +593,7 @@ jobs:
   image-sbom:
     name: image sbom (syft)
     needs: docker
+    if: *needs-ci-images
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -599,6 +672,7 @@ jobs:
   kind-e2e:
     name: kind e2e (ci entry points, disposable cluster)
     needs: docker
+    if: *needs-ci-images
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     permissions:

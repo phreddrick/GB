@@ -1216,7 +1216,9 @@ class SyftRecoveryWiringTests(unittest.TestCase):
     def test_retries_have_finite_limits_and_only_follow_failed_attempts(self):
         self.assertEqual(self.job["timeout-minutes"], 15)
         self.assertNotIn("continue-on-error", self.job)
-        self.assertNotIn("if", self.job)
+        # Once CI builds images, SBOM remains mandatory, including on every master push.
+        self.assertEqual(self.job["if"], "github.event_name != 'pull_request' || "
+                         "(needs.docker.outputs.lane != 'docs' && needs.docker.outputs.lane != 'browser')")
         self.assertEqual([s["id"] for s in self.attempts], ["syft", "syft_retry_2", "syft_retry_3"])
         self.assertNotIn("if", self.attempts[0])
         for n, step in enumerate(self.attempts):
