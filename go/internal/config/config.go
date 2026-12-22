@@ -8,6 +8,7 @@ package config
 // Config holds all server and game-balance configuration.
 // A zero-value Config is not valid; use Default() to obtain sane defaults.
 type Config struct {
+	BrowserAccountsDB       string `json:"-"`
 	BrowserAccountsFile     string `json:"-"` // GB_BROWSER_ACCOUNTS_FILE only; private, opt-in
 	EnrollmentAuthorityFile string `json:"-"` // GB_ENROLL_AUTHORITY_FILE only; private operator policy, default disabled
 	// --- Server networking ---

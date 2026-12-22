@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import {httpsFixture} from "./dev-https.mjs";
+import {checkOIDCBrowser} from "./browser-oidc.mjs";
 import { checkHomeSystem } from "./home-system.mjs";
 import { chromium } from "playwright";
 
@@ -203,4 +205,20 @@ test("browser uses real Go rules and follows a disposable game through startup a
   });
   await checkHomeSystem({ t, dir, browser, defaultURL: url, playerURL: player, startAdapter, startGame, freePort });
   assert.deepEqual(errors, []);
+});
+
+
+test("OIDC request and sign-in on private HTTPS with a disposable issuer",async t=>{
+ const dir=await mkdtemp(join(tmpdir(),"gb-oidc-"));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ execFileSync("go",["build","-o",dir+"/","./cmd/gb-server","./cmd/gbctl"],{cwd:goDir});
+ const hosted=await httpsFixture(t,dir,await freePort());
+ const addr="127.0.0.1:"+await freePort();
+ const env={...hosted.env,GB_ADMIN_ADDR:"127.0.0.1:"+await freePort(),GB_ADMIN_TOKEN:randomBytes(32).toString("hex"),
+ GB_JWT_SECRET:randomBytes(48).toString("hex"),GB_ADDR:addr,GB_DB_PATH:join(dir,"world.db")};
+ async function startGame(settings,args){
+  const child=start(join(dir,"gb-server"),args,dir,settings);
+  try{await child.waitFor("http://"+addr+"/livez");return child;}catch(e){await child.stop();throw e;}
+ }
+ await checkOIDCBrowser({dir,startGame,env,hosted});
 });

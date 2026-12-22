@@ -9,6 +9,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/phreddrick/GB/go/internal/browseraccount"
 	"github.com/phreddrick/GB/go/internal/engine"
 	"github.com/phreddrick/GB/go/internal/model"
 	gbnet "github.com/phreddrick/GB/go/internal/net"
@@ -134,6 +135,24 @@ func (s *State) BrowserMembership(ctx context.Context, accountID string) (gbnet.
 		}
 		s.initializeLoginScope(race, m.Governor)
 		return gbnet.AuthResult{OK: true, PlayerNum: m.Player, Governor: m.Governor, Revision: revision}, nil
+	})
+}
+
+// ReviewMembership resolves an administrator's exact claim at one actor boundary.
+func (s *State) ReviewMembership(ctx context.Context, t browseraccount.Target) (*browseraccount.Membership, error) {
+	return call(s, ctx, opAuthenticate, func() (*browseraccount.Membership, error) {
+		if !t.Valid() || t.Intent != "link" || t.GameID != s.accountWorld || s.draining.Load() || s.Mode() != ModeServing {
+			return nil, browseraccount.ErrConflict
+		}
+		race := s.commandPrincipal(t.Player, t.Governor)
+		if race == nil || race.God || race.Guest || race.Name != t.Race {
+			return nil, browseraccount.ErrConflict
+		}
+		dual, e := s.store.EnrollmentRequiresDual(t.Player)
+		if e != nil {
+			return nil, e
+		}
+		return &browseraccount.Membership{GameID: t.GameID, Player: t.Player, Race: t.Race, Governor: t.Governor, GovernorName: race.Governor[t.Governor].Name, CredentialRevision: authRevision(race, t.Governor, dual)}, nil
 	})
 }
 

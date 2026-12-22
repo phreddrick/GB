@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -50,6 +52,15 @@ func (c *Config) Validate() error {
 	}
 	if (c.TLSCert == "") != (c.TLSKey == "") {
 		add("tls_cert and tls_key must be set together")
+	}
+	if path := c.BrowserAccountsDB; path != "" {
+		gamePath, e := filepath.Abs(c.DBPath)
+		gameFile, _ := os.Stat(c.DBPath)
+		accountFile, _ := os.Stat(path)
+		if c.AdminAddr == "" || c.BrowserAccountsFile != "" || !filepath.IsAbs(path) || filepath.Clean(path) != path ||
+			e != nil || gamePath == path || (gameFile != nil && accountFile != nil && os.SameFile(gameFile, accountFile)) {
+			add("durable accounts require a separate absolute database path, private admin and an exclusive provider")
+		}
 	}
 	if strings.TrimSpace(c.DBPath) == "" {
 		add("db_path must not be empty")

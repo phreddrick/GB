@@ -201,7 +201,8 @@ func (b *DevBrowser) HTTP(srv *Server) *http.Server {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.EscapedPath() != r.URL.Path || strings.Contains(r.URL.Path, "//") || strings.Contains(r.URL.Path, "/.") {
+		callback := srv.oidc != nil && r.Method == http.MethodGet && r.URL.Path == oidcCallback
+		if r.URL.RawQuery != "" && !callback || r.URL.ForceQuery || r.URL.EscapedPath() != r.URL.Path || strings.Contains(r.URL.Path, "//") || strings.Contains(r.URL.Path, "/.") {
 			http.NotFound(w, r)
 			return
 		}

@@ -121,6 +121,21 @@ func run() int {
 		defer func() { _ = browserListener.Close() }()
 	}
 
+	var oidc *gbnet.BrowserOIDC
+	if path := os.Getenv("GB_BROWSER_OIDC_FILE"); path != "" {
+		if browser == nil || cfg.BrowserAccountsDB == "" {
+			logger.Error("OIDC requires the private HTTPS browser and durable accounts")
+			return exitConfig
+		}
+		data, e := operatorenroll.ReadProtected(path)
+		if e == nil {
+			oidc, e = gbnet.NewBrowserOIDC(context.Background(), data, os.Getenv("GB_DEV_BROWSER_HOST"))
+		}
+		if e != nil {
+			logger.Error("invalid or unavailable private OIDC configuration")
+			return exitConfig
+		}
+	}
 	var enrollmentProvider *operatorenroll.Provider
 	if cfg.EnrollmentAuthorityFile != "" {
 		if cfg.AdminAddr == "" {
@@ -142,6 +157,16 @@ func run() int {
 		return exitConfig
 	}
 	gameOpts := game.Options{Logger: logger, Registry: registry}
+	if path := cfg.BrowserAccountsDB; path != "" {
+		accounts, e := browseraccount.OpenStore(path)
+		if e != nil {
+			logger.Error("could not open private GB account store")
+			_ = store.Close()
+			return exitConfig
+		}
+		defer func() { _ = accounts.Close() }()
+		gameOpts.BrowserAccounts = accounts.Directory()
+	}
 	if path := cfg.BrowserAccountsFile; path != "" {
 		data, e := operatorenroll.ReadProtected(path)
 		if e == nil {
@@ -189,7 +214,7 @@ func run() int {
 	}
 
 	// 3. Listeners.
-	srv := gbnet.New(cfg, gameState, gbnet.Options{Logger: logger, Registry: registry, BrowserAccounts: gameOpts.BrowserAccounts})
+	srv := gbnet.New(cfg, gameState, gbnet.Options{OIDC: oidc, Logger: logger, Registry: registry, BrowserAccounts: gameOpts.BrowserAccounts})
 	gameState.SetRegistry(srv.Registry())
 	if _, err := srv.Listen(); err != nil {
 		logger.Error("player listener", slog.String("op", "startup"), slog.String("err", err.Error()))
@@ -200,7 +225,7 @@ func run() int {
 	var adm *admin.Server
 	if cfg.AdminAddr != "" {
 		adm, err = admin.New(admin.Options{
-			Addr: cfg.AdminAddr, Token: cfg.AdminToken, Engine: gameState, Logger: logger, Enrollment: enrollmentProvider,
+			Addr: cfg.AdminAddr, Token: cfg.AdminToken, Engine: gameState, Logger: logger, Enrollment: enrollmentProvider, Accounts: gameOpts.BrowserAccounts.Store(),
 			Registry: registry, Livez: srv.HandleLivez, Readyz: srv.HandleReadyz,
 		})
 		if err == nil {

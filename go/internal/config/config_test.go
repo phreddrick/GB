@@ -252,3 +252,36 @@ func TestEnrollmentAuthorityIsExplicitAndEnvironmentOnly(t *testing.T) {
 		t.Fatal("authority configured in ordinary JSON")
 	}
 }
+
+func TestDurableAccountProviderConfiguration(t *testing.T) {
+	dir := t.TempDir()
+	game := filepath.Join(dir, "world.db")
+	if e := os.WriteFile(game, nil, 0600); e != nil {
+		t.Fatal(e)
+	}
+	alias := filepath.Join(dir, "other-name.db")
+	if e := os.Link(game, alias); e != nil {
+		t.Fatal(e)
+	}
+	for _, tc := range []struct {
+		name, path, file, admin string
+		valid                   bool
+	}{
+		{"off", "", "", "", true}, {"separate", filepath.Join(dir, "accounts.db"), "", "127.0.0.1:8081", true},
+		{"world", game, "", "127.0.0.1:8081", false}, {"alias", alias, "", "127.0.0.1:8081", false},
+		{"relative", "accounts.db", "", "127.0.0.1:8081", false}, {"no-admin", filepath.Join(dir, "accounts.db"), "", "", false},
+		{"mixed", filepath.Join(dir, "accounts.db"), "operator.json", "127.0.0.1:8081", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := baseEnv()
+			env["GB_DB_PATH"] = game
+			env["GB_BROWSER_ACCOUNTS_DB"] = tc.path
+			env["GB_BROWSER_ACCOUNTS_FILE"] = tc.file
+			env["GB_ADMIN_ADDR"] = tc.admin
+			_, _, err := Load("", MapEnv(env))
+			if (err == nil) != tc.valid {
+				t.Fatal("configuration acceptance", err)
+			}
+		})
+	}
+}

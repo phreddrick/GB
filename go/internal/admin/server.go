@@ -38,6 +38,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/phreddrick/GB/go/internal/browseraccount"
 	"github.com/phreddrick/GB/go/internal/db"
 	"github.com/phreddrick/GB/go/internal/engine"
 	"github.com/phreddrick/GB/go/internal/operatorenroll"
@@ -59,6 +60,7 @@ type Engine interface {
 
 // Options configure the listener.
 type Options struct {
+	Accounts   *browseraccount.Store
 	Enrollment *operatorenroll.Provider // nil permanently denies this private operator operation
 	Addr       string                   // host:port
 	Token      string                   // static bearer token (validated by config)
@@ -105,6 +107,11 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.Registry != nil {
 		mux.HandleFunc("/metrics", s.handleMetrics)
+	}
+	if opts.Accounts != nil {
+		if err := s.registerAccountRequests(mux); err != nil {
+			return nil, err
+		}
 	}
 	mux.Handle("/admin/v1/enroll", s.auth(http.MethodPost, s.handleEnrollment))
 	mux.Handle("/admin/v1/enroll/", s.auth(http.MethodGet, s.handleEnrollmentStatus))

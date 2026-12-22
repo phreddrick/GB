@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -99,8 +100,12 @@ func NewMetrics(r *metrics.Registry) *Metrics {
 
 // Server is the player-facing HTTP/WebSocket server.
 type Server struct {
+	oidc            *BrowserOIDC
 	browserAccounts *browseraccount.Directory
 	accountChecks   chan struct{}
+	requestMu       sync.Mutex
+	requestWindow   time.Time
+	requestCount    int
 	cfg             *config.Config
 	game            GameIface
 	registry        *SessionRegistry
@@ -115,6 +120,7 @@ type Server struct {
 
 // Options configure New.
 type Options struct {
+	OIDC            *BrowserOIDC
 	BrowserAccounts *browseraccount.Directory
 	Logger          *slog.Logger
 	Registry        *metrics.Registry
@@ -130,7 +136,7 @@ func New(cfg *config.Config, g GameIface, opts Options) *Server {
 		opts.Registry = metrics.NewRegistry()
 	}
 	srv := &Server{
-		browserAccounts: opts.BrowserAccounts, accountChecks: make(chan struct{}, 2),
+		oidc: opts.OIDC, browserAccounts: opts.BrowserAccounts, accountChecks: make(chan struct{}, 2),
 		cfg:     cfg,
 		game:    g,
 		logger:  opts.Logger.With("component", "player-http"),

@@ -38,6 +38,7 @@ type Account struct {
 	Memberships []Membership `json:"memberships"`
 }
 type Directory struct {
+	durable  *Store
 	byName   map[string]*Account
 	byID     map[string]*Account
 	byMember map[memberKey]grant
@@ -71,11 +72,14 @@ func Decode(data []byte) (*Directory, error) {
 	if wirejson.Decode(data, &file) != nil || file.Version != 1 || len(file.Accounts) > 256 {
 		return nil, errInvalidDirectory
 	}
-	epoch := rand.Text()
+	return buildDirectory(file.Accounts, rand.Text())
+}
+
+func buildDirectory(accounts []Account, epoch string) (*Directory, error) {
 	d := &Directory{byName: make(map[string]*Account), byID: make(map[string]*Account), byMember: make(map[memberKey]grant)}
 	seenHash := map[string]bool{}
-	for i := range file.Accounts {
-		a := &file.Accounts[i]
+	for i := range accounts {
+		a := &accounts[i]
 		if !enrollmentapi.ID(a.ID, 64) || !enrollmentapi.ID(a.Username, 64) || d.byID[a.ID] != nil || d.byName[a.Username] != nil || seenHash[a.Verifier] || !verifierPattern.MatchString(a.Verifier) {
 			return nil, errInvalidDirectory
 		}
@@ -104,7 +108,11 @@ func Decode(data []byte) (*Directory, error) {
 func (d *Directory) Verify(username, password string) (id string, hasMemberships bool) {
 	// An unknown username costs the same bcrypt work as a wrong password.
 	hash := "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
-	a := d.byName[username]
+	d = d.snapshot()
+	var a *Account
+	if d != nil {
+		a = d.byName[username]
+	}
 	if a != nil {
 		hash = a.Verifier
 	}
@@ -115,6 +123,7 @@ func (d *Directory) Verify(username, password string) (id string, hasMemberships
 }
 
 func (d *Directory) Membership(id, world string) (Membership, bool) {
+	d = d.snapshot()
 	if d != nil && d.byID[id] != nil {
 		for _, m := range d.byID[id].Memberships {
 			if m.GameID == world {
@@ -129,6 +138,7 @@ func (d *Directory) Membership(id, world string) (Membership, bool) {
 // current credential revision. A process-local epoch also invalidates old
 // gameplay grants across account file reloads (including remove/re-add).
 func (d *Directory) BoundRevision(world string, r *model.Race, g int, revision string) string {
+	d = d.snapshot()
 	if d == nil || r == nil || r.God || r.Guest || g < 0 || g >= len(r.Governor) {
 		return ""
 	}
