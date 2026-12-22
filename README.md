@@ -53,3 +53,5 @@ The browser suite builds the Go binaries and starts a disposable game on loopbac
 - [Architecture and modernization plan](docs/architecture/microservices-migration-plan.md) and [architecture decisions](docs/architecture/adr/README.md)
 - [Local server, enrollment, and operator commands](docs/operations/local-server.md)
 - [Kubernetes bootstrap](docs/operations/bootstrap.md), [deployment](docs/operations/deploy.md), and [private HTTPS browser hosting](docs/operations/dev-browser.md)
+
+<!-- Temporary hosted CI docs-only acceptance fixture. -->
