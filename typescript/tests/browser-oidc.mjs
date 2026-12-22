@@ -53,6 +53,10 @@ export async function checkOIDCBrowser({dir,startGame,env,hosted}) {
   const page=await browser.newPage();const base=hosted.url+"/game/home/";
   const trace=[];page.on("response",r=>{const p=new URL(r.url()).pathname;if(p.startsWith("/auth/") || p==="/authorize")trace.push([p,r.status()]);});
   await page.goto(base);
+  for (const path of ["start","finish"]) {
+   const status=await page.evaluate(async path=>(await fetch("/auth/oidc/"+path,{method:"POST",headers:{"Content-Type":"text/plain"},body:"{}"})).status,path);
+   assert.equal(status,415);
+  }
   const capabilities=await page.evaluate(async()=> (await fetch("/api/local/account-options")).json());
   assert.deepEqual(Object.keys(capabilities).sort(),["account_login","request_accounts","request_game"]);
   await page.getByRole("button",{name:"Request an account"}).click();

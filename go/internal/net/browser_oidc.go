@@ -4,8 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"mime"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +23,20 @@ import (
 const oidcCallback = "/auth/oidc/callback"
 const flowCookie = "__Host-gb-oidc"
 const finishCookie = "__Host-gb-oidc-finish"
+
+// Only the fenced private listener supplies this value after validating its proxy headers.
+type oidcClientKey struct{}
+
+const (
+	oidcAttemptWindow = time.Minute
+	oidcClientLimit   = 10
+	oidcProcessLimit  = 48
+)
+
+type oidcAttempt struct {
+	client netip.Addr
+	at     time.Time
+}
 
 type oidcFlow struct {
 	Mode, Username, Account, Binder, Nonce, Verifier string
@@ -37,6 +54,7 @@ type BrowserOIDC struct {
 	config         oauth2.Config
 	verifier       *oidc.IDTokenVerifier
 	mu             sync.Mutex
+	attempts       []oidcAttempt
 	pending        map[string]oidcFlow
 	results        map[string]oidcResult
 }
@@ -169,12 +187,55 @@ func (o *BrowserOIDC) identity(ctx context.Context, code string, f oidcFlow) (br
 	}
 	return browseraccount.External{Issuer: id.Issuer, Subject: id.Subject}, nil
 }
+
+// Recheck at both credential-bearing POST boundaries, independent of listener middleware.
+func (o *BrowserOIDC) allowJSONPost(w http.ResponseWriter, r *http.Request) bool {
+	origins := r.Header.Values("Origin")
+	if o.origin == "" || len(origins) != 1 || origins[0] != o.origin {
+		http.Error(w, "same origin required", http.StatusForbidden)
+		return false
+	}
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if len(r.Header.Values("Content-Type")) != 1 || err != nil || media != "application/json" {
+		http.Error(w, "expected JSON", http.StatusUnsupportedMediaType)
+		return false
+	}
+	return true
+}
+
+// Keep only admitted starts in one bounded rolling window. A refusal does not
+// prolong the window. Direct callers share the zero-address budget.
+func (o *BrowserOIDC) allowAttempt(client netip.Addr, now time.Time) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	cutoff := now.Add(-oidcAttemptWindow)
+	recent := o.attempts[:0]
+	count := 0
+	for _, a := range o.attempts {
+		if a.at.After(cutoff) {
+			recent = append(recent, a)
+			if a.client == client {
+				count++
+			}
+		}
+	}
+	o.attempts = recent
+	if count >= oidcClientLimit || len(recent) >= oidcProcessLimit {
+		return false
+	}
+	o.attempts = append(recent, oidcAttempt{client: client, at: now})
+	return true
+}
+
 func (o *BrowserOIDC) register(mux *http.ServeMux, srv *Server, issue func(http.ResponseWriter, *http.Request, string, bool)) {
 	db := srv.browserAccounts.Store()
 	mux.HandleFunc("GET /auth/oidc/options", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"supported": true})
 	})
 	mux.HandleFunc("POST /auth/oidc/start", func(w http.ResponseWriter, r *http.Request) {
+		if !o.allowJSONPost(w, r) {
+			return
+		}
 		var in struct {
 			Mode     string                 `json:"mode"`
 			Username string                 `json:"username,omitempty"`
@@ -202,6 +263,17 @@ func (o *BrowserOIDC) register(mux *http.ServeMux, srv *Server, issue func(http.
 				http.Error(w, "invalid request", http.StatusBadRequest)
 				return
 			}
+		default:
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		client, _ := r.Context().Value(oidcClientKey{}).(netip.Addr)
+		if !o.allowAttempt(client, time.Now()) {
+			w.Header().Set("Retry-After", strconv.Itoa(int(oidcAttemptWindow/time.Second)))
+			http.Error(w, "too many sign-in attempts; try again later", http.StatusTooManyRequests)
+			return
+		}
+		if f.Mode == "link" {
 			select {
 			case srv.accountChecks <- struct{}{}:
 				defer func() { <-srv.accountChecks }()
@@ -214,9 +286,6 @@ func (o *BrowserOIDC) register(mux *http.ServeMux, srv *Server, issue func(http.
 				http.Error(w, "sign-in refused", http.StatusUnauthorized)
 				return
 			}
-		default:
-			http.Error(w, "invalid request", http.StatusBadRequest)
-			return
 		}
 		if f.Mode == "request" && !srv.allowAccountRequest(time.Now()) {
 			http.Error(w, "busy", http.StatusServiceUnavailable)
@@ -272,6 +341,9 @@ func (o *BrowserOIDC) register(mux *http.ServeMux, srv *Server, issue func(http.
 		http.Redirect(w, r, "/game/home/#oidc", http.StatusSeeOther)
 	})
 	mux.HandleFunc("POST /auth/oidc/finish", func(w http.ResponseWriter, r *http.Request) {
+		if !o.allowJSONPost(w, r) {
+			return
+		}
 		key := cookieValue(r, finishCookie)
 		setFlowCookie(w, finishCookie, "", -1)
 		o.mu.Lock()
