@@ -138,7 +138,10 @@ func (s *State) EnrollTrusted(ctx context.Context, req EnrollmentRequest) (Enrol
 	return result, e
 }
 
-func (s *State) enrollTrusted(req EnrollmentRequest) (result EnrollmentResult, err error) {
+func (s *State) enrollTrusted(req EnrollmentRequest) (EnrollmentResult, error) {
+	return s.enrollWithPolicy(req, s.enrollmentPolicy)
+}
+func (s *State) enrollWithPolicy(req EnrollmentRequest, policy *EnrollmentPolicy) (result EnrollmentResult, err error) {
 	outcome := db.EnrollmentNotCommitted
 	label := "rejected"
 	defer func() {
@@ -169,7 +172,6 @@ func (s *State) enrollTrusted(req EnrollmentRequest) (result EnrollmentResult, e
 		label = "not_serving"
 		return result, ErrNotServing
 	}
-	policy := s.enrollmentPolicy
 	if !enrollmentID(req.RequestID, 64) || !enrollmentID(req.CallerReference, 128) || req.GameID != policy.GameID || !enrollmentID(policy.GameID, 128) {
 		return result, enrollmentFailure("INVALID_IDENTITY", outcome)
 	}

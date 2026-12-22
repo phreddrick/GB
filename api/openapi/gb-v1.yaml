@@ -3,7 +3,7 @@
   "info": {
     "title": "Galactic Bloodshed Go-owned browser and enrollment contract",
     "version": "1.0.0",
-    "description": "JSON-form YAML 1.2. Go racegen rules are authoritative. Duplicate or unknown properties, null values, trailing JSON, malformed numbers and incorrect fixed-array lengths are rejected. The local editor uses the loopback adapter. The optional private gb-dev listener also serves the editor. Public signup remains future work. No PENDING/ACTIVE/FAILED durable enrollment lifecycle exists."
+    "description": "JSON-form YAML 1.2. Go racegen rules are authoritative. Duplicate or unknown properties, null values, trailing JSON, malformed numbers and incorrect fixed-array lengths are rejected. The local editor uses the loopback adapter. The optional private gb-dev listener also serves the editor. Durable approval and registration are optional on private browser transports. Public endpoints cannot grant enrollment."
   },
   "paths": {
     "/api/enroll/options": {
@@ -332,6 +332,239 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AdminEnrollmentReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/local/account-requests": {
+      "post": {
+        "operationId": "requestBrowserAccount",
+        "description": "Private same-origin request; the receipt grants no authority.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserAccountRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Receipt including duplicates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "receipt": {"type":"string","pattern":"^[A-Za-z0-9_-]{16,64}$"},
+                    "received": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "received", "receipt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or game context"
+          },
+          "503": {
+            "description": "Busy or unavailable"
+          }
+        }
+      }
+    },
+    "/api/local/registration": {
+      "get": {
+        "description": "Private browser, independent account bearer. Reads only the current world and this account.",
+        "responses": {
+          "200": {
+            "description": "Confirmed response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRegistration"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/local/registration/edit": {
+      "post": {
+        "description": "Private browser, same origin and independent account bearer. Revision-checked draft save or submission.",
+        "responses": {
+          "200": {
+            "description": "Confirmed response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDesign"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountDesignEdit"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/oidc/options": {
+      "get": {
+        "description": "Configured private HTTPS only. Discovery is separate from the legacy account capability response.",
+        "responses": {"200": {"description": "Provider enabled", "content": {"application/json": {"schema": {"type":"object","additionalProperties":false,"properties":{"supported":{"const":true}},"required":["supported"]}}}}}
+      }
+    },
+    "/auth/oidc/start": {
+      "post": {
+        "description": "Configured private HTTPS listener only. Starts a browser-bound authorization-code flow.",
+        "responses": {
+          "200": {
+            "description": "Confirmed response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "mode": {
+                        "const": "login"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "mode": {
+                        "const": "link"
+                      },
+                      "username": {
+                        "type": "string"
+                      },
+                      "password": {
+                        "type": "string",
+                        "format": "password"
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "username",
+                      "password"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "mode": {
+                        "const": "request"
+                      },
+                      "username": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "$ref": "#/components/schemas/BrowserAccountRequest/properties/target"
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "username",
+                      "target"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/oidc/callback": {
+      "get": {
+        "description": "Configured private HTTPS only. Consumes the single-use state and code with the initiating browser cookie.",
+        "responses": {
+          "303": {
+            "description": "Fixed redirect to the game home page"
+          },
+          "401": {
+            "description": "Unconfirmed provider identity"
+          }
+        }
+      }
+    },
+    "/auth/oidc/finish": {
+      "post": {
+        "description": "Same-origin, single-use redemption of the transient HTTPS result cookie.",
+        "responses": {
+          "200": {
+            "description": "Confirmed response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/BrowserAccountSession"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "receipt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "receipt"
+                      ]
+                    }
+                  ]
                 }
               }
             }
@@ -2201,10 +2434,290 @@
           "holdings"
         ]
       },
+      "BrowserAccountRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "username": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "description": "The server requires 12 to 72 UTF-8 bytes.",
+            "minLength": 1,
+            "maxLength": 72
+          },
+          "target": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "intent": {
+                    "type": "string",
+                    "enum": [
+                      "account"
+                    ]
+                  }
+                },
+                "required": [
+                  "intent"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "intent": {
+                    "type": "string",
+                    "enum": [
+                      "new-race"
+                    ]
+                  },
+                  "game_id": {
+                    "type": "string",
+                    "pattern": "^universe-[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "intent",
+                  "game_id"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "intent": {
+                    "type": "string",
+                    "enum": [
+                      "link"
+                    ]
+                  },
+                  "game_id": {
+                    "type": "string",
+                    "pattern": "^universe-[a-f0-9]{64}$"
+                  },
+                  "player": {
+                    "type": "integer",
+                    "minimum": 2
+                  },
+                  "governor": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5
+                  },
+                  "race": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "intent",
+                  "game_id",
+                  "player",
+                      "governor",
+                  "race"
+                ]
+              }
+            ]
+          }
+        },
+        "required": [
+          "username",
+          "password",
+          "target"
+        ]
+      },
+      "AccountDraftSpec": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string",
+            "description": "Optional physical mailing metadata; never required."
+          },
+          "info": {
+            "type": "string"
+          },
+          "race_type": {
+            "type": "integer"
+          },
+          "homeworld": {
+            "type": "integer"
+          },
+          "attributes": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "adventurism": {
+                "type": "number"
+              },
+              "absorb": {
+                "type": "number"
+              },
+              "birthrate": {
+                "type": "number"
+              },
+              "collective_iq": {
+                "type": "number"
+              },
+              "fertilize": {
+                "type": "number"
+              },
+              "iq": {
+                "type": "number"
+              },
+              "fighters": {
+                "type": "number"
+              },
+              "pods": {
+                "type": "number"
+              },
+              "mass": {
+                "type": "number"
+              },
+              "sexes": {
+                "type": "number"
+              },
+              "metabolism": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "adventurism",
+              "absorb",
+              "birthrate",
+              "collective_iq",
+              "fertilize",
+              "iq",
+              "fighters",
+              "pods",
+              "mass",
+              "sexes",
+              "metabolism"
+            ]
+          },
+          "sector_compat": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 8,
+            "maxItems": 8
+          }
+        },
+        "required": [
+          "name",
+          "race_type",
+          "homeworld",
+          "attributes",
+          "sector_compat"
+        ]
+      },
+      "AccountDesign": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "game": {
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "state": {
+            "enum": [
+              "draft",
+              "submitted",
+              "placing",
+              "placed",
+              "declined"
+            ]
+          },
+          "spec": {
+            "$ref": "#/components/schemas/AccountDraftSpec"
+          },
+          "decided_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "game",
+          "account",
+          "id",
+          "revision",
+          "state",
+          "spec",
+          "decided_at"
+        ]
+      },
+      "AccountRegistration": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "game": {
+            "type": "string"
+          },
+          "open": {
+            "type": "boolean"
+          },
+          "design": {
+            "$ref": "#/components/schemas/AccountDesign"
+          }
+        },
+        "required": [
+          "game",
+          "open"
+        ]
+      },
+      "AccountDesignEdit": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "game": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "submit": {
+            "type": "boolean"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/AccountDraftSpec"
+          }
+        },
+        "required": [
+          "game",
+          "revision",
+          "submit",
+          "spec"
+        ]
+      },
       "BrowserAccountOptions": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "request_accounts": {
+            "type": "boolean"
+          },
+          "request_game": {
+            "type": "string"
+          },
           "account_login": {
             "type": "boolean"
           }

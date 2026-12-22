@@ -8,12 +8,13 @@ export type Cost = components["schemas"]["CostResponse"];
 export type Fields = Record<string, string>;
 const storageKey = "gb.racegen.draft.v1";
 
-export function initialDraft(options: Options): Fields {
+export function initialDraft(options: Options, local = true): Fields {
   const fields: Fields = { name: "Wayfarers", race_type: "0", homeworld: "0" };
   for (const trait of options.attributes) fields[trait.key] = String(trait.default);
   for (const sector of options.sectors) {
     fields["sector" + sector.id] = ["Land", "Plated"].includes(sector.name) ? "100" : "0";
   }
+  if (!local) return fields;
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) ?? "null");
     for (const key of Object.keys(fields)) {

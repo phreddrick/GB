@@ -1,3 +1,6 @@
+import { ProviderLogin } from "./ProviderLogin";
+import { AccountRacegen } from "./AccountRacegen";
+import { AccountRequest } from "./AccountRequest";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -14,7 +17,7 @@ import type { SelectedShip } from "./MapOrders";
 import { SolarSystem } from "./SolarSystem";
 import "./style.css";
 
-type Login = components["schemas"]["Login"] | components["schemas"]["BrowserAccountLogin"];
+type Login = components["schemas"]["Login"] | components["schemas"]["BrowserAccountLogin"] | {oidc:true};
 type View = components["schemas"]["HomeView"];
 type Destination = "home" | "universe" | "profile" | MapVisit;
 function titleFor(page: Destination) {
@@ -56,6 +59,8 @@ function RaceName() {
 }
 
 function SignIn({ busy, message, submit }: { busy: boolean; message: string; submit: (login: Login) => void }) {
+  const [requestGame, setRequestGame] = useState<string>();
+  const [oidc,setOIDC]=useState(false);
   const [supported, setSupported] = useState(false);
   const [account, setAccount] = useState(false);
   useEffect(() => {
@@ -64,7 +69,16 @@ function SignIn({ busy, message, submit }: { busy: boolean; message: string; sub
       try {
         const response = await fetch("/api/local/account-options", {...privateRequest, signal: controller.signal});
         const data: unknown = response.ok && await response.json();
-        if (!controller.signal.aborted && isBrowserAccountOptions(data)) setSupported(data.account_login);
+        if (!controller.signal.aborted && isBrowserAccountOptions(data)) {
+          setSupported(data.account_login);
+          if (data.request_accounts) {
+            setRequestGame(data.request_game ?? "");
+            if (location.protocol === "https:") {
+              const provider = await fetch("/auth/oidc/options", {...privateRequest, signal: controller.signal});
+              if (provider.ok && (await provider.json())?.supported === true && !controller.signal.aborted) setOIDC(true);
+            }
+          }
+        }
       } catch { /* Older backends still offer race sign-in. */ }
     }
     void discover();
@@ -101,6 +115,8 @@ function SignIn({ busy, message, submit }: { busy: boolean; message: string; sub
       {message && <p role="alert" className="problem">{message}</p>}
       <button disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
     </form>
+    {oidc && <ProviderLogin/>}
+    {requestGame!==undefined && <AccountRequest game={requestGame} oidc={oidc}/>}
     <p className="note">Your session ends when you leave or reload this page.</p>
   </section>;
 }
@@ -138,6 +154,7 @@ function Home() {
   const [maxBytes, setMaxBytes] = useState(0);
   const expiryTimer = useRef<number | undefined>(undefined);
   const pending = useRef<AbortController | null>(null);
+  const accountToken = useRef("");
   const [accountID, setAccountID] = useState("");
   const [signedIn, setSignedIn] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -155,13 +172,14 @@ function Home() {
   function resetTarget() { setPicking(false); setTargetId(""); }
   const clearSession = useCallback((reason = "") => {
     window.clearTimeout(expiryTimer.current);
-    setAccountID("");
+    accountToken.current="";setAccountID("");
     ticket.current = "";
     pending.current?.abort();
     token.current = "";
     setBuildSite(undefined); resetTarget(); setSelection(undefined); setSignedIn(false); setView(undefined); setSurvey(undefined); setDestination("home"); setChart(undefined); setSystem(undefined); setProfile(undefined); setMessage(reason); setBusy(false);
   }, []);
   useEffect(() => {
+    if(location.hash==="#oidc"){history.replaceState(null,"",location.pathname);void request("home",{oidc:true});}
     // Clear the view and credentials before the browser can cache a page for Back.
     const leave = () => flushSync(() => clearSession());
     window.addEventListener("pagehide", leave);
@@ -183,8 +201,9 @@ function Home() {
     setDestination(selected); setMessage(""); setBusy(true);
     try {
       if (login) {
-        const isAccount = "username" in login;
-        const response = await fetch(isAccount ? "/auth/account" : "/auth/login", { ...options, method: "POST",
+        const external="oidc" in login;
+        const isAccount = external || "username" in login;
+        const response = await fetch(external ? "/auth/oidc/finish" : isAccount ? "/auth/account" : "/auth/login", { ...options, credentials:external?"same-origin":"omit", method: "POST",
           headers: { "Content-Type": "application/json", "X-GB-Console": "1" }, body: JSON.stringify(login) });
         if (controller.signal.aborted) return;
         if (!response.ok) {
@@ -193,6 +212,7 @@ function Home() {
         }
         let session: unknown = await response.json();
         if (controller.signal.aborted) return;
+        if(external && typeof session==='object' && session && 'receipt' in session && typeof session.receipt==='string'){setMessage('Request received. Give this private receipt to your operator: '+session.receipt);return;}
         if (isAccount) {
           if (!isBrowserAccountSession(session)) throw new Error();
           if (!session.game) {
@@ -200,7 +220,7 @@ function Home() {
             const data: unknown = self.ok && await self.json();
             if (controller.signal.aborted) return;
             if (!isBrowserAccountSelf(data)) throw new Error();
-            setAccountID(data.account_id);
+            accountToken.current=session.account_token;setAccountID(data.account_id);
             expiryTimer.current = window.setTimeout(() => clearSession("Session expired. Sign in again."),
               Math.max(0, session.expires_at * 1000 - Date.now()));
             return;
@@ -344,7 +364,7 @@ function Home() {
   </> : accountID ? <section className="panel">
     <h2>Browser account</h2><p>Signed in as {accountID}.</p>
     <p>Game access is unavailable for this sign-in.</p>
-    <a href="/racegen/">Open Racegen</a><p>Opening Racegen ends this sign-in. Drafts stay in this browser until you clear them. Game registration is not open here.</p>
+    <AccountRacegen token={accountToken.current}/><a href="/racegen/">Open standalone Racegen</a>
     <button type="button" onClick={() => clearSession()}>Sign out</button>
   </section> : <SignIn busy={busy} message={message} submit={login => void request("home", login)} />}</Layout>;
 }
