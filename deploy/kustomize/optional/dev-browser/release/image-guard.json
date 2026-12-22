@@ -2,6 +2,6 @@
   {
     "op": "test",
     "path": "/spec/template/spec/containers/0/image",
-    "value": "ghcr.io/phreddrick/gb-server@sha256:1fbde9caf78dd29790f23c3ac9ac86f3c540f64736c205c8906c99eaf23da15d"
+    "value": "ghcr.io/phreddrick/gb-server@sha256:bf4cbf3681b6439aba7c3c51f69f8574280ca21fa27ef9019b8fe6b1cc9eb1a3"
   }
 ]
