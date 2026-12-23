@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -610,6 +611,62 @@ func (s *Store) PushTelegram(playerNum, governor int, text string) error {
 	return s.db.Update(func(tx *bolt.Tx) error {
 		return pushTelegramTx(tx.Bucket(BucketTelegrams), playerNum, governor, text)
 	})
+}
+
+// PushPlayerTelegrams appends the complete audience of one player send in one
+// bbolt transaction. Once Commit is attempted an I/O error cannot promise a
+// safe retry. Keep turn and system messages on their existing write paths.
+func (s *Store) PushPlayerTelegrams(mail []TelegramEntry) (outcome CommandOutcome, err error) {
+	s.commandMu.Lock()
+	defer s.commandMu.Unlock()
+	if s.CommandWriteUncertain() {
+		return CommandUncertain, &CommandError{Code: CommandIO, Outcome: CommandUncertain}
+	}
+	if err := s.writeAllowed("PushPlayerTelegrams"); err != nil {
+		return CommandNotCommitted, err
+	}
+	outcome = CommandNotCommitted
+	defer func() {
+		if recover() != nil {
+			err = &CommandError{Code: CommandIO, Outcome: outcome}
+		}
+		if outcome == CommandUncertain {
+			s.commandUncertain.Store(true)
+		}
+	}()
+	tx, err := s.db.Begin(true)
+	if err != nil {
+		return CommandNotCommitted, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	b := tx.Bucket(BucketTelegrams)
+	if b == nil || uint64(len(mail)) > math.MaxUint64-b.Sequence() {
+		return CommandNotCommitted, commandError(CommandCorrupt)
+	}
+	for _, m := range mail {
+		if m.Player < 1 || m.Player > model.MaxPlayers || m.Governor < 0 || m.Governor > model.MaxGovernors {
+			return CommandNotCommitted, commandError(CommandInvalid)
+		}
+		if b.Get(TelegramKeyPG(clampByte(m.Player), clampByte(m.Governor), b.Sequence()+1)) != nil {
+			return CommandNotCommitted, commandError(CommandCorrupt)
+		}
+		if err := pushTelegramTx(b, m.Player, m.Governor, m.Text); err != nil {
+			return CommandNotCommitted, err
+		}
+		if err := s.metaFault("player-telegram.write"); err != nil {
+			return CommandNotCommitted, err
+		}
+	}
+	// From the first commit attempt through acknowledgment, errors and panics
+	// must fence this store before releasing the shared command lock.
+	outcome = CommandUncertain
+	if err = tx.Commit(); err == nil {
+		err = s.metaFault("player-telegram.commit-error")
+	}
+	if err != nil {
+		return outcome, &CommandError{Code: CommandIO, Outcome: outcome}
+	}
+	return CommandCommitted, nil
 }
 
 // pushTelegramTx appends one telegram inside an open write transaction.

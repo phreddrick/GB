@@ -268,3 +268,50 @@ func TestCommandAdmissionCLI(t *testing.T) {
 	}
 	t.Fatalf("CLI did not receive the ordered reply barrier: %v", scanner.Err())
 }
+
+// A live hint is disposable. Kill the server before any recipient reads and
+// prove both addressed inboxes survive without an orderly shutdown flush.
+func TestPlayerTelegramColdRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mail.db")
+	seedCommandAdmission(t, path)
+	start := func() *server { return startServer(t, path, nil) }
+	connect := func(s *server, token string) *websocket.Conn {
+		ws := s.connect(token)
+		readUntil(t, ws, "Welcome back", 2*time.Second)
+		return ws
+	}
+	write := func(ws *websocket.Conn, command string) {
+		t.Helper()
+		if err := ws.WriteMessage(websocket.TextMessage, []byte(command)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := start()
+	leader := connect(s, s.login("Player", "fixture-password"))
+	sender := connect(s, s.login("Guest", "fixture-password"))
+	const marker = "UnreadAcrossCrash"
+	write(sender, "send Player "+marker)
+	if frames := readUntil(t, leader, "has sent you a telegram", 2*time.Second); strings.Contains(frames, marker) {
+		t.Fatal("live hint disclosed the telegram body")
+	}
+	_ = leader.Close()
+	readUntil(t, sender, "Message sent", 2*time.Second)
+	s.killHard()
+
+	s = start()
+	leader = connect(s, s.login("Player", "fixture-password"))
+	status, body := playerLogin(t, s, `{"race":"Player","governor":1,"race_password":"fixture-password","governor_password":"fixture-deputy"}`)
+	var login struct{ Token string }
+	if status != http.StatusOK || json.Unmarshal(body, &login) != nil || login.Token == "" {
+		t.Fatal("deputy login failed")
+	}
+	deputy := connect(s, login.Token)
+	for _, ws := range []*websocket.Conn{leader, deputy} {
+		write(ws, "read telegram")
+		readUntil(t, ws, marker, 2*time.Second)
+		write(ws, "read")
+		if rest := readUntil(t, ws, "None.", 2*time.Second); strings.Contains(rest, marker) {
+			t.Fatal("extra inbox copy after read")
+		}
+	}
+}
