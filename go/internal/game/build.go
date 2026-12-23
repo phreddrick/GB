@@ -388,6 +388,7 @@ func (s *State) initializeNewShip(playerNum, governor int, race *model.Race,
 	newship.Ships = 0
 	newship.On = false
 
+	newship.InitZeroBuildSpecial()
 	switch newship.Type {
 	case model.OtypeVN:
 		newship.Special.Mind = &model.MindSpecial{

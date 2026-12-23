@@ -91,7 +91,7 @@ type HyperDriveState struct {
 // --- Special union fields ---
 // Only one will be non-nil for a given ship type.
 
-// AimedAtSpecial is used by space mirrors (StypeMirror).
+// AimedAtSpecial is used by mirrors, telescopes and tractor beams.
 type AimedAtSpecial struct {
 	ShipNo    uint16 `json:"ship_no"`
 	StarNum   uint8  `json:"star_num"`
@@ -133,7 +133,7 @@ type TriggerSpecial struct {
 	Radius uint16 `json:"radius"`
 }
 
-// TerraformSpecial is used by terraformers (OtypeTerra).
+// TerraformSpecial holds the movement cursor for terraformers and plows.
 type TerraformSpecial struct {
 	Index uint8 `json:"index"`
 }
@@ -160,6 +160,37 @@ type ShipSpecial struct {
 	Terraform *TerraformSpecial `json:"terraform,omitempty"`
 	Transport *TransportSpecial `json:"transport,omitempty"`
 	Waste     *WasteSpecial     `json:"waste,omitempty"`
+}
+
+// InitZeroBuildSpecial materializes the implicit C union members for a new
+// hull. Call once per product, after placement, never on an existing ship.
+// Explicit build defaults for VNs, mines and transporters stay in the builder.
+func (s *Ship) InitZeroBuildSpecial() {
+	switch s.Type {
+	case StypePod:
+		s.Special.Pod = &PodSpecial{}
+	case OtypeTerra, OtypePlow:
+		s.Special.Terraform = &TerraformSpecial{}
+	case StypeMirror, OtypeStele, OtypeGtele, OtypeTract:
+		s.Special.AimedAt = &AimedAtSpecial{}
+	case OtypeCanist, OtypeGreen:
+		s.Special.Timer = &TimerSpecial{}
+	case StypeMissile:
+		s.Special.Impact = &ImpactSpecial{}
+	case OtypeBers:
+		// Getship sets progenitor; Getfactship zeroes it. A batch must
+		// not share the mutable mind pointer from the design template.
+		mind := MindSpecial{}
+		if s.Special.Mind != nil {
+			mind.Progenitor = s.Special.Mind.Progenitor
+		}
+		s.Special.Mind = &mind
+	case OtypeToxWC:
+		// A planet-built container already took its load during placement.
+		if s.Special.Waste == nil {
+			s.Special.Waste = &WasteSpecial{}
+		}
+	}
 }
 
 // Ship represents one ship or object in the game.
