@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/phreddrick/GB/go/internal/db"
 	"github.com/phreddrick/GB/go/internal/model"
 	"github.com/phreddrick/GB/go/internal/net"
 )
@@ -64,12 +65,10 @@ func (s *State) cmdTelegram(p, g int, args []string, sess net.Responder) {
 		body := fmt.Sprintf("%s \"%s\" [%d,%d]: %s\n",
 			senderRace.Name, senderRace.Governor[g].Name,
 			p, g, strings.Join(msgParts, " "))
-		for i := 1; i <= len(s.races); i++ {
-			if i != p && !s.sendPlayerTelegram(i, -1, body, "", sess) {
-				return
-			}
+		notice := fmt.Sprintf("%s [%d,%d] sent a broadcast telegram. Use 'read' to read it.\n", senderRace.Name, p, g)
+		if s.sendPlayerTelegram(p, g, sess, body, notice, -1, func(player int) bool { return player != p }) {
+			sess.Send("Broadcast sent.\n")
 		}
-		sess.Send("Broadcast sent.\n")
 		return
 	}
 
@@ -96,14 +95,13 @@ func (s *State) cmdTelegram(p, g int, args []string, sess net.Responder) {
 		body := fmt.Sprintf("%s \"%s\" [%d,%d] to inhabitants of %s: %s\n",
 			senderRace.Name, senderRace.Governor[g].Name,
 			p, g, star.Name, strings.Join(msgParts, " "))
-		notice := fmt.Sprintf("%s \"%s\" [%d,%d] sends a stargram to %s.\n",
+		notice := fmt.Sprintf("%s \"%s\" [%d,%d] sends a stargram to %s. Use 'read' to read it.\n",
 			senderRace.Name, senderRace.Governor[g].Name, p, g, star.Name)
-		for i := 1; i <= len(s.races); i++ {
-			if i != p && star.IsInhabited(i) && !s.sendPlayerTelegram(i, -1, body, notice, sess) {
-				return
-			}
+		if s.sendPlayerTelegram(p, g, sess, body, notice, -1, func(player int) bool {
+			return player != p && star.IsInhabited(player)
+		}) {
+			sess.Send("Stargram sent.\n")
 		}
-		sess.Send("Stargram sent.\n")
 		return
 	}
 
@@ -149,10 +147,10 @@ func (s *State) cmdTelegram(p, g int, args []string, sess net.Responder) {
 	body := fmt.Sprintf("%s \"%s\" [%d,%d]: %s\n",
 		senderRace.Name, senderRace.Governor[g].Name,
 		p, g, strings.Join(msgParts, " "))
-	notice := fmt.Sprintf("%s \"%s\" [%d,%d] has sent you a telegram.\n",
+	notice := fmt.Sprintf("%s \"%s\" [%d,%d] has sent you a telegram. Use 'read' to read it.\n",
 		senderRace.Name, senderRace.Governor[g].Name, p, g)
 
-	if !s.sendPlayerTelegram(who, govTarget, body, notice, sess) {
+	if !s.sendPlayerTelegram(p, g, sess, body, notice, govTarget, func(player int) bool { return player == who }) {
 		return
 	}
 
@@ -170,27 +168,47 @@ func (s *State) cmdTelegram(p, g int, args []string, sess net.Responder) {
 	sess.Send("Message sent.\n")
 }
 
-// Address player mail to the requested governor, or every current governor
-// of the recipient race. The leader fallback for engine warnings does not
-// apply to player correspondence (source/name.c, send_message).
-func (s *State) sendPlayerTelegram(player, target int, body, notice string, sess net.Responder) bool {
-	race := s.raceByNum(player)
-	if race == nil || race.Dissolved {
-		return true
+// Resolve the audience on the actor. A best-effort hint may follow a
+// confirmed inbox commit; its delivery never consumes the stored body.
+func (s *State) sendPlayerTelegram(sender, governor int, sess net.Responder, body, notice string, targetGov int, includeRace func(int) bool) bool {
+	addressed := func(p, g int) bool {
+		return s.commandPrincipal(p, g) != nil && (targetGov < 0 || g == targetGov) && includeRace(p)
 	}
-	for gov := range race.Governor {
-		if (target >= 0 && target != gov) || s.commandPrincipal(player, gov) == nil {
+	var mail []db.TelegramEntry
+	text := s.timestampedMsg(body)
+	for i, race := range s.races {
+		if race == nil {
 			continue
 		}
-		addressed := func(p, g int) bool { return p == player && g == gov }
-		if s.deliverToGovernors(body, addressed) {
-			if notice != "" {
-				s.deliverToGovernors(notice, addressed)
+		for g := range race.Governor {
+			if addressed(i+1, g) {
+				mail = append(mail, db.TelegramEntry{Player: i + 1, Governor: g, Text: text})
 			}
-		} else if err := s.deliverTurnTelegram(player, gov, body); err != nil {
-			_ = sess.Send("Telegram delivery incomplete: could not store an offline copy.\n")
-			return false
 		}
+	}
+	if len(mail) == 0 {
+		return true
+	}
+	outcome, err := s.store.PushPlayerTelegrams(mail)
+	if err != nil {
+		if outcome == db.CommandUncertain {
+			s.halt("player telegram commit UNCERTAIN; operator reconciliation required; no shutdown flush", "")
+			reportSafely(func() {
+				recipients := make([][2]int, 0, len(mail))
+				for _, m := range mail {
+					recipients = append(recipients, [2]int{m.Player, m.Governor})
+				}
+				s.logger.Error("player telegram commit requires reconciliation", "op", "telegram.commit",
+					"outcome", outcome, "player", sender, "governor", governor, "recipients", recipients)
+			})
+			_ = sess.Send("Telegram storage outcome unknown. Do not resend. Contact an operator for reconciliation.\n")
+		} else {
+			_ = sess.Send("Telegram not stored in any inbox. You may retry.\n")
+		}
+		return false
+	}
+	if registry, ok := s.registry.(playerMessageRegistry); ok {
+		s.deliverToCurrentSessions(registry, notice, addressed)
 	}
 	return true
 }

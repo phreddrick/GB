@@ -180,35 +180,29 @@ func (s *State) deliverPlayerMessage(p, g int, msg string, ignoreGag bool, star 
 			(star == nil || (other.God || star.IsInhabited(player)) &&
 				s.announcementStar(player, governor, other.God) == star)
 	}
-	s.deliverToGovernors(msg, accept)
-}
-
-// A private telegram needs to know whether the addressee received a live
-// copy. Evaluate both the audience and the actual session on the actor.
-func (s *State) deliverToGovernors(msg string, accept func(int, int) bool) bool {
-	if s.registry == nil {
-		return false
+	if registry, ok := s.registry.(playerMessageRegistry); ok {
+		s.deliverToCurrentSessions(registry, msg, accept)
+		return
 	}
-	if registry, ok := s.registry.(interface {
-		DeliverPlayerMessage(string, func(net.Identity) bool) bool
-	}); ok {
-		return registry.DeliverPlayerMessage(msg, func(ident net.Identity) bool {
-			return accept(ident.PlayerNum, ident.Governor) && s.validSession(ident)
-		})
-	}
-	// Registries without per-session identity can deliver only by governor.
-	delivered := false
+	// Registries without per-session identity can deliver chat by governor.
 	seen := make(map[[2]int]bool)
 	for _, receiver := range s.registry.ConnectedPlayers() {
 		pair := [2]int{receiver.PlayerNum, receiver.Governor}
 		if !seen[pair] && accept(pair[0], pair[1]) {
 			seen[pair] = true
-			if s.registry.Notify(pair[0], pair[1], msg) {
-				delivered = true
-			}
+			s.registry.Notify(pair[0], pair[1], msg)
 		}
 	}
-	return delivered
+}
+
+type playerMessageRegistry interface {
+	DeliverPlayerMessage(string, func(net.Identity) bool) bool
+}
+
+func (s *State) deliverToCurrentSessions(registry playerMessageRegistry, msg string, accept func(int, int) bool) {
+	registry.DeliverPlayerMessage(msg, func(ident net.Identity) bool {
+		return accept(ident.PlayerNum, ident.Governor) && s.validSession(ident)
+	})
 }
 
 // cmdSurvey is implemented in commands_profile.go.

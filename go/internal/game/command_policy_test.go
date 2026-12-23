@@ -1,6 +1,8 @@
 package game
 
 import (
+	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -128,12 +130,13 @@ func TestCommandGovernorGroundForces(t *testing.T) {
 
 func TestCommandTelegramAudience(t *testing.T) {
 	s, store, _ := newTestEngine(t, true)
-	reg := &fakeRegistry{online: []net.SessionInfo{{PlayerNum: 2}}}
+	reg := &commandSessionRegistry{}
 	onActor(t, s, func() {
 		s.SetRegistry(reg)
 		s.dirs[0][0] = model.Directory{Level: model.LevelStar}
 		r := fixtureRace(t, 2, "Neighbors", "fixture")
 		activateFixtureGovernor(r, 1)
+		reg.identity = net.Identity{PlayerNum: 2, Revision: authRevision(r, 0, false), ExpiresAt: s.now().Add(time.Hour).Unix()}
 		s.races[1] = r
 		s.races[2] = fixtureRace(t, 3, "Elsewhere", "fixture")
 		s.races[3] = fixtureRace(t, 4, "Former", "fixture")
@@ -156,14 +159,17 @@ func TestCommandTelegramAudience(t *testing.T) {
 		online     bool
 	}{
 		{"send 2 1 DirectMarker", "Message sent", [][2]int{{2, 1}}, false},
-		{"send star Fixture StarMarker", "Stargram sent", [][2]int{{2, 1}}, true},
-		{"telegram * GlobalMarker", "Broadcast sent", [][2]int{{2, 1}, {3, 0}}, true},
+		{"send Neighbors RaceMarker", "Message sent", [][2]int{{2, 0}, {2, 1}}, true},
+		{"send star Fixture StarMarker", "Stargram sent", [][2]int{{2, 0}, {2, 1}}, true},
+		{"telegram * GlobalMarker", "Broadcast sent", [][2]int{{2, 0}, {2, 1}, {3, 0}}, true},
 	} {
 		marker := strings.Fields(tc.cmd)[len(strings.Fields(tc.cmd))-1]
+		prior := reg.all()
 		if got := runAdmissionCommand(t, s, 1, 0, tc.cmd); !strings.Contains(got, tc.reply) {
 			t.Fatalf("%s: %q", tc.cmd, got)
 		}
-		if strings.Contains(reg.all(), marker) != tc.online {
+		notices := strings.TrimPrefix(reg.all(), prior)
+		if strings.Contains(notices, marker) || strings.Contains(notices, "Use 'read'") != tc.online {
 			t.Fatalf("%s live audience: %q", marker, reg.all())
 		}
 		for p := 1; p <= 4; p++ {
@@ -237,13 +243,161 @@ func TestCommandTelegramValidatesCurrentSession(t *testing.T) {
 		reg.identity = net.Identity{PlayerNum: 2, Revision: authRevision(r, 0, false), ExpiresAt: s.now().Add(time.Hour).Unix()}
 	})
 	runAdmissionCommand(t, s, 1, 0, "send Recipient 0 BeforeRotation")
-	if !strings.Contains(reg.all(), "BeforeRotation") {
-		t.Fatal("current session did not receive its mail")
+	if reg.count() != 1 || !strings.Contains(reg.all(), "Use 'read'") || strings.Contains(reg.all(), "BeforeRotation") {
+		t.Fatal("current session should receive only a notice to read its inbox")
 	}
 	onActor(t, s, func() { r.Password = fixtureRace(t, 2, "Recipient", "replacement").Password })
 	runAdmissionCommand(t, s, 1, 0, "send Recipient 0 AfterRotation")
 	mail, err := store.ReadAndClearTelegrams(2, 0)
-	if err != nil || len(mail) != 1 || !strings.Contains(mail[0], "AfterRotation") || strings.Contains(reg.all(), "AfterRotation") {
+	if err != nil || len(mail) != 2 || !strings.Contains(mail[0], "BeforeRotation") || !strings.Contains(mail[1], "AfterRotation") || reg.count() != 1 {
 		t.Fatal("stale session received mail or suppressed its offline copy")
+	}
+
+	// An identity-blind registry cannot prove the current governor revision.
+	blind := &fakeRegistry{online: []net.SessionInfo{{PlayerNum: 2}}}
+	onActor(t, s, func() { s.SetRegistry(blind) })
+	runAdmissionCommand(t, s, 1, 0, "send Recipient 0 InboxOnly")
+	mail, err = store.ReadAndClearTelegrams(2, 0)
+	if blind.count() != 0 || err != nil || len(mail) != 1 || !strings.Contains(mail[0], "InboxOnly") {
+		t.Fatal("identity-blind registry must leave delivery to the durable inbox")
+	}
+}
+
+// The registry observes the first live hint before it accepts or drops it.
+type telegramNoticeObserver struct {
+	commandSessionRegistry
+	onNotice func()
+}
+
+func (r *telegramNoticeObserver) DeliverPlayerMessage(_ string, accepts func(net.Identity) bool) bool {
+	if accepts(r.identity) {
+		r.onNotice()
+	}
+	return false // the session disconnected before accepting the notice
+}
+
+func TestPlayerTelegramAtomicAudience(t *testing.T) {
+	s, store, _ := newTestEngine(t, true)
+	pairs := [][2]int{{2, 0}, {2, 1}, {3, 0}}
+	hints := 0
+	reg := &telegramNoticeObserver{}
+	reg.onNotice = func() {
+		hints++
+		for _, pair := range pairs {
+			has, err := store.HasTelegrams(pair[0], pair[1])
+			if err != nil || !has {
+				t.Errorf("notice before complete durable audience at %v: %v", pair, err)
+			}
+		}
+	}
+	onActor(t, s, func() {
+		s.SetRegistry(reg)
+		s.dirs[0][0] = model.Directory{Level: model.LevelStar}
+		s.races[1] = fixtureRace(t, 2, "Neighbors", "fixture")
+		reg.identity = net.Identity{PlayerNum: 2, Revision: authRevision(s.races[1], 0, false), ExpiresAt: s.now().Add(time.Hour).Unix()}
+		activateFixtureGovernor(s.races[1], 1)
+		s.races[2] = fixtureRace(t, 3, "Elsewhere", "fixture")
+	})
+	const cmd = "send * DurableMarker"
+	before := digest(t, store)
+	writes := 0
+	store.SetMetaFault(func(stage string) error {
+		if stage == "player-telegram.write" {
+			writes++
+			if writes == 3 {
+				return errors.New("injected last recipient write failure")
+			}
+		}
+		return nil
+	})
+	if reply := runAdmissionCommand(t, s, 1, 0, cmd); !strings.Contains(reply, "not stored in any inbox") || strings.Contains(reply, "Broadcast sent") {
+		t.Fatal(reply)
+	}
+	if hints != 0 || writes != 3 || before != digest(t, store) || store.CommandWriteUncertain() || s.Mode() != ModeServing {
+		t.Fatal("partial batch leaked a notice or changed storage")
+	}
+	store.SetMetaFault(nil)
+	if reply := runAdmissionCommand(t, s, 1, 0, cmd); !strings.Contains(reply, "Broadcast sent") || hints != 1 {
+		t.Fatalf("manual retry after confirmed rollback: %q, hints %d", reply, hints)
+	}
+	for _, pair := range pairs {
+		mail, err := store.ReadAndClearTelegrams(pair[0], pair[1])
+		if err != nil || len(mail) != 1 || !strings.Contains(mail[0], "DurableMarker") {
+			t.Fatalf("retry/disconnect at %v: %v, %v", pair, mail, err)
+		}
+	}
+}
+
+func TestPlayerTelegramUncertainReply(t *testing.T) {
+	s, store, _ := newTestEngine(t, true)
+	log := &enrollmentLog{}
+	reg := &commandSessionRegistry{}
+	onActor(t, s, func() {
+		s.logger = slog.New(slog.NewJSONHandler(log, nil))
+		s.SetRegistry(reg)
+		activateFixtureGovernor(s.races[0], 1)
+		s.dirs[0][1] = model.Directory{Level: model.LevelStar}
+		s.races[1] = fixtureRace(t, 2, "Neighbors", "fixture")
+		activateFixtureGovernor(s.races[1], 1)
+		reg.identity = net.Identity{PlayerNum: 2, Revision: authRevision(s.races[1], 0, false), ExpiresAt: s.now().Add(time.Hour).Unix()}
+	})
+	commits := 0
+	store.SetMetaFault(func(stage string) error {
+		if stage == "player-telegram.commit-error" {
+			commits++
+			return errors.New("private fault detail")
+		}
+		return nil
+	})
+	const cmd = "send 2 PrivateTelegramBody"
+	reply := runAdmissionCommand(t, s, 1, 1, cmd)
+	if !strings.Contains(reply, "outcome unknown") || !strings.Contains(reply, "Do not resend") ||
+		!strings.Contains(reply, "Contact an operator") || strings.Contains(reply, "Message sent") {
+		t.Fatal(reply)
+	}
+	if s.Mode() != ModeHalted || !store.CommandWriteUncertain() || commits != 1 {
+		t.Fatalf("mode %s, fence %t, commit attempts %d", s.Mode(), store.CommandWriteUncertain(), commits)
+	}
+	// Only the ordinary server-wide HALT announcement is permitted.
+	if reg.count() != 1 || !strings.HasPrefix(reg.all(), "shout:") || !strings.Contains(reg.all(), "SERVER HALTED") {
+		t.Fatal(reg.all())
+	}
+	reason, _ := s.HaltDetails()
+	if !strings.Contains(reason, "telegram commit UNCERTAIN") {
+		t.Fatal(reason)
+	}
+	records := log.text()
+	var operatorRecord string
+	for _, line := range strings.Split(records, "\n") {
+		if strings.Contains(line, `"op":"telegram.commit"`) {
+			operatorRecord = line
+		}
+	}
+	for _, field := range []string{`"level":"ERROR"`, `"player":1`, `"governor":1`, `"outcome":"UNCERTAIN"`, `"recipients":[[2,0],[2,1]]`} {
+		if !strings.Contains(operatorRecord, field) {
+			t.Fatalf("missing %s in operator record: %s", field, operatorRecord)
+		}
+	}
+	for _, secret := range []string{"PrivateTelegramBody", "private fault detail"} {
+		if strings.Contains(records+reply+reg.all()+reason, secret) {
+			t.Fatal("private content escaped the inbox")
+		}
+	}
+	after := digest(t, store)
+	store.SetMetaFault(nil)
+	if reply := runAdmissionCommand(t, s, 1, 1, cmd); !strings.Contains(reply, "HALTED") {
+		t.Fatal(reply)
+	}
+	if err := s.Stop(ctxT(t, 10*time.Second)); !errors.Is(err, ErrHaltedNotFlushed) || digest(t, store) != after {
+		t.Fatalf("resubmission or shutdown changed the store: %v", err)
+	}
+	// The injected acknowledgment error follows an actual commit. Inspect
+	// the disposable inboxes only after stop, without inferring durability
+	// from a readback in the command handler.
+	for _, governor := range []int{0, 1} {
+		mail, err := store.ReadAndClearTelegrams(2, governor)
+		if err != nil || len(mail) != 1 || !strings.Contains(mail[0], "PrivateTelegramBody") {
+			t.Fatalf("unexpected governor %d inbox: %v, %v", governor, mail, err)
+		}
 	}
 }
