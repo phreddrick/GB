@@ -42,7 +42,7 @@ var (
 	buildErr  error
 )
 
-// binaries builds gb-server and gbctl once per test run.
+// binaries builds the server and CLI fixtures once per test run.
 func binaries(t *testing.T) (server, gbctl string) {
 	t.Helper()
 	if testing.Short() {
@@ -53,7 +53,7 @@ func binaries(t *testing.T) (server, gbctl string) {
 		if buildErr != nil {
 			return
 		}
-		for _, pkg := range []string{"gb-server", "gbctl"} {
+		for _, pkg := range []string{"gb-server", "gbctl", "gb-client"} {
 			cmd := exec.Command("go", "build", "-o", filepath.Join(binDir, pkg), "../../cmd/"+pkg) //nolint:gosec // G204: builds this module's own commands
 			cmd.Env = os.Environ()
 			if out, err := cmd.CombinedOutput(); err != nil {

@@ -120,6 +120,9 @@ func TestCommandAuthorityPlanetRenameRequiresGod(t *testing.T) {
 		}
 		s.races[0].God = true
 	})
+	if got := runAdmissionCommand(t, s, 1, 0, "name race Fixture"); !strings.Contains(got, "Usage:") || digest(t, store) != before {
+		t.Fatalf("unsupported target changed the planet or its AP: %q", got)
+	}
 	if got := runAdmissionCommand(t, s, 1, 0, "name planet Fixture"); !strings.Contains(got, "renamed to Fixture") {
 		t.Errorf("God could not rename a planet: %q", got)
 	}

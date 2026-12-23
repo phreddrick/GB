@@ -570,7 +570,7 @@ func (s *State) handlePlayerCommand(cmd *command) {
 		s.metrics.Commands.Inc(verb, "refused")
 		return
 	}
-	if refusal := s.commandRefusal(resolved.spec, cmd.playerNum, cmd.governor); refusal != "" {
+	if refusal := s.commandRefusal(resolved.spec, cmd.playerNum, cmd.governor, resolved.args); refusal != "" {
 		_ = cmd.sess.Send(refusal)
 		s.metrics.Commands.Inc(verb, "refused")
 		return

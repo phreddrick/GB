@@ -75,13 +75,13 @@ func (s *State) cmdWho(p, g int, args []string, sess net.Responder) {
 	}
 	sess.Send(" #  Name                 Governor\n")
 	for _, info := range players {
-		race := s.raceByNum(info.PlayerNum)
-		name := "(unknown)"
-		if race != nil {
-			name = race.Name
+		race := s.commandPrincipal(info.PlayerNum, info.Governor)
+		if race == nil || (race.Governor[info.Governor].Toggle.Invisible && info.PlayerNum != p && !s.races[p-1].God) {
+			continue
 		}
+		name := race.Name
 		godStr := ""
-		if info.God {
+		if race.God {
 			godStr = " [God]"
 		}
 		sess.Send(fmt.Sprintf("%2d  %-20s  %d%s\n", info.PlayerNum, name, info.Governor, godStr))
@@ -127,24 +127,22 @@ func (s *State) announcementStar(p, g int, god bool) *model.Star {
 	star, planet, level := dir.StarNum, dir.PlanetNum, dir.Level
 	if level == model.LevelShip {
 		ship := s.ships[dir.ShipNo]
-		if ship == nil || !ship.Alive || !god && int(ship.Owner) != p {
+		if ship == nil || ship.Number != dir.ShipNo || !ship.Alive || !god && int(ship.Owner) != p {
 			return nil
 		}
 		star, planet, level = ship.StOrbits, ship.PNumOrbits, ship.WhatOrbits
 	}
-	switch level {
-	case model.LevelStar:
-	case model.LevelPlan:
-		if s.planet(int(star), int(planet)) == nil {
-			return nil
-		}
-	default:
-		return nil
-	}
 	if int(star) >= len(s.stars) {
 		return nil
 	}
-	return s.stars[star]
+	system := s.stars[star]
+	if system == nil || system.Number != star {
+		return nil
+	}
+	if level == model.LevelStar || (level == model.LevelPlan && s.planetAtOrbit(system, int(planet)) != nil) {
+		return system
+	}
+	return nil
 }
 
 func (s *State) cmdBroadcast(p, g int, args []string, sess net.Responder) {
@@ -182,23 +180,35 @@ func (s *State) deliverPlayerMessage(p, g int, msg string, ignoreGag bool, star 
 			(star == nil || (other.God || star.IsInhabited(player)) &&
 				s.announcementStar(player, governor, other.God) == star)
 	}
+	s.deliverToGovernors(msg, accept)
+}
+
+// A private telegram needs to know whether the addressee received a live
+// copy. Evaluate both the audience and the actual session on the actor.
+func (s *State) deliverToGovernors(msg string, accept func(int, int) bool) bool {
+	if s.registry == nil {
+		return false
+	}
 	if registry, ok := s.registry.(interface {
-		DeliverPlayerMessage(string, func(net.Identity) bool)
+		DeliverPlayerMessage(string, func(net.Identity) bool) bool
 	}); ok {
-		registry.DeliverPlayerMessage(msg, func(ident net.Identity) bool {
+		return registry.DeliverPlayerMessage(msg, func(ident net.Identity) bool {
 			return accept(ident.PlayerNum, ident.Governor) && s.validSession(ident)
 		})
-		return
 	}
 	// Registries without per-session identity can deliver only by governor.
+	delivered := false
 	seen := make(map[[2]int]bool)
 	for _, receiver := range s.registry.ConnectedPlayers() {
 		pair := [2]int{receiver.PlayerNum, receiver.Governor}
 		if !seen[pair] && accept(pair[0], pair[1]) {
 			seen[pair] = true
-			s.notify(pair[0], pair[1], msg)
+			if s.registry.Notify(pair[0], pair[1], msg) {
+				delivered = true
+			}
 		}
 	}
+	return delivered
 }
 
 // cmdSurvey is implemented in commands_profile.go.
