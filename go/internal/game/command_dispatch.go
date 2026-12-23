@@ -14,6 +14,8 @@ const (
 	standardCommand commandAccess = iota
 	godOnly
 	noGuest
+	leaderOnly
+	guestMayList
 	leaderNoGuest
 )
 
@@ -43,8 +45,8 @@ func init() {
 		{name: "upgrade", run: (*State).cmdUpgrade},
 		{name: "make", run: (*State).cmdMake},
 		{name: "mod", run: (*State).cmdMod, alias: "modify"},
-		{name: "sell", run: (*State).cmdSell},
-		{name: "bid", run: (*State).cmdBid},
+		{name: "sell", run: (*State).cmdSell, access: noGuest},
+		{name: "bid", run: (*State).cmdBid, access: guestMayList},
 		{name: "map", run: (*State).cmdMap},
 		{name: "move", run: (*State).cmdMove},
 		{name: "deploy", run: (*State).cmdDeploy},
@@ -60,13 +62,13 @@ func init() {
 		{name: "load", run: (*State).cmdLoad},
 		{name: "unload", run: (*State).cmdUnload},
 		{name: "jettison", run: (*State).cmdJettison},
-		{name: "dump", run: (*State).cmdDump, access: noGuest},
+		{name: "dump", run: (*State).cmdDump, access: leaderNoGuest},
 		{name: "transfer", run: (*State).cmdTransfer, access: noGuest},
 		{name: "mount", run: (*State).cmdMount},
 		{name: "unmount", run: (*State).cmdUnmount},
 		{name: "route", run: (*State).cmdRoute},
 		{name: "scrap", run: (*State).cmdScrap},
-		{name: "declare", run: (*State).cmdDeclare},
+		{name: "declare", run: (*State).cmdDeclare, access: leaderOnly},
 		{name: "tech", run: (*State).cmdTech},
 		{name: "power", run: (*State).cmdPower},
 		{name: "block", run: (*State).cmdBlock},
@@ -86,7 +88,7 @@ func init() {
 		{name: "max", run: (*State).cmdMax},
 		{name: "relation", run: (*State).cmdRelation},
 		{name: "enslave", run: (*State).cmdEnslave},
-		{name: "capital", run: (*State).cmdCapital},
+		{name: "capital", run: (*State).cmdCapital, access: leaderOnly},
 		{name: "mobilize", run: (*State).cmdMobilize},
 		{name: "dissolve", run: (*State).cmdDissolve, access: leaderNoGuest},
 		{name: "fuel", run: (*State).cmdFuel},
@@ -96,7 +98,7 @@ func init() {
 	}
 }
 
-// These original C spellings have no independent Go dispatch entry. They
+// Reserve original C spellings, including exact-only synonyms below. They
 // still make a prefix ambiguous when Go would otherwise select another verb.
 // Include the optional C verbs so authorization and feature switches never
 // make a shorter word fall through to a different handler.
@@ -115,6 +117,7 @@ var legacyOnlyVerbs = [...]string{
 // Unlike a catalog alias, a shortcut is an exact match only.
 var playerCommandShortcuts = [...]struct{ word, target string }{
 	{"c", "cs"}, {"m", "map"}, {"o", "orbit"}, {"h", "help"}, {"wh", "who"},
+	{"technology", "tech"}, {"dismount", "unmount"},
 }
 
 type resolvedCommand struct {
@@ -180,7 +183,7 @@ func (s *State) commandPrincipal(player, governor int) *model.Race {
 	return race
 }
 
-func (s *State) commandRefusal(spec *commandSpec, player, governor int) string {
+func (s *State) commandRefusal(spec *commandSpec, player, governor int, args []string) string {
 	if spec == nil {
 		return ""
 	}
@@ -194,12 +197,19 @@ func (s *State) commandRefusal(spec *commandSpec, player, governor int) string {
 		if !race.God {
 			return "This command requires God privilege.\n"
 		}
-	case noGuest, leaderNoGuest:
-		if race.Guest {
+	case guestMayList:
+		if race.Guest && len(args) >= 2 {
+			return "Guest races cannot bid.\n"
+		}
+	case leaderOnly, noGuest, leaderNoGuest:
+		if spec.access != leaderOnly && race.Guest {
 			return "Guest races may not use this command.\n"
 		}
-		if spec.access == leaderNoGuest && governor != 0 {
-			return "Only the race leader may dissolve.\n"
+		if spec.access != noGuest && governor != 0 {
+			if spec.name == "capital" {
+				return "Only the race leader may designate the capital.\n"
+			}
+			return "Only the race leader may " + spec.name + ".\n"
 		}
 	default:
 		return "Invalid command authority.\n"

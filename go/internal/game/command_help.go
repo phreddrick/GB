@@ -116,7 +116,7 @@ func (s *State) commandHelpTopic(player, governor int, word string) string {
 // the handlers themselves. Scope and object prerequisites belong in the text
 // so the player can find a command before entering its required scope.
 func (s *State) helpRefusal(spec *commandSpec, player, governor int) string {
-	if why := s.commandRefusal(spec, player, governor); why != "" {
+	if why := s.commandRefusal(spec, player, governor, nil); why != "" {
 		return why
 	}
 	if !spec.whilePaused && (!s.Mode().AcceptsCommands() || s.draining.Load()) {
@@ -126,9 +126,6 @@ func (s *State) helpRefusal(spec *commandSpec, player, governor int) string {
 	case "bid", "sell":
 		if !s.cfg.Market {
 			return "The commodity market is not enabled.\n"
-		}
-		if race := s.raceByNum(player); spec.name == "sell" && race != nil && race.Guest {
-			return "Guest races cannot sell commodities.\n"
 		}
 	case "defend":
 		if !s.cfg.Defense {
@@ -141,10 +138,6 @@ func (s *State) helpRefusal(spec *commandSpec, player, governor int) string {
 	case "dissolve":
 		if !s.cfg.Dissolve {
 			return "Dissolution is not enabled.\n"
-		}
-	case "capital", "declare", "dump":
-		if governor != 0 {
-			return "Only the race leader may use this command.\n"
 		}
 	}
 	return ""

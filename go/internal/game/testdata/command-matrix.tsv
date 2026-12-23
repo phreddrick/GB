@@ -1,0 +1,128 @@
+# C-match:line	C-dispatch-gate	spelling	Go-command	Go-handler	Go-admission	Go-scope/audience	accepted-inputs (canonical rows only)	C-handler
+exact:1162	any	quit	quit	cmdQuit	standardCommand	session/close	q qu qui quit	goodbye_user
+exact:1165	any	who	who	cmdWho	standardCommand	session/roster	wh who	dump_users
+exact:1167	any	help	help	cmdHelp	standardCommand	session/discovery	h he hel help	help
+exact:1169	God	emulate	-	-	-	-	-	descriptor reassignment
+prefix:1501	any	announce	announce	cmdAnnounce	standardCommand	system/inhabitants	ann anno annou announ announc announce	announce
+prefix:1503	any	allocate	-	-	-	-	-	allocateAPs
+prefix:1504	any	analysis	analysis	cmdAnalysis	standardCommand	scope/map	ana anal analy analys analysi analysis	analysis
+prefix:1505	any	arm	-	-	-	-	-	arm
+prefix:1506	any	disarm	-	-	-	-	-	arm
+prefix:1507	any	assault	-	-	-	-	-	dock
+prefix:1508	any	autoreport	autoreport	cmdAutoreport	standardCommand	controlled-planet	au aut auto autor autore autorep autorepo autorepor autoreport	autoreport
+prefix:1509	any	build	build	cmdBuild	standardCommand	planet-or-builder	bu bui buil build	build
+prefix:1511	MARKET	bid	bid	cmdBid	guestMayList	market/list-or-planet	bi bid	bid
+prefix:1512	MARKET	sell	sell	cmdSell	noGuest	market/planet	sel sell	sell
+prefix:1514	God	bless	-	-	-	-	-	bless
+prefix:1515	any	'	-	-	-	-	-	announce
+prefix:1515	any	broadcast	broadcast	cmdBroadcast	standardCommand	global/ungagged	br bro broa broad broadc broadca broadcas broadcast	announce
+prefix:1517	God	shout	shout	cmdShout	godOnly	global/all	sho shou shout	announce
+prefix:1519	any	think	-	-	-	-	-	announce
+prefix:1521	any	block	block	cmdBlock	standardCommand	race/reports	blo bloc block	block
+prefix:1522	!Guest	bombard	bombard	cmdBombard	noGuest	ship-over-planet	bo bom bomb bomba bombar bombard	bombard
+prefix:1523	any	cs	cs	cmdCS	standardCommand	session/directory	c cs	cs
+prefix:1524	any	capital	capital	cmdCapital	leaderOnly	race/government	capi capit capita capital	capital
+prefix:1525	any	capture	capture	cmdCapture	standardCommand	controlled-system/landed-attacker	capt captu captur capture	capture
+prefix:1526	any	center	-	-	-	-	-	center
+prefix:1527	any	declare	declare	cmdDeclare	leaderOnly	race/diplomacy	dec decl decla declar declare	declare
+prefix:1529	DEFENSE	defend	defend	cmdDefend	standardCommand	planetary-weapons	def defe defen defend	defend
+prefix:1531	!Guest	detonate	detonate	cmdDetonate	noGuest	controlled-ship	det deto deton detona detonat detonate	detonate
+prefix:1532	any	distance	-	-	-	-	-	distance
+prefix:1533	any	dismount	unmount	cmdUnmount	standardCommand	controlled-ship	-	mount
+prefix:1534	!Guest	dissolve	dissolve	cmdDissolve	leaderNoGuest	race/confirmation	diss disso dissol dissolv dissolve	dissolve
+prefix:1535	any	dock	dock	cmdDock	standardCommand	ship/exterior-or-hold	do doc dock	dock
+prefix:1536	!Guest	dump	dump	cmdDump	leaderNoGuest	race/exploration-share	du dum dump	dump
+prefix:1537	any	enslave	enslave	cmdEnslave	standardCommand	planet/assigned-troops	en ens ensl ensla enslav enslave	enslave
+prefix:1538	any	examine	examine	cmdExamine	standardCommand	hull-catalog	exa exam exami examin examine	examine
+prefix:1539	any	explore	explore	cmdExplore	standardCommand	race/reports	exp expl explo explor explore	exploration
+prefix:1540	any	cew	cew	cmdCEW	standardCommand	controlled-ship	cew	fire
+prefix:1541	!Guest	fire	fire	cmdFire	noGuest	controlled-ship	fir fire	fire
+prefix:1542	any	fuel	fuel	cmdFuel	standardCommand	race-owned-ships	fu fue fuel	proj_fuel
+prefix:1543	any	governors	-	-	-	-	-	governors
+prefix:1543	any	appoint	-	-	-	-	-	governors
+prefix:1544	any	revoke	-	-	-	-	-	governors
+prefix:1545	any	grant	-	-	-	-	-	grant
+prefix:1546	!Guest	give	-	-	-	-	-	give
+prefix:1547	any	highlight	-	-	-	-	-	highlight
+prefix:1548	any	identify	-	-	-	-	-	whois
+prefix:1548	any	whois	-	-	-	-	-	whois
+prefix:1551	MARKET	insurgency	-	-	-	-	-	insurgency
+prefix:1553	any	invite	-	-	-	-	-	invite
+prefix:1554	any	jettison	jettison	cmdJettison	standardCommand	controlled-ship	j je jet jett jetti jettis jettiso jettison	jettison
+prefix:1555	any	land	land	cmdLand	standardCommand	ship/exterior-or-hold	lan land	land
+prefix:1556	any	launch	launch	cmdLaunch	standardCommand	ship/exterior-or-hold	lau laun launc launch	launch
+prefix:1557	any	load	load	cmdLoad	standardCommand	surface-or-peer	lo loa load	load
+prefix:1558	any	map	map	cmdMap	standardCommand	scope/map	m map	map
+prefix:1559	any	mobilize	mobilize	cmdMobilize	standardCommand	controlled-planet	mob mobi mobil mobili mobiliz mobilize	mobilize
+prefix:1560	any	move	move	cmdMove	standardCommand	owned-sector	mov move	move_popn
+prefix:1561	any	deploy	deploy	cmdDeploy	standardCommand	owned-sector	dep depl deplo deploy	move_popn
+prefix:1562	any	make	make	cmdMake	standardCommand	factory	mak make	make_mod
+prefix:1564	DEBUG,God	memcheck	-	-	-	-	-	DEBUGcheck
+prefix:1565	DEBUG,God	memreset	-	-	-	-	-	DEBUGreset
+prefix:1567	any	modify	mod	cmdMod	standardCommand	factory	-	make_mod
+prefix:1568	any	mount	mount	cmdMount	standardCommand	controlled-ship	mou moun mount	mount
+prefix:1569	any	motto	-	-	-	-	-	motto
+prefix:1571	any	name	name	cmdName	standardCommand	ship-or-God-planet	n na nam name	name
+prefix:1572	any	orbit	orbit	cmdOrbit	standardCommand	scope/map	o orb orbi orbit	orbit
+prefix:1573	any	order	order	cmdOrder	standardCommand	controlled-ship	ord orde order	order
+prefix:1574	any	page	-	-	-	-	-	page
+prefix:1575	!Guest	pay	-	-	-	-	-	pay
+prefix:1576	any	colonies	-	-	-	-	-	colonies
+prefix:1577	any	personal	-	-	-	-	-	personal
+prefix:1579	any	pledge	-	-	-	-	-	pledge
+prefix:1580	any	power	power	cmdPower	standardCommand	race/reports	pow powe power	power
+prefix:1581	any	post	-	-	-	-	-	send_message
+prefix:1582	any	profile	profile	cmdProfile	standardCommand	race/reports	prof profi profil profile	profile
+prefix:1583	any	production	-	-	-	-	-	colonies
+prefix:1584	God	purge	-	-	-	-	-	purge
+prefix:1585	God	fix	-	-	-	-	-	fix
+prefix:1586	any	relation	relation	cmdRelation	standardCommand	race/reports	rel rela relat relati relatio relation	relation
+prefix:1587	any	read	read	cmdRead	standardCommand	own-inbox/news	rea read	read_messages
+prefix:1588	God	@@reset	-	-	-	-	-	do_reset
+prefix:1596	any	report	-	-	-	-	-	rst
+prefix:1597	any	factories	-	-	-	-	-	rst
+prefix:1598	any	repair	-	-	-	-	-	repair
+prefix:1599	any	route	route	cmdRoute	standardCommand	planet/merchant-route	ro rou rout route	route
+prefix:1600	God	@@shutdown	-	-	-	-	-	shutdown_flag
+prefix:1603	God	@@update	-	-	-	-	-	do_update
+prefix:1604	God	@@segment	-	-	-	-	-	do_segment
+prefix:1605	any	stock	-	-	-	-	-	rst
+prefix:1606	any	stats	-	-	-	-	-	rst
+prefix:1607	any	ship	-	-	-	-	-	rst
+prefix:1608	any	survey	survey	cmdSurvey	standardCommand	explored-planet	su sur surv surve survey	survey
+prefix:1609	any	client_survey	-	-	-	-	-	survey
+prefix:1610	any	send	telegram	cmdTelegram	standardCommand	recipient/inbox	-	send_message
+prefix:1611	args	scrap	scrap	cmdScrap	standardCommand	ship/exterior-or-hold	scr scra scrap	scrap
+prefix:1612	any	stars	-	-	-	-	-	star_locations
+prefix:1613	any	status	-	-	-	-	-	tech_status
+prefix:1614	any	tactical	-	-	-	-	-	rst
+prefix:1616	MARKET	tax	-	-	-	-	-	tax
+prefix:1618	any	technology	tech	cmdTech	standardCommand	controlled-planet	-	technology
+prefix:1619	any	toggle	toggle	cmdToggle	standardCommand	own-governor/God-monitor	tog togg toggl toggle	toggle
+prefix:1620	any	toxicity	-	-	-	-	-	toxicity
+prefix:1622	MARKET	treasury	treasury	dispatchTreasury	standardCommand	race/reports	tre trea treas treasu treasur treasury	treasury
+prefix:1624	!Guest	transfer	transfer	cmdTransfer	noGuest	planet/stockpile	tra tran trans transf transfe transfer	transfer
+prefix:1625	any	unload	unload	cmdUnload	standardCommand	surface-or-peer	unl unlo unloa unload	load
+prefix:1626	any	undock	-	-	-	-	-	launch
+prefix:1627	any	uninvite	-	-	-	-	-	invite
+prefix:1628	any	unpledge	-	-	-	-	-	pledge
+prefix:1629	any	upgrade	upgrade	cmdUpgrade	standardCommand	controlled-ship	up upg upgr upgra upgrad upgrade	upgrade
+prefix:1630	any	victory	victory	cmdVictory	standardCommand	race/reports	vi vic vict victo victor victory	victory
+prefix:1631	any	walk	walk	cmdWalk	standardCommand	controlled-ship	wa wal walk	walk
+prefix:1632	any	weapons	-	-	-	-	-	rst
+prefix:1633	any	time	-	-	-	-	-	GB_time
+prefix:1634	any	schedule	-	-	-	-	-	GB_schedule
+prefix:1636	VOTING	vote	-	-	-	-	-	vote
+prefix:1638	any	zoom	zoom	cmdZoom	standardCommand	session/display	z zo zoo zoom	zoom
+-	-	c	cs	cmdCS	standardCommand	session/directory	-	-
+-	-	h	help	cmdHelp	standardCommand	session/discovery	-	-
+-	-	m	map	cmdMap	standardCommand	scope/map	-	-
+-	-	max	max	cmdMax	standardCommand	race-owned-ships	max	-
+-	-	mod	mod	cmdMod	standardCommand	factory	mod modi modif modify	-
+-	-	o	orbit	cmdOrbit	standardCommand	scope/map	-	-
+-	-	rst	rst	cmdRST	standardCommand	own-race/session	rs rst	-
+-	-	tech	tech	cmdTech	standardCommand	controlled-planet	tech technology	-
+-	-	telegram	telegram	cmdTelegram	standardCommand	recipient/inbox	sen send tel tele teleg telegr telegra telegram	-
+-	-	unmount	unmount	cmdUnmount	standardCommand	controlled-ship	dismount unm unmo unmou unmoun unmount	-
+-	-	wh	who	cmdWho	standardCommand	session/roster	-	-
+# ambiguous	a an b bl ca cap ce d de di dis e ex f fi l la ma mo or p po pr pro r re s sc se sh t te tec to tr u un v w

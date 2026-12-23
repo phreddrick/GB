@@ -393,7 +393,7 @@ func (s *State) cmdEnslave(p, g int, args []string, sess net.Responder) {
 	// Check we have military force in the same sector
 	var troopCount uint16
 	for _, sh := range s.ships {
-		if !sh.Alive || int(sh.Owner) != p {
+		if !sh.Alive || int(sh.Owner) != p || !authorized(g, sh) {
 			continue
 		}
 		if !landed(sh) || sh.StOrbits != dir.StarNum || sh.PNumOrbits != dir.PlanetNum {

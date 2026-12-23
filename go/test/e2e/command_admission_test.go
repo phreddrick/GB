@@ -1,8 +1,13 @@
 package e2e
 
 import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -35,6 +40,30 @@ func TestCommandAdmissionAuthenticatedTransport(t *testing.T) {
 		if err := conn.WriteMessage(websocket.TextMessage, []byte(text)); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	// The leader is online while the addressed deputy is still offline. A
+	// later command on the same connection is the delivery-order barrier.
+	write(guest, "send Player 1 DeputyMailboxMarker")
+	readUntil(t, guest, "Message sent", 2*time.Second)
+	write(player, "broadcast LeaderBarrier")
+	if got := readUntil(t, player, "LeaderBarrier", 2*time.Second); strings.Contains(got, "DeputyMailboxMarker") {
+		t.Fatal("a private deputy telegram reached the online leader")
+	}
+	status, body := playerLogin(t, s, `{"race":"Player","governor":1,"race_password":"fixture-password","governor_password":"fixture-deputy"}`)
+	var login struct{ Token string }
+	if status != http.StatusOK || json.Unmarshal(body, &login) != nil || login.Token == "" {
+		t.Fatalf("fixture deputy login: HTTP %d", status)
+	}
+	deputy := s.connect(login.Token)
+	readUntil(t, deputy, "Welcome back", 2*time.Second)
+	write(deputy, "read")
+	readUntil(t, deputy, "DeputyMailboxMarker", 2*time.Second)
+	write(deputy, "decl war Guest")
+	readUntil(t, deputy, "Only the race leader", 2*time.Second)
+	write(deputy, "bro MixedCase deputy marker")
+	if got := readUntil(t, guest, "MixedCase deputy marker", 2*time.Second); strings.Contains(got, "war") {
+		t.Fatal("denied declaration notified the recipient")
 	}
 
 	write(player, "cs Fixture")
@@ -132,6 +161,14 @@ func seedCommandAdmission(t *testing.T, path string) {
 		}
 		race := &model.Race{PlayerNum: i + 1, Name: name, Password: string(password), God: i == 2, Guest: i == 1}
 		race.Governor[0] = model.Governor{Active: true, DefLevel: model.LevelStar, DefSystem: star}
+		if i == 0 {
+			deputyPassword, err := bcrypt.GenerateFromPassword([]byte("fixture-deputy"), bcrypt.MinCost)
+			if err != nil {
+				t.Fatal(err)
+			}
+			race.Governors = 1
+			race.Governor[1] = model.Governor{Active: true, Password: string(deputyPassword), DefLevel: model.LevelStar}
+		}
 		if err = store.PutRace(race); err != nil {
 			t.Fatal(err)
 		}
@@ -192,4 +229,42 @@ func TestPlayerHelpTerminalWithoutDocs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCommandAdmissionCLI(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cli.db")
+	seedCommandAdmission(t, path)
+	s := startServer(t, path, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "gb-client"), "-server", s.addr, "-race", "Guest", "-password", "fixture-password") //nolint:gosec // G204: locally built fixture CLI
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cancel(); _ = input.Close(); _ = cmd.Wait() }()
+	if _, err := io.WriteString(input, "b AmbiguousMarker\nFiR\nBrO MiXeDBarrier\n"); err != nil {
+		t.Fatal(err)
+	}
+	var ambiguous, guest bool
+	scanner := bufio.NewScanner(output)
+	for scanner.Scan() {
+		line := scanner.Text()
+		ambiguous = ambiguous || strings.Contains(line, "Ambiguous command")
+		guest = guest || strings.Contains(line, "Guest races")
+		if strings.Contains(line, "[Guest broadcasts]: MiXeDBarrier") {
+			if !ambiguous || !guest {
+				t.Fatal("CLI missed an earlier admission refusal")
+			}
+			return
+		}
+	}
+	t.Fatalf("CLI did not receive the ordered reply barrier: %v", scanner.Err())
 }

@@ -878,6 +878,10 @@ func (s *State) cmdCapture(p, g int, args []string, sess net.Responder) {
 	if int(dir.StarNum) >= len(s.stars) || s.stars[dir.StarNum] == nil {
 		return
 	}
+	if !controlStar(p, g, s.stars[dir.StarNum]) {
+		_ = sess.Send("You do not govern this star.\n")
+		return
+	}
 	if !s.enoughAP(p, g, s.stars[dir.StarNum].AP[p-1], 1) {
 		return
 	}
@@ -908,7 +912,7 @@ func (s *State) cmdCapture(p, g int, args []string, sess net.Responder) {
 	// Find an attacking ship in the same sector
 	var attacker *model.Ship
 	for _, sh := range s.ships {
-		if !sh.Alive || int(sh.Owner) != p {
+		if !sh.Alive || int(sh.Owner) != p || !authorized(g, sh) {
 			continue
 		}
 		if !landed(sh) {

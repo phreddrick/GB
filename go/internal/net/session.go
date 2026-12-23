@@ -349,15 +349,17 @@ func (r *SessionRegistry) Broadcast(senderPlayerNum int, text string) {
 
 // DeliverPlayerMessage lets the actor validate and select the actual session,
 // including its credential revision, before queuing one notice per connection.
-func (r *SessionRegistry) DeliverPlayerMessage(text string, accept func(Identity) bool) {
+func (r *SessionRegistry) DeliverPlayerMessage(text string, accept func(Identity) bool) bool {
 	r.mu.RLock()
 	all := append([]*Session(nil), r.all...)
 	r.mu.RUnlock()
+	delivered := false
 	for _, s := range all {
-		if s.IsActive() && accept(s.AuthenticatedIdentity()) {
-			_ = s.sendNotice(text)
+		if s.IsActive() && accept(s.AuthenticatedIdentity()) && s.sendNotice(text) == nil {
+			delivered = true
 		}
 	}
+	return delivered
 }
 
 // Shout sends a text message to all connected players.

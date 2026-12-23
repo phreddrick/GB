@@ -7,6 +7,7 @@ package game
 // C sources ported: tele.c, teleg_send.c, name.c (send_message / read_messages)
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -64,8 +65,8 @@ func (s *State) cmdTelegram(p, g int, args []string, sess net.Responder) {
 			senderRace.Name, senderRace.Governor[g].Name,
 			p, g, strings.Join(msgParts, " "))
 		for i := 1; i <= len(s.races); i++ {
-			if r := s.raceByNum(i); r != nil && i != p {
-				s.pushTelegramRace(i, body)
+			if i != p && !s.sendPlayerTelegram(i, -1, body, "", sess) {
+				return
 			}
 		}
 		sess.Send("Broadcast sent.\n")
@@ -98,11 +99,8 @@ func (s *State) cmdTelegram(p, g int, args []string, sess net.Responder) {
 		notice := fmt.Sprintf("%s \"%s\" [%d,%d] sends a stargram to %s.\n",
 			senderRace.Name, senderRace.Governor[g].Name, p, g, star.Name)
 		for i := 1; i <= len(s.races); i++ {
-			if r := s.raceByNum(i); r != nil {
-				if star.IsInhabited(i) && i != p {
-					s.notifyRace(i, notice)
-					s.pushTelegramRace(i, body)
-				}
+			if i != p && star.IsInhabited(i) && !s.sendPlayerTelegram(i, -1, body, notice, sess) {
+				return
 			}
 		}
 		sess.Send("Stargram sent.\n")
@@ -125,7 +123,7 @@ func (s *State) cmdTelegram(p, g int, args []string, sess net.Responder) {
 			}
 		}
 	}
-	if who == 0 {
+	if who == 0 || s.races[who-1].Dissolved || s.races[who-1].PlayerNum != who {
 		sendf(sess, "No such player %q.\n", target)
 		return
 	}
@@ -133,7 +131,11 @@ func (s *State) cmdTelegram(p, g int, args []string, sess net.Responder) {
 	// Optional explicit governor number as second arg.
 	govTarget := -1 // -1 = send to all active governors
 	if len(args) >= 2 {
-		if gn, err := strconv.Atoi(args[1]); err == nil && gn >= 0 && gn <= model.MaxGovernors {
+		if gn, err := strconv.Atoi(args[1]); err == nil || errors.Is(err, strconv.ErrRange) {
+			if err != nil || s.commandPrincipal(who, gn) == nil {
+				_ = sess.Send("No such active recipient governor.\n")
+				return
+			}
 			govTarget = gn
 			msgStart = 2
 		}
@@ -147,15 +149,11 @@ func (s *State) cmdTelegram(p, g int, args []string, sess net.Responder) {
 	body := fmt.Sprintf("%s \"%s\" [%d,%d]: %s\n",
 		senderRace.Name, senderRace.Governor[g].Name,
 		p, g, strings.Join(msgParts, " "))
-	notice := fmt.Sprintf("%s \"%s\" [%d,%d] has sent you a telegram. Use 'read' to read it.\n",
+	notice := fmt.Sprintf("%s \"%s\" [%d,%d] has sent you a telegram.\n",
 		senderRace.Name, senderRace.Governor[g].Name, p, g)
 
-	if govTarget >= 0 {
-		s.pushTelegram(who, govTarget, body)
-		_ = s.registry != nil && s.registry.Notify(who, govTarget, notice)
-	} else {
-		s.pushTelegramRace(who, body)
-		s.notifyRace(who, notice)
+	if !s.sendPlayerTelegram(who, govTarget, body, notice, sess) {
+		return
 	}
 
 	// Update translation modifier on the recipient race.
@@ -170,6 +168,31 @@ func (s *State) cmdTelegram(p, g int, args []string, sess net.Responder) {
 	}
 
 	sess.Send("Message sent.\n")
+}
+
+// Address player mail to the requested governor, or every current governor
+// of the recipient race. The leader fallback for engine warnings does not
+// apply to player correspondence (source/name.c, send_message).
+func (s *State) sendPlayerTelegram(player, target int, body, notice string, sess net.Responder) bool {
+	race := s.raceByNum(player)
+	if race == nil || race.Dissolved {
+		return true
+	}
+	for gov := range race.Governor {
+		if (target >= 0 && target != gov) || s.commandPrincipal(player, gov) == nil {
+			continue
+		}
+		addressed := func(p, g int) bool { return p == player && g == gov }
+		if s.deliverToGovernors(body, addressed) {
+			if notice != "" {
+				s.deliverToGovernors(notice, addressed)
+			}
+		} else if err := s.deliverTurnTelegram(player, gov, body); err != nil {
+			_ = sess.Send("Telegram delivery incomplete: could not store an offline copy.\n")
+			return false
+		}
+	}
+	return true
 }
 
 // cmdRead displays pending telegrams and / or the news streams.

@@ -140,7 +140,7 @@ func (s *State) shipcostForType(stype model.ShipType, race *model.Race) int {
 // --- Validation helpers ---
 
 // testShip checks that a ship exists, is alive, and is owned by the player.
-// Mirrors testship() in getplace.c. Returns an error string or "".
+// Legacy construction also uses this race-level check before selecting its writer.
 func (s *State) testShip(playerNum, governor int, ship *model.Ship) string {
 	if !ship.Alive {
 		return fmt.Sprintf("%c%d has been destroyed.\n",
@@ -152,6 +152,17 @@ func (s *State) testShip(playerNum, governor int, ship *model.Ship) string {
 	if !ship.Active {
 		return fmt.Sprintf("%c%d is irradiated %d%% and inactive.\n",
 			model.ShipLetters[ship.Type], ship.Number, ship.Rad)
+	}
+	return ""
+}
+
+// Design changes and renames require assignment as well as race ownership.
+func (s *State) testAssignedShip(p, g int, sh *model.Ship) string {
+	if msg := s.testShip(p, g, sh); msg != "" {
+		return msg
+	}
+	if !authorized(g, sh) {
+		return "You are not authorized to change this ship.\n"
 	}
 	return ""
 }
@@ -1044,7 +1055,7 @@ func (s *State) cmdUpgrade(p, g int, args []string, sess net.Responder) {
 		sess.Send("Illegal dir value.\n")
 		return
 	}
-	if msg := s.testShip(p, g, dirship); msg != "" {
+	if msg := s.testAssignedShip(p, g, dirship); msg != "" {
 		sess.Send(msg)
 		return
 	}
@@ -1298,7 +1309,7 @@ func (s *State) cmdMake(p, g int, args []string, sess net.Responder) {
 		sess.Send("Illegal dir value.\n")
 		return
 	}
-	if msg := s.testShip(p, g, dirship); msg != "" {
+	if msg := s.testAssignedShip(p, g, dirship); msg != "" {
 		sess.Send(msg)
 		return
 	}
@@ -1472,7 +1483,7 @@ func (s *State) cmdMod(p, g int, args []string, sess net.Responder) {
 		sess.Send("Illegal dir value.\n")
 		return
 	}
-	if msg := s.testShip(p, g, dirship); msg != "" {
+	if msg := s.testAssignedShip(p, g, dirship); msg != "" {
 		sess.Send(msg)
 		return
 	}

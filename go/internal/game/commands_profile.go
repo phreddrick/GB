@@ -187,7 +187,7 @@ func (s *State) cmdName(p, g int, args []string, sess net.Responder) {
 			sess.Send("You don't own that ship.\n")
 			return
 		}
-		if errMsg := s.testShip(p, g, sh); errMsg != "" {
+		if errMsg := s.testAssignedShip(p, g, sh); errMsg != "" {
 			sess.Send(errMsg)
 			return
 		}
@@ -198,6 +198,12 @@ func (s *State) cmdName(p, g int, args []string, sess net.Responder) {
 		return
 	}
 
+	// C accepts a prefix of the literal planet target. An unsupported
+	// naming mode must not silently rename the planet in the current scope.
+	if !strings.HasPrefix("planet", target) {
+		_ = sess.Send("Usage: name <#shipno|planet> <new-name>\n")
+		return
+	}
 	// Rename a planet (must be at planet scope)
 	dir := s.dirs[p-1][g]
 	if dir.Level != model.LevelPlan {
