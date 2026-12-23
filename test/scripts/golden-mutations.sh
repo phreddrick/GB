@@ -125,6 +125,8 @@ printf 'people=424242,7\n' >> "$WORK/repo/test/golden/expected/ground_attack.ast
 expect 1 "8 unused expected case fails" 'STALE expected row golden/ground_attack/astrength \[people=424242\]'
 
 fresh
+# CR-27 now passes. Reference its test only in this disposable inventory.
+entry mutation/deleted-owner TestCEWCallSite internal/game
 rm "$WORK/repo/go/internal/game/cew_callsite_test.go"
 expect 1 "9 deleting a referenced test fails" 'no func TestCEWCallSite\(t \*testing.T\) exists'
 

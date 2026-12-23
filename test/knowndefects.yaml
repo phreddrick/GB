@@ -13,15 +13,6 @@
 # (code-review id CR-nn, or GD-nn for defects found by the golden tests and
 # described in known-defects.md), reason, phase_to_fix, since (date added).
 
-- id: combat/cew-strength-multiplier
-  test: TestCEWCallSite
-  package: internal/game
-  expected: test/golden/expected/cew_strength_multiplier.csv
-  finding: CR-27
-  reason: shootShipToShip sets hits = cewHit(...) where C shoot_ship_to_ship uses strength*CEW_hit(...); exercised deterministically at the call site in radiation mode (dose equals hits); the reference is the C formula, not a generated fixture
-  phase_to_fix: 3c
-  since: 2026-10-28
-
 - id: golden/compatibility
   test: TestGolden/compatibility
   package: internal/game

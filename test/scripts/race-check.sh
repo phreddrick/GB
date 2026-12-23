@@ -12,8 +12,8 @@ done <<< "$packages"
 
 # Match top-level names only. Go runs their complete subtest trees. Using
 # the same filter with -skip includes new/unclassified tests by default.
-# Inventory owners (TestGolden and TestCEWCallSite) run together in the
-# complement, where TestMain enforces the inventory. The normal suite also
+# TestGolden runs in the complement, where TestMain enforces the inventory.
+# The normal suite also
 # continues to run unfiltered and reconcile the repository-wide inventory.
 construction_and_commands='^Test(CR17|Cargo|PlanetFactory)'
 status=0
