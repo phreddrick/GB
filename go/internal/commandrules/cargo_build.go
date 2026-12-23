@@ -110,6 +110,7 @@ func loadExteriorConstruction(cfg *config.Config, r *model.Race, p, g int, b, ch
 		return nil, ErrFactoryBuildInput
 	}
 	sd := model.Shipdata[child.Type]
+	child.InitZeroBuildSpecial()
 	child.Number = number
 	child.Owner = uint8(p)
 	child.Governor = uint8(g)
