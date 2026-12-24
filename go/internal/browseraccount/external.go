@@ -68,7 +68,7 @@ func (s *Store) ExternalAccount(x External) (string, bool) {
 		b := tx.Bucket(externalIDs)
 		id = string(b.Get(x.key()))
 		var row linkRecord
-		if id == "" || wirejson.Decode(b.Get([]byte("account:"+id)), &row) != nil || row.Account != id || row.Identity != x || row.Verified.IsZero() || (row.Source != "request" && row.Source != "reauthenticated") {
+		if id == "" || wirejson.Decode(b.Get([]byte("account:"+id)), &row) != nil || row.Account != id || row.Identity != x || row.Verified.IsZero() || (row.Source != "request" && row.Source != "reauthenticated" && row.Source != "operator-rebind") {
 			return ErrConflict
 		}
 		return nil

@@ -227,7 +227,7 @@ func (o *BrowserOIDC) allowAttempt(client netip.Addr, now time.Time) bool {
 	return true
 }
 
-func (o *BrowserOIDC) register(mux *http.ServeMux, srv *Server, issue func(http.ResponseWriter, *http.Request, string, bool)) {
+func (o *BrowserOIDC) register(mux *http.ServeMux, srv *Server, issue func(http.ResponseWriter, *http.Request, string, bool, string, *browseraccount.External)) {
 	db := srv.browserAccounts.Store()
 	mux.HandleFunc("GET /auth/oidc/options", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"supported": true})
@@ -363,6 +363,11 @@ func (o *BrowserOIDC) register(mux *http.ServeMux, srv *Server, issue func(http.
 			http.Error(w, "sign-in refused", http.StatusUnauthorized)
 			return
 		}
-		issue(w, r, id, member)
+		generation, err := db.ApproverGeneration(id, v.Identity)
+		if err != nil {
+			http.Error(w, "accounts unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		issue(w, r, id, member, generation, &v.Identity)
 	})
 }

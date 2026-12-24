@@ -1,7 +1,6 @@
 package browseraccount
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -83,6 +82,7 @@ func (t Target) Valid() bool {
 }
 
 type Request struct {
+	Grant     string      `json:"grant_generation,omitempty"`
 	External  *External   `json:"external,omitempty"`
 	ID        string      `json:"id"`
 	Username  string      `json:"username"`
@@ -95,12 +95,13 @@ type Request struct {
 }
 
 type Decision struct {
-	External *External   `json:"external,omitempty"`
-	ID       string      `json:"id"`
-	Username string      `json:"username"`
-	Target   Target      `json:"target"`
-	Action   string      `json:"action"`
-	Binding  *Membership `json:"binding,omitempty"`
+	Approver *ApproverProof `json:"-"`
+	External *External      `json:"external,omitempty"`
+	ID       string         `json:"id"`
+	Username string         `json:"username"`
+	Target   Target         `json:"target"`
+	Action   string         `json:"action"`
+	Binding  *Membership    `json:"binding,omitempty"`
 }
 
 func (d Decision) Valid() bool {
@@ -210,8 +211,17 @@ func openStoreAt(root *os.Root, path string) (*Store, error) {
 				return errInvalidDirectory
 			}
 		}
-		if !bytes.Equal(tx.Bucket([]byte("schema")).Get([]byte("format")), []byte("gb-browser-accounts/1")) {
-			return errInvalidDirectory
+		switch string(tx.Bucket([]byte("schema")).Get([]byte("format"))) {
+		case formatV1:
+			if tx.Bucket(approvers) != nil || tx.Bucket(grantEvents) != nil {
+				return ErrAccountFormat
+			}
+		case formatV2:
+			if tx.Bucket(approvers) == nil || tx.Bucket(grantEvents) == nil {
+				return ErrAccountFormat
+			}
+		default:
+			return ErrAccountFormat
 		}
 		for _, bucket := range [][]byte{designs, windows, externalIDs} {
 			if _, e := tx.CreateBucketIfNotExists(bucket); e != nil {
@@ -348,9 +358,11 @@ func (r Request) Valid() bool {
 		return false
 	}
 	if r.State == "pending" {
-		return r.Decided == nil && r.Operator == "" && r.Binding == nil
+		return r.Decided == nil && r.Operator == "" && r.Binding == nil && r.Grant == ""
 	}
-	if r.Decided == nil || r.Operator != "private-admin" || (r.State != "approved" && r.State != "rejected") {
+	account, named := strings.CutPrefix(r.Operator, "account:")
+	validOperator := r.Operator == "private-admin" && r.Grant == "" || named && enrollmentapi.ID(account, 64) && enrollmentapi.ID(r.Grant, 64)
+	if r.Decided == nil || !validOperator || (r.State != "approved" && r.State != "rejected") {
 		return false
 	}
 	action := "reject"
@@ -385,6 +397,9 @@ func (s *Store) List(after string) ([]Request, error) {
 }
 
 func decisionRow(tx *bolt.Tx, d Decision) (Request, error) {
+	if d.Approver != nil && (d.Target.Intent == "link" || d.Approver.check(tx) != nil) {
+		return Request{}, ErrConflict
+	}
 	key := []byte(d.ID)
 	data := tx.Bucket([]byte("requests-v1")).Get(key)
 	if data == nil {
@@ -425,6 +440,10 @@ func (s *Store) Decide(d Decision, member *Membership) (Request, error) {
 	var result Request
 	var next *Directory
 	err := s.db.Update(func(tx *bolt.Tx) error {
+		operator, e := decisionActor(tx, d.Approver, d.ID)
+		if e != nil {
+			return e
+		}
 		r, e := decisionRow(tx, d)
 		if e != nil {
 			return e
@@ -476,7 +495,10 @@ func (s *Store) Decide(d Decision, member *Membership) (Request, error) {
 		}
 		stamp := time.Now().UTC()
 		r.State = decisionState(d.Action)
-		r.Operator = "private-admin"
+		r.Operator = operator
+		if d.Approver != nil {
+			r.Grant = d.Approver.Generation
+		}
 		r.Decided = &stamp
 		result = r
 		if e := saveJSON(tx.Bucket([]byte("requests-v1")), r.ID, r); e != nil {

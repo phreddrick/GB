@@ -430,6 +430,239 @@
         }
       }
     },
+    "/api/local/review/accounts": {
+      "post": {
+        "description": "Private HTTPS. Requires same-origin JSON and an account bearer with a current named OIDC approval grant.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "after": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "after"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "requests": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ReviewedAccountRequest"
+                      },
+                      "maxItems": 50
+                    },
+                    "next": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "requests",
+                    "next"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or grant refused"
+          },
+          "409": {
+            "description": "Invalid or changed decision context"
+          }
+        }
+      }
+    },
+    "/api/local/review/designs": {
+      "post": {
+        "description": "Private HTTPS. Requires same-origin JSON and an account bearer with a current named OIDC approval grant.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "after": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "after"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type":"object","required":["requester","design"],"additionalProperties":false,"properties":{"requester":{"type":"string"},"design":{"$ref":"#/components/schemas/AccountDesign"}}
+                  },
+                  "maxItems": 50
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or grant refused"
+          },
+          "409": {
+            "description": "Invalid or changed decision context"
+          }
+        }
+      }
+    },
+    "/api/local/review/preview": {
+      "post": {
+        "description": "Private HTTPS. Requires same-origin JSON and an account bearer with a current named OIDC approval grant.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewerDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewerDecision"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or grant refused"
+          },
+          "409": {
+            "description": "Invalid or changed decision context"
+          }
+        }
+      }
+    },
+    "/api/local/review/decide": {
+      "post": {
+        "description": "Private HTTPS. Requires same-origin JSON and an account bearer with a current named OIDC approval grant.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewerDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewedAccountRequest"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or grant refused"
+          },
+          "409": {
+            "description": "Invalid or changed decision context"
+          }
+        }
+      }
+    },
+    "/api/local/review/design-decision": {
+      "post": {
+        "description": "Private HTTPS. Requires same-origin JSON and an account bearer with a current named OIDC approval grant.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "game": {
+                    "type": "string"
+                  },
+                  "account": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "action": {
+                    "enum": [
+                      "approve",
+                      "reject"
+                    ]
+                  }
+                },
+                "required": [
+                  "game",
+                  "account",
+                  "id",
+                  "revision",
+                  "action"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDesign"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or grant refused"
+          },
+          "409": {
+            "description": "Invalid or changed decision context"
+          }
+        }
+      }
+    },
     "/auth/oidc/options": {
       "get": {
         "description": "Configured private HTTPS only. Discovery is separate from the legacy account capability response.",
@@ -2785,10 +3018,173 @@
           "expires_at"
         ]
       },
+      "ReviewerDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/BrowserAccountRequest/properties/target"
+          },
+          "external": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "issuer": {
+                "type": "string"
+              },
+              "subject": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "issuer",
+              "subject"
+            ]
+          },
+          "action": {
+            "enum": [
+              "approve",
+              "reject"
+            ]
+          },
+          "binding": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "game_id": {
+                "type": "string"
+              },
+              "player": {
+                "type": "integer"
+              },
+              "race": {
+                "type": "string"
+              },
+              "governor": {
+                "type": "integer"
+              },
+              "governor_name": {
+                "type": "string"
+              },
+              "credential_revision": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "game_id",
+              "player",
+              "race",
+              "governor",
+              "governor_name",
+              "credential_revision"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "target",
+          "action"
+        ]
+      },
+      "ReviewedAccountRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/BrowserAccountRequest/properties/target"
+          },
+          "external": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "issuer": {
+                "type": "string"
+              },
+              "subject": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "issuer",
+              "subject"
+            ]
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ]
+          },
+          "requested_at": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": "string"
+          },
+          "grant_generation":{"type":"string"},
+          "decided_by": {
+            "type": "string"
+          },
+          "approved_binding": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "game_id": {
+                "type": "string"
+              },
+              "player": {
+                "type": "integer"
+              },
+              "race": {
+                "type": "string"
+              },
+              "governor": {
+                "type": "integer"
+              },
+              "governor_name": {
+                "type": "string"
+              },
+              "credential_revision": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "game_id",
+              "player",
+              "race",
+              "governor",
+              "governor_name",
+              "credential_revision"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "target",
+          "state",
+          "requested_at"
+        ]
+      },
       "BrowserAccountSelf": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "review_requests": {"type": "boolean"},
           "account_id": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{1,64}$"

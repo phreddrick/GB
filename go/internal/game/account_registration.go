@@ -7,8 +7,8 @@ import (
 	"github.com/phreddrick/GB/go/internal/db"
 )
 
-// DecideRegistration belongs only to the private operator interface. A browser
-// can persist a submission but has no route to this method or opEnroll.
+// Both the private operator and the scoped review endpoint use this actor.
+// The accounts transaction revalidates a browser grant before durable admission.
 func (s *State) DecideRegistration(ctx context.Context, decision browseraccount.RegistrationDecision) (browseraccount.Design, error) {
 	if s.Mode() != ModeServing || s.draining.Load() {
 		return browseraccount.Design{}, ErrNotServing

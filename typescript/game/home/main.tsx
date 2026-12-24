@@ -1,4 +1,5 @@
 import { ProviderLogin } from "./ProviderLogin";
+import { RequestReview } from "./RequestReview";
 import { AccountRacegen } from "./AccountRacegen";
 import { AccountRequest } from "./AccountRequest";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -156,6 +157,7 @@ function Home() {
   const expiryTimer = useRef<number | undefined>(undefined);
   const pending = useRef<AbortController | null>(null);
   const accountToken = useRef("");
+  const [reviewRequests,setReviewRequests]=useState(false);
   const [accountID, setAccountID] = useState("");
   const [signedIn, setSignedIn] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -173,7 +175,7 @@ function Home() {
   function resetTarget() { setPicking(false); setTargetId(""); }
   const clearSession = useCallback((reason = "") => {
     window.clearTimeout(expiryTimer.current);
-    accountToken.current="";setAccountID("");
+    accountToken.current="";setAccountID("");setReviewRequests(false);
     ticket.current = "";
     pending.current?.abort();
     token.current = "";
@@ -221,7 +223,7 @@ function Home() {
             const data: unknown = self.ok && await self.json();
             if (controller.signal.aborted) return;
             if (!isBrowserAccountSelf(data)) throw new Error();
-            accountToken.current=session.account_token;setAccountID(data.account_id);
+            accountToken.current=session.account_token;setAccountID(data.account_id);setReviewRequests(data.review_requests===true);
             expiryTimer.current = window.setTimeout(() => clearSession("Session expired. Sign in again."),
               Math.max(0, session.expires_at * 1000 - Date.now()));
             return;
@@ -336,7 +338,7 @@ function Home() {
   const targets = chart ? chart.stars.map(s => ({ id: String(s.id), label: s.name + " · Star " + s.id })) :
     system ? planetTargets(system) : undefined;
   const selectedOnSurface = !!survey && selection?.origin === surfaceFleetOrigin(survey);
-  return <Layout title={titleFor(destination)} onHome={signedIn ? () => void request() : undefined}>{signedIn ? <>
+  return <Layout hideSpeciesEditor={reviewRequests} title={titleFor(destination)} onHome={signedIn ? () => void request() : undefined}>{signedIn ? <>
     <div className="session-bar"><nav className="player-views" aria-label="Signed-in views">{(["home", "universe", "profile"] as const).map(page =>
       <button key={page} aria-current={destination === page ? "page" : undefined} onClick={() => void request(page)}>{titleFor(page)}</button>
     )}</nav>
@@ -370,7 +372,7 @@ function Home() {
   </> : accountID ? <section className="panel">
     <h2>Browser account</h2><p>Signed in as {accountID}.</p>
     <p>Game access is unavailable for this sign-in.</p>
-    <AccountRacegen token={accountToken.current}/><a href="/racegen/">Open standalone Racegen</a>
+    {reviewRequests ? <RequestReview token={accountToken.current}/> : <><AccountRacegen token={accountToken.current}/><a href="/racegen/">Open standalone Racegen</a></>}
     <button type="button" onClick={() => clearSession()}>Sign out</button>
   </section> : <SignIn busy={busy} message={message} submit={login => void request("home", login)} />}</Layout>;
 }

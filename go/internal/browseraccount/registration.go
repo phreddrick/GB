@@ -26,10 +26,14 @@ type Design struct {
 	Decided  time.Time    `json:"decided_at"`
 }
 type registrationRow struct {
-	Design       Design      `json:"design"`
-	RaceHash     string      `json:"race_hash"`
-	GovernorHash string      `json:"governor_hash"`
-	Member       *Membership `json:"member,omitempty"`
+	ApprovalGrant string      `json:"approval_grant,omitempty"`
+	DeclineGrant  string      `json:"decline_grant,omitempty"`
+	ApprovedBy    string      `json:"approved_by,omitempty"`
+	DeclinedBy    string      `json:"declined_by,omitempty"`
+	Design        Design      `json:"design"`
+	RaceHash      string      `json:"race_hash"`
+	GovernorHash  string      `json:"governor_hash"`
+	Member        *Membership `json:"member,omitempty"`
 }
 type Registration struct {
 	Game   string  `json:"game"`
@@ -43,11 +47,12 @@ type DesignEdit struct {
 	Spec     racegen.Spec `json:"spec"`
 }
 type RegistrationDecision struct {
-	Game     string `json:"game"`
-	Account  string `json:"account"`
-	ID       string `json:"id"`
-	Revision uint64 `json:"revision"`
-	Action   string `json:"action"`
+	Approver *ApproverProof `json:"-"`
+	Game     string         `json:"game"`
+	Account  string         `json:"account"`
+	ID       string         `json:"id"`
+	Revision uint64         `json:"revision"`
+	Action   string         `json:"action"`
 }
 
 func designKey(account, world string) string { return account + "/" + world }
@@ -94,6 +99,9 @@ func (s *Store) EditDesign(account string, in DesignEdit) (out Design, err error
 		return out, ErrConflict
 	}
 	err = s.db.Update(func(tx *bolt.Tx) error {
+		if b := tx.Bucket(approvers); b != nil && b.Get([]byte(account)) != nil {
+			return ErrConflict
+		}
 		if tx.Bucket(windows).Get([]byte(in.Game)) == nil {
 			return ErrConflict
 		}
@@ -152,6 +160,30 @@ func (s *Store) Submitted(world, after string) (out []Design, err error) {
 	return
 }
 
+// The account ID and username come from the approved directory; the name
+// inside the submitted spec is the requested race, not its requester.
+type ReviewDesign struct {
+	Requester string `json:"requester"`
+	Design    Design `json:"design"`
+}
+
+func (s *Store) SubmittedForReview(world, after string) ([]ReviewDesign, error) {
+	rows, e := s.Submitted(world, after)
+	if e != nil {
+		return nil, e
+	}
+	result := make([]ReviewDesign, 0, len(rows))
+	directory := s.current.Load()
+	for _, d := range rows {
+		a := directory.byID[d.Account]
+		if a == nil {
+			return nil, errInvalidDirectory
+		}
+		result = append(result, ReviewDesign{a.Username, d})
+	}
+	return result, nil
+}
+
 // BeginPlacement commits the decision and both independent, unusable-by-humans
 // credential verifiers before any world transaction. Retries use identical bytes.
 func (s *Store) BeginPlacement(d RegistrationDecision) (out Design, raceHash, govHash string, err error) {
@@ -160,6 +192,10 @@ func (s *Store) BeginPlacement(d RegistrationDecision) (out Design, raceHash, go
 		return
 	}
 	err = s.db.Update(func(tx *bolt.Tx) error {
+		operator, e := decisionActor(tx, d.Approver, d.Account)
+		if e != nil {
+			return e
+		}
 		row, e := readDesign(tx, d.Account, d.Game)
 		if e != nil {
 			return e
@@ -184,6 +220,12 @@ func (s *Store) BeginPlacement(d RegistrationDecision) (out Design, raceHash, go
 			}
 			row.RaceHash = string(a)
 			row.GovernorHash = string(b)
+			if tx.Bucket(approvers) != nil {
+				row.ApprovedBy = operator
+			}
+			if d.Approver != nil {
+				row.ApprovalGrant = d.Approver.Generation
+			}
 			v.State = "placing"
 			v.Decided = time.Now().UTC()
 			if e = saveJSON(tx.Bucket(designs), designKey(d.Account, d.Game), row); e != nil {
@@ -209,6 +251,10 @@ func (s *Store) DeclineUnplaced(in RegistrationDecision) (d Design, err error) {
 		return d, ErrConflict
 	}
 	err = s.db.Update(func(tx *bolt.Tx) error {
+		operator, e := decisionActor(tx, in.Approver, in.Account)
+		if e != nil {
+			return e
+		}
 		row, e := readDesign(tx, in.Account, in.Game)
 		if e != nil {
 			return e
@@ -223,6 +269,12 @@ func (s *Store) DeclineUnplaced(in RegistrationDecision) (d Design, err error) {
 		case "placing", "submitted":
 		default:
 			return ErrConflict
+		}
+		if tx.Bucket(approvers) != nil {
+			row.DeclinedBy = operator
+		}
+		if in.Approver != nil {
+			row.DeclineGrant = in.Approver.Generation
 		}
 		d.State = "declined"
 		d.Decided = time.Now().UTC()
@@ -283,4 +335,34 @@ func addPlacements(tx *bolt.Tx, a *Account) error {
 		}
 	}
 	return nil
+}
+
+// RegistrationReceipt is the private operator's readback after a decision.
+// Old rows can have no actor recorded. Never infer attribution on replay.
+type RegistrationReceipt struct {
+	ApprovalGrant string `json:"approval_grant,omitempty"`
+	DeclineGrant  string `json:"decline_grant,omitempty"`
+	Account       string `json:"account"`
+	Game          string `json:"game"`
+	ID            string `json:"id"`
+	Revision      uint64 `json:"revision"`
+	State         string `json:"state"`
+	ApprovedBy    string `json:"approved_by,omitempty"`
+	DeclinedBy    string `json:"declined_by,omitempty"`
+}
+
+func (s *Store) RegistrationReceipt(account, world string) (out RegistrationReceipt, err error) {
+	err = s.db.View(func(tx *bolt.Tx) error {
+		row, e := readDesign(tx, account, world)
+		if e != nil {
+			return e
+		}
+		d := row.Design
+		if d.ID == "" {
+			return ErrConflict
+		}
+		out = RegistrationReceipt{row.ApprovalGrant, row.DeclineGrant, account, world, d.ID, d.Revision, d.State, row.ApprovedBy, row.DeclinedBy}
+		return nil
+	})
+	return
 }

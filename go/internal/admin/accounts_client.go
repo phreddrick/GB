@@ -65,3 +65,36 @@ func (c *Client) AccountDecision(ctx context.Context, op string, d browseraccoun
 		return row, nil
 	})
 }
+
+func (c *Client) Approver(ctx context.Context, change browseraccount.ApproverChange, status bool) (*Response, error) {
+	op := "approver"
+	if status {
+		op = "approver-status"
+	}
+	return c.accountClient().doOp(ctx, http.MethodPost, requestsPath+"/"+op, "account-requests."+op, change, func(raw json.RawMessage) (any, error) {
+		var actual browseraccount.ApproverChange
+		if wirejson.Decode(raw, &actual) != nil || actual.Account != change.Account || actual.External != change.External || (!status && actual.Enabled != change.Enabled) {
+			return nil, ErrBadResponse
+		}
+		return actual, nil
+	})
+}
+
+func (c *Client) RebindApprover(ctx context.Context, in browseraccount.Rebind) (*Response, error) {
+	return c.accountClient().doOp(ctx, http.MethodPost, requestsPath+"/rebind-approver", "account-requests.rebind-approver", in, func(raw json.RawMessage) (any, error) {
+		var out browseraccount.Rebind
+		if wirejson.Decode(raw, &out) != nil || in != out {
+			return nil, ErrBadResponse
+		}
+		return out, nil
+	})
+}
+func (c *Client) ApproverEvent(ctx context.Context, in browseraccount.EventQuery) (*Response, error) {
+	return c.accountClient().doOp(ctx, http.MethodPost, requestsPath+"/approver-event", "account-requests.approver-event", in, func(raw json.RawMessage) (any, error) {
+		var out browseraccount.GrantEvent
+		if wirejson.Decode(raw, &out) != nil || out.Account != in.Account || out.Generation == "" || in.Generation != "" && out.Generation != in.Generation {
+			return nil, ErrBadResponse
+		}
+		return out, nil
+	})
+}

@@ -44,9 +44,9 @@ Requests are origin-checked, size-limited and share the login bcrypt concurrency
 
 ### Private operator procedure
 
-1. Set a private admin address and use the established `GBCTL_TOKEN_FILE` mechanism. Work in a private directory with `umask 077`. Run `gbctl accounts list`. Results are ordered by opaque ID, up to 50 rows. Use `gbctl accounts list LAST_ID` for the next page. Each decision is recorded against the shared private-admin authority; individual operator attribution would require distinct operator identities.
+1. Set a private admin address and use the established `GBCTL_TOKEN_FILE` mechanism. Work in a private directory with `umask 077`. Run `gbctl accounts list`. Results are ordered by opaque ID, up to 50 rows. Use `gbctl accounts list LAST_ID` for the next page. Decisions through this CLI are recorded against the shared private-admin authority. Named browser decisions record the approving account ID.
 2. Verify the applicant independently over your trusted channel and have **them supply** the original receipt. Match it to the row ID, requested username and exact target. When linking an existing race, separately adjudicate entitlement to that exact governor. Neither a matching name nor knowledge of a receipt proves entitlement. If the receipt differs, do not approve a similarly named request. Never request a game password.
-3. In a protected regular 0600 file `claim.json`, copy the exact row's `id`, `username`, and `target`. Add `"action":"approve"` or `"action":"reject"`. Run `gbctl accounts preview -f claim.json > reviewed.json`. For an existing governor, verify the returned world ID, player, race, governor number and name, and the actor-resolved credential revision. The actor must be serving and the governor active. Preview performs no grant.
+3. In a protected regular 0600 file `claim.json`, copy the exact row's `id`, `username`, and `target`, and its exact `external` object when present. Add `"action":"approve"` or `"action":"reject"`. Run `gbctl accounts preview -f claim.json > reviewed.json`. For an existing governor, verify the returned world ID, player, race, governor number and name, and the actor-resolved credential revision. The actor must be serving and the governor active. Preview performs no grant.
 4. Run `gbctl accounts decide -f reviewed.json` only after reviewing the entire decision. A confirmed reply includes the request ID, status, decision time and operator. If a reply is lost, list the request before retrying. The same decision is idempotent; a changed decision or stale reviewed authority fails. An occupied membership leaves the other request pending for an explicit rejection. The operator CLI never transports its credential through the browser.
 5. The approved player signs in with **Browser account**. Approval and the membership become visible together after the account transaction commits. An actor-side authority change between the operator check and use cannot grant the replacement identity. Sign-in and each authorized command still validate the stored binding against the current world. Rejection releases the username for a new independent application and retains the original decision.
 
@@ -63,7 +63,7 @@ Add authenticated membership requests for already approved accounts and narrowly
 
 Set `GB_BROWSER_OIDC_FILE` only with `GB_BROWSER_ACCOUNTS_DB` and the private `-dev-browser` listener. In a protected directory, provide a regular private 0600 JSON file with exactly `issuer`, `client_id`, `client_secret` and `redirect_uri`. Register the exact callback `https://<GB_DEV_BROWSER_HOST>/auth/oidc/callback` with the provider. The provider must support HTTPS discovery, confidential-client HTTP Basic token authentication, the authorization-code flow, S256 PKCE and RS256 or ES256 ID tokens. Use a separate provider hostname. Keep provider configuration outside Git. The browser must be able to reach the authorization endpoint and the server must reach discovery, token and JWKS endpoints using trusted TLS. Before enabling it, ensure ingress and request tracing omit callback queries, cookies and token exchanges. A failed configured discovery prevents startup. With the setting absent existing sign-in choices continue to operate.
 
-At **Request an account**, choose **Request with identity provider**. The provider proof reserves an exact issuer and subject; the ordinary private-admin decision still determines account approval and any world membership. Include the row's exact `external` object when previewing and deciding provider requests. No email, display name or provider role contributes authority. Each account can hold one external identity. An existing approved player may choose **Link identity provider to my approved account**, enter the current independent account password and complete the provider login. The resulting link is durable and cannot overwrite another user's link. A user who signs up solely through the provider has no usable local password. Provider reassignment, unlinking and lost-provider recovery require future operator tooling.
+At **Request an account**, choose **Request with identity provider**. The provider proof reserves an exact issuer and subject; the account decision still determines account approval and any world membership. Include the row's exact `external` object when previewing and deciding provider requests. No email, display name or provider role contributes authority. Each account can hold one external identity. An existing approved player may choose **Link identity provider to my approved account**, enter the current independent account password and complete the provider login. The resulting link is durable and cannot overwrite another user's link. A user who signs up solely through the provider has no usable local password. Provider reassignment, unlinking and lost-provider recovery require future operator tooling.
 
 The private HTTPS listener checks the origin and JSON media type on every POST. OIDC start and finish also require exactly one matching browser Origin and one JSON Content-Type at the handler. The provider callback remains a browser GET.
 
@@ -81,3 +81,93 @@ The existing enrollment authority, retry and lookup contract is documented in [C
 The private admin listener accepts a bearer-authenticated POST to `/admin/v1/registration/window` with the current universe's exact `game` and boolean `open`. Windows start closed. The approved applicant signs in, saves a design on the account home and submits it for review. Drafts use revision checks. Submission freezes the design and validates it using the normal Racegen rules. Read `GET /admin/v1/registration/queue` privately. Pages contain up to 50 designs; use `?after=LAST_ACCOUNT_ID` to continue. Review the exact design, account, game, ID and revision. POST those four identifiers and `action` (approve or reject) to `/admin/v1/registration/decision`. Operators use the same protected bearer and private transport as other enrollment operations. The first approval requires an open window and a serving initialized world with a God already placed and an eligible homeworld. The applicant receives no placement authority. Rejection is final for that submission. If placement was refused (for example, a name was taken), the operator can reject the placing intent after the actor confirms that no placement exists and the world has no uncertainty guard. A confirmed world placement cannot be rejected.
 
 Approval saves a placement intent and independent random terminal credential verifiers before invoking the engine's normal enrollment transaction. A confirmed placement is matched to the same request, world, ordinary player and credential revisions before the account gains its governor-zero membership. Sign in again to play. No terminal password is issued. Following interruption, re-read the queue and replay exactly the same placing decision; a recorded placement is reused. A conflict after independently restoring either database requires operator reconciliation. Never submit a replacement ID to recover a missing response.
+
+## Named OIDC review of account and Racegen requests
+
+A private operator can delegate these two decisions to an approved account-only
+principal on the private HTTPS listener. The grant is stored in the independent
+account database. Account names, email, provider groups and IdP administrator
+rights confer no GB privileges. Local password sessions remain ordinary even on
+a linked account with a grant.
+
+1. Have the reviewer request **Account only** using **Request with identity
+   provider**. Independently verify the receipt, actual provider principal and
+   exact issuer/subject from the verified callback. Use the private operator
+   preview and decision above. A pending, rejected, game-linked or Racegen
+   applicant is ineligible for a grant.
+2. In the existing protected operator environment, write a regular 0600
+   principal file with exactly the following structure. Use the opaque approved
+   account ID from the receipt and the verified external identity. The file
+   contains identifiers only.
+
+   ```json
+   {"account":"APPROVED_ACCOUNT_ID","external":{"issuer":"https://issuer.example.invalid/application/o/example/","subject":"VERIFIED_STABLE_SUBJECT"}}
+   ```
+
+   ```sh
+   gbctl accounts grant-approver -f principal.json
+   gbctl accounts approver-status -f principal.json
+   ```
+
+3. Sign in anew with the provider. The account home offers **Review account
+   requests** for account-only and new-race applicants, and **Review submitted
+   race designs**. The design queue shows the applicant's account username,
+   ID, world, revision and submitted profile. Match the applicant and receipt
+   over a trusted channel before deciding. Only the private operator can view,
+   approve or decline an existing-race assignment. Its preview and decision
+   revalidate the binding for the exact game, race and governor. Registering
+   a new race still takes two decisions, one to admit the account and one to
+   place its design during an operator-opened registration window. Reviewers
+   have no membership, personal draft, engine controls or window controls.
+4. Withdraw delegation with `gbctl accounts revoke-approver -f principal.json`.
+   Revocation invalidates review authority on existing sessions immediately.
+   A placement intent already durably admitted can finish with its original
+   attribution. If its reply was lost, inspect the private placement receipt
+   and recover that intent through the existing operator replay. Regranting
+   creates a new generation and requires a fresh provider sign-in for review.
+
+**Decision and grant receipts.** Account decisions record `decided_by`. Named
+decisions also record `grant_generation`. The private registration receipt
+(`GET /admin/v1/registration/receipt?game=WORLD&account=ACCOUNT_ID`) preserves
+the original approval and decline actors and their respective grant references.
+Use `gbctl accounts approver-event -f event.json` with `{"account":"ACCOUNT_ID"}`
+to inspect the latest grant, revoke or rebind. Add `"generation":"REFERENCE"`
+to inspect a referenced transition or follow its predecessor. These events
+identify private operator operations as `private-admin`; the shared private
+bootstrap bearer cannot identify an individual operator.
+
+**Replacing a verified identity.** The private operator independently checks
+both the original account and the intended replacement. Revoke the current
+grant first and retain its exact generation. Have the replacement principal
+make a fresh **Account only** request through the provider with a distinct
+unused request name and deliver its receipt privately. Leave this request
+pending. Within 15 minutes of its callback, use
+`gbctl accounts rebind-approver -f recovery.json` with this protected file:
+
+```json
+{"account":"ORIGINAL_ACCOUNT_ID","revocation":"EXACT_REVOCATION_GENERATION","previous":{"issuer":"OLD_ISSUER","subject":"VERIFIED_OLD_SUBJECT"},"replacement":{"issuer":"VERIFIED_ISSUER","subject":"VERIFIED_NEW_SUBJECT"},"receipt":"PENDING_RECEIPT_ID"}
+```
+
+This consumes the pending proof as a rejected request and records its receipt
+in the rebind event. The original account keeps its identity, local password
+if any, and zero memberships. All earlier account sessions lose access after
+replacement. The replacement signs in to that same account as an ordinary
+user. A separate operator grant and fresh sign-in are required for review.
+Repeating a consumed proof cannot replace the identity again.
+
+**Format and rollback gate.** Empty and populated production format-1 stores
+stay at version 1 on open and ordinary use. The first successful grant creates
+the history and current-grant buckets and records format 2 in the same bbolt
+transaction. An aborted grant leaves the original format intact. A version-2
+store requires both buckets. The shipped #188 binary rejects the marker on
+open before serving. Its startup diagnostic is generic. An unshipped reviewer
+preview that wrote reviewer metadata under format 1 is also refused by this
+version and needs separate operator inspection.
+
+For deployment record a writer-fenced, compatible world/account recovery pair
+before granting. Operational recovery after a grant uses the same compatible
+binary with OIDC disabled; local password and private operator access remain
+available. Keep browsers fenced while reconciling restored grant history and
+placement receipts. A data rollback to an earlier pair loses later writes and
+can revive revoked grants. It requires explicit authorization and isolated
+restore verification. Never edit a format marker to make a downgrade start.
