@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 
 const center = async locator => {
   const box = await locator.boundingBox();
@@ -15,8 +16,8 @@ export async function checkUniverseZoom(page, base) {
   const fit = page.getByRole("button", {name:"Fit map", exact:true});
   const level = page.getByLabel("Zoom level");
   const picker = page.getByLabel("Selected star");
-  const anchor = {id:9, name:"Anchor", x:0, y:0};
-  const twin = {id:11, name:"Twin", x:12, y:0};
+  const anchor = {settled:true, id:9, name:"Anchor", x:0, y:0};
+  const twin = {settled:false, id:11, name:"Twin", x:12, y:0};
   const anchorButton = field.getByRole("button", {name:"Open Anchor at 0, 0"});
   const twinButton = field.getByRole("button", {name:"Open Twin at 12, 0"});
   const mobile = await page.context().newCDPSession(page);
@@ -43,6 +44,14 @@ export async function checkUniverseZoom(page, base) {
     await anchorButton.waitFor();
     assert.equal(await level.textContent(), "1×");
     assert.ok(await fit.isDisabled() && await zoomOut.isDisabled());
+    assert.equal(await twinButton.getAttribute("aria-description"), "Explored · no settlement");
+    const symbol = button => button.locator("span").evaluate(el => {
+      const css = getComputedStyle(el);
+      return [css.backgroundColor, css.transform, css.borderRadius];
+    });
+    const [settled, explored] = await Promise.all([symbol(anchorButton), symbol(twinButton)]);
+    assert.notEqual(settled[0], explored[0]);
+    assert.notDeepEqual(settled.slice(1), explored.slice(1));
     const cursor = await center(twinButton);
     await page.mouse.move(cursor.x, cursor.y);
     await page.keyboard.down("Control");
@@ -182,9 +191,9 @@ export async function checkUniverseZoom(page, base) {
     assert.ok(Math.abs(offset) < 2, "refreshed star offset from viewport center: " + offset);
 
     await field.scrollIntoViewIfNeeded();
-    const label = await field.locator(".map-label b").boundingBox();
+    const label = await field.locator(".star-labels g[data-selected=true] text").boundingBox();
     const neighbor = await anchorButton.locator("span").boundingBox();
-    assert.ok(label.y >= neighbor.y + neighbor.height, "selected label leaves the adjacent star visible");
+    assert.ok(label.y >= neighbor.y + neighbor.height || label.y+label.height <= neighbor.y || label.x >= neighbor.x+neighbor.width || label.x+label.width <= neighbor.x, "selected label leaves the adjacent star visible");
     if (process.env.GB_ZOOM_SCREENSHOT) await page.screenshot({path:process.env.GB_ZOOM_SCREENSHOT});
     await twinButton.click();
     await page.getByText("No planets orbit this star.").waitFor();
@@ -225,11 +234,15 @@ export async function checkUniverseZoom(page, base) {
     const dots = field.getByRole("button",{name:/^Inspect /});
     await dots.first().waitFor();
     assert.equal(await dots.count(), 254);
+    const allLabels = field.locator(".star-labels text");
+    const expected = [near,sameName,...dense].map(p => p.name).sort();
+    assert.deepEqual((await allLabels.allTextContents()).sort(), expected);
     assert.equal(await field.locator(".inspect-star[tabindex='0']").count(), 1);
     await picker.selectOption({label:"Near (-14, 7) · Unexplored"});
     const selectedDot = field.getByRole("button",{name:"Inspect Near, unexplored, at -14, 7"});
     await zoomIn.click();
     await zoomIn.click();
+    assert.deepEqual((await allLabels.allTextContents()).sort(), expected);
     await selectedDot.focus();
     await selectedDot.press("ArrowLeft");
     const nearDot = field.getByRole("button",{name:"Inspect Near, unexplored, at -14, 4"});
@@ -245,9 +258,47 @@ export async function checkUniverseZoom(page, base) {
     await refresh();
     await page.getByRole("button",{name:"Open Near system"}).waitFor();
     assert.equal(await picker.inputValue(), "38");
+    assert.equal(await field.locator(".map-star").getAttribute("aria-description"), "Explored · settlement unknown");
     assert.deepEqual(detailReads,[twin.id,anchor.id], "inspection and discovery refresh made no system reads");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
 
+    // A representative fitted chart should label every star in place without
+    // collisions. Use the actual name lengths shipped with the game.
+    const names = (await readFile(new URL("../../source/star.list", import.meta.url), "utf8")).trim().split(/\r?\n/).slice(0,100);
+    const points = names.map((name, i) => ({name, x:(i%10)*90 + (i*37%41), y:Math.floor(i/10)*40 + (i*17%19)}));
+    chart = {stars:points.slice(0,8).map((p,id) => ({...p,id,settled:id < 2})), unexplored:points.slice(8)};
+    await page.setViewportSize({width:1280, height:820});
+    await fit.click();
+    await refresh();
+    await page.waitForFunction(() => document.querySelectorAll(".star-labels text").length === 100);
+    assert.deepEqual((await allLabels.allTextContents()).sort(), [...names].sort());
+    const colors = await page.locator(".universe-map").evaluate(panel => {
+      const color = selector => getComputedStyle(panel.querySelector(selector)).backgroundColor;
+      const glyphs = [".map-star[data-settlement=settled] span", ".map-star[data-settlement=none] span", ".inspect-star .unexplored-dot"];
+      const keys = [".settled-key", ".explored-key", ".chart-legend .unexplored-dot"];
+      return {points:glyphs.map(color), legend:keys.map(color), field:color(".star-field"),
+        label:getComputedStyle(panel.querySelector(".star-labels g[data-selected=false] text")).fill};
+    });
+    assert.deepEqual(colors.points, colors.legend);
+    assert.equal(new Set(colors.points).size, 3);
+    const luminance = rgb => rgb.match(/\d+/g).map(Number).reduce((sum, c, i) => {
+      const v = c / 255;
+      return sum + [0.2126, 0.7152, 0.0722][i] * (v <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4);
+    }, 0);
+    const contrast = color => (luminance(color)+.05)/(luminance(colors.field)+.05);
+    assert.ok(colors.points.every(color => contrast(color) >= 3));
+    assert.ok(contrast(colors.label) >= 4.5);
+    const overlaps = () => allLabels.evaluateAll(nodes => {
+      const boxes = nodes.map(n => n.getBoundingClientRect());
+      return boxes.reduce((sum, a, i) => sum + boxes.slice(i+1).filter(b =>
+        a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).length, 0);
+    });
+    assert.equal(await overlaps(), 0, "100-star fit keeps names readable");
+    if (process.env.GB_STAR_LABELS_SCREENSHOT) await page.locator(".universe-map").screenshot({path:process.env.GB_STAR_LABELS_SCREENSHOT});
+    const font = await allLabels.first().evaluate(el => getComputedStyle(el).fontSize);
+    await zoomIn.click();
+    assert.equal(await allLabels.first().evaluate(el => getComputedStyle(el).fontSize), font);
+    assert.equal(await overlaps(), 0, "labels reflow at zoom");
   } finally {
     await mobile.detach();
     await page.unroute(path,chartRead);

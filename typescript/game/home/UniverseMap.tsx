@@ -1,5 +1,6 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { components } from "../../shared/contract";
+import { labelFont, placeStarLabels } from "./star-labels";
 import { shipLabel } from "./ship-label";
 
 import type { FleetSelection } from "./MapOrders";
@@ -33,6 +34,51 @@ function position(point: Point, bounds: Bounds) {
 function markerStyle(point: Point, bounds: Bounds) {
   const { left, top } = position(point, bounds);
   return { left: left + "%", top: top + "%" };
+}
+
+function settlementLabel(settled?: boolean) {
+  if (settled === undefined) return "Explored · settlement unknown";
+  return settled ? "Settled by your race" : "Explored · no settlement";
+}
+
+type NamedStar = Point & {name: string};
+function StarLabels({ chart, namedDots, bounds, selected }: {
+  chart: Chart; namedDots: NamedStar[]; bounds: Bounds; selected?: string;
+}) {
+  const layer = useRef<SVGSVGElement>(null);
+  const [size, setSize] = useState({width:0, height:0});
+  useLayoutEffect(() => {
+    const svg = layer.current!;
+    const measure = () => {
+      const {width, height} = svg.getBoundingClientRect();
+      setSize(old => old.width === width && old.height === height ? old : {width, height});
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, []);
+  const labels = useMemo(() => {
+    if (!size.width || !size.height) return [];
+    const pixels = (p: Point) => {
+      const pos = position(p, bounds);
+      return {x:pos.left * size.width / 100, y:pos.top * size.height / 100};
+    };
+    const unexplored = chart.unexplored ?? [];
+    const names = chart.stars.map(s => ({...pixels(s), key:String(s.id), name:s.name}));
+    for (const s of namedDots) names.push({...pixels(s), key:inspectionKey(s), name:s.name});
+    const markers = [...chart.stars, ...unexplored, ...(chart.interstellar ?? [])].map(pixels);
+    return placeStarLabels(names, markers, size.width, size.height);
+  }, [chart, namedDots, bounds, size]);
+  // Paint the selected name last, even when a crowded phone viewport has no free slot.
+  const ordered = [...labels.filter(s => s.key !== selected), ...labels.filter(s => s.key === selected)];
+  return <svg ref={layer} className="star-labels" aria-hidden="true" focusable="false" style={{font:labelFont}}>
+    {ordered.map(s => <g key={s.key} data-selected={s.key === selected}>
+      {Math.abs(s.top + s.height/2 - s.y) > s.height/2 &&
+        <line x1={s.x} y1={s.y} x2={Math.max(s.left, Math.min(s.x, s.left+s.width))} y2={s.top+s.height/2}/>}
+      <text x={s.left+2} y={s.top+s.height/2} dominantBaseline="central">{s.name}</text>
+    </g>)}
+  </svg>;
 }
 
 function ShipRoutes({ ships, bounds, selected }: { ships: NonNullable<Chart["interstellar"]>; bounds: Bounds; selected?: number }) {
@@ -70,7 +116,13 @@ function anchorAt(field: HTMLElement, plane: HTMLElement, point: Point, bounds: 
 function StarChart({ chart, bounds, open, fleet }: { chart: Chart; fleet: FleetSelection; bounds: Bounds; open: (id: number) => void }) {
   const { stars, unexplored = [], interstellar = [] } = chart;
   // Identical visible tuples have no distinguishing identity on this read.
-  const namedDots = [...new Map(unexplored.filter(p => p.name).map(p => [inspectionKey(p), p])).values()];
+  const namedDots = useMemo(() => {
+    const names = new Map<string, NamedStar>();
+    for (const s of chart.unexplored ?? []) {
+      if (s.name) names.set(inspectionKey(s), {...s, name:s.name});
+    }
+    return [...names.values()];
+  }, [chart.unexplored]);
   const [selection, setSelection] = useState<string>();
   const inspected = namedDots.find(s => inspectionKey(s) === selection);
   const explored = inspected ? undefined : stars.find(s => String(s.id) === selection) ??
@@ -164,6 +216,7 @@ function StarChart({ chart, bounds, open, fleet }: { chart: Chart; fleet: FleetS
         onClickCapture={event => { if (dragged.current && event.detail > 0) event.stopPropagation(); }}>
         <div className="star-plane" ref={plane} style={{ width: zoom * 100 + "%", height: zoom * 100 + "%" }}>
           <ShipRoutes ships={interstellar} bounds={bounds} selected={fleet.selected?.ship.number} />
+          <StarLabels chart={chart} namedDots={namedDots} bounds={bounds} selected={selectedKey} />
           {unexplored.filter(point => !point.name).map((point, i) =>
             <span key={i} className="unexplored-dot" aria-hidden="true" style={markerStyle(point, bounds)} />)}
           {namedDots.map((point, index) => {
@@ -180,7 +233,8 @@ function StarChart({ chart, bounds, open, fleet }: { chart: Chart; fleet: FleetS
                 setSelection(inspectionKey(namedDots[next]));
               }}><span className="unexplored-dot" aria-hidden="true" /></button>;
           })}
-          {stars.map(s => <button key={s.id} type="button" className="map-star" style={markerStyle(s, bounds)}
+          {stars.map(s => <button key={s.id} type="button" className="map-star" data-settlement={s.settled === undefined ? "unknown" : s.settled ? "settled" : "none"}
+            aria-description={settlementLabel(s.settled)} style={markerStyle(s, bounds)}
             aria-label={fleet.pickTarget ? `Choose ${s.name} as destination, star ${s.id}` : `Open ${s.name} at ${s.x}, ${s.y}`} data-selected={String(s.id) === selectedKey}
             onFocus={() => setSelection(String(s.id))} onClick={() => fleet.pickTarget ? fleet.pickTarget(String(s.id)) : open(s.id)} title={fleet.pickTarget ? "Choose destination" : `Open ${s.name} system`}><span /></button>)}
           {interstellar.map(ship => <button key={ship.number} type="button" className="space-marker"
@@ -188,8 +242,6 @@ function StarChart({ chart, bounds, open, fleet }: { chart: Chart; fleet: FleetS
             aria-label={"Select " + shipLabel(ship)} aria-pressed={fleet.selected?.ship.number === ship.number}
             onClick={() => fleet.onSelect({ship, origin: "space", location: "Interstellar space"})} style={markerStyle(ship, bounds)}>
             <i className="space-ship" /><small>#{ship.number}</small></button>)}
-          {star && <div className={"map-label" + (star.x > bounds.x ? " align-left" : "")}
-            style={markerStyle(star, bounds)} aria-hidden="true"><b>{star.name}</b></div>}
         </div>
       </div>
       <span className="axis axis-y" aria-hidden="true">+Y ↑</span><span className="axis axis-x" aria-hidden="true">+X →</span>
@@ -201,7 +253,7 @@ function StarChart({ chart, bounds, open, fleet }: { chart: Chart; fleet: FleetS
       setSelection(key);
       if (zoom > 1) anchorAt(field.current!, plane.current!, selected, bounds);
     }}>
-      {stars.map(s => <option key={s.id} value={s.id}>{s.name} ({s.x}, {s.y})</option>)}
+      {stars.map(s => <option key={s.id} value={s.id}>{s.name} ({s.x}, {s.y}) · {settlementLabel(s.settled)}</option>)}
       {namedDots.length > 0 && <optgroup label="Unexplored">{namedDots.map(s =>
         <option key={inspectionKey(s)} value={inspectionKey(s)}>{s.name} ({s.x}, {s.y}) · Unexplored</option>)}</optgroup>}
     </select></label>
@@ -214,18 +266,25 @@ function StarChart({ chart, bounds, open, fleet }: { chart: Chart; fleet: FleetS
 
 export function UniverseMap({ chart, open, fleet }: { chart: Chart; fleet: FleetSelection; open: (id: number) => void }) {
   const { stars, unexplored = [], interstellar = [] } = chart;
-  const points = [...stars, ...unexplored, ...interstellar];
+  const bounds = useMemo(() => {
+    const points = [...chart.stars, ...(chart.unexplored ?? []), ...(chart.interstellar ?? [])];
+    return points.length ? fitBounds(points) : undefined;
+  }, [chart]);
   return <section className="panel universe-map" aria-labelledby="chart-title">
     <h2 id="chart-title">{stars.length ? "Star chart" : "No explored systems"}</h2>
     <p className="chart-legend">
-      <span><i className="explored-key" aria-hidden="true" />{stars.length} explored</span>
+      {(!stars.length || stars.some(s => s.settled !== undefined)) && <>
+        <span><i className="explored-key" aria-hidden="true" />Explored · no settlement</span>
+        <span><i className="settled-key" aria-hidden="true" />Settled by your race</span>
+      </>}
+      {stars.some(s => s.settled === undefined) && <span><i className="unknown-key" aria-hidden="true" />Explored · settlement unknown</span>}
       {interstellar.some(sh => sh.destination) && <span><b aria-hidden="true">→</b> Ordered course</span>}
       {chart.unexplored && <span><i className="unexplored-dot" aria-hidden="true" />{unexplored.length} unexplored</span>}
       {interstellar.length > 0 && <span><i className="space-ship" aria-hidden="true" />{interstellar.length} interstellar</span>}
     </p>
     {unexplored.some(s => s.name) && <p className="map-pan-hint">Inspect a dim dot or choose a star from the list. Use ← and → between dim dots.</p>}
     {fleet.pickTarget && <p role="status">Pick an explored star for ship #{fleet.selected?.ship.number}.</p>}
-    {points.length ? <StarChart chart={chart} bounds={fitBounds(points)} open={open} fleet={fleet} /> : <p>Explore a star to open its system.</p>}
+    {bounds ? <StarChart chart={chart} bounds={bounds} open={open} fleet={fleet} /> : <p>Explore a star to open its system.</p>}
     {interstellar.length > 0 && <><h3>Interstellar ships</h3><ul className="fleet" aria-label="Interstellar ships">
       {interstellar.map(sh => <li key={sh.number}><button type="button" aria-pressed={fleet.selected?.ship.number === sh.number} onClick={() => fleet.onSelect({ship: sh, origin: "space", location: "Interstellar space"})}>{shipLabel(sh)}</button><span>X {sh.x} · Y {sh.y}</span>
         {sh.destination && <span id={"route-" + sh.number}>Destination: {sh.destination.label} · X {sh.destination.x} · Y {sh.destination.y}</span>}</li>)}

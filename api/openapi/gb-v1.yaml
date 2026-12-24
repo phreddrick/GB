@@ -931,6 +931,12 @@
             "schema": { "type": "string", "enum": ["1"] }
           },
           {
+            "name": "X-GB-Star-Settlements",
+            "in": "header",
+            "description": "Send 1 to request current own civilian settlement on explored chart stars.",
+            "schema": { "type": "string", "enum": ["1"] }
+          },
+          {
             "name": "X-GB-Unexplored-Names",
             "description": "With X-GB-Unexplored-Positions: 1, send 1 to include a name for local inspection. System IDs and details still require exploration.",
             "schema": {
@@ -2945,6 +2951,10 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "settled": {
+            "type": "boolean",
+            "description": "At least one visible sector is currently owned by this race and populated with civilians. Absent when unavailable or not requested."
+          },
           "id": {
             "type": "integer",
             "minimum": 0,
