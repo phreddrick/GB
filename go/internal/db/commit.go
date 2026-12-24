@@ -162,10 +162,11 @@ type WorldCommit struct {
 	Blocks      *[model.MaxPlayers]model.Block
 	PowerBlocks *model.PowerBlocks
 
-	Schedule  *ScheduleRecord
-	News      []NewsEntry
-	Telegrams []TelegramEntry
-	Market    *MarketSettlement
+	Schedule       *ScheduleRecord
+	News           []NewsEntry
+	Telegrams      []TelegramEntry
+	Market         *MarketSettlement
+	CivilianLosses CivilianLosses
 
 	// Staged numbers are revalidated against the same snapshot before any
 	// world writes. Commodity allocation retains its existing LIFO pops.
@@ -571,6 +572,12 @@ func (s *Store) CommitWorld(c *WorldCommit) (*CommitRecord, error) {
 		if meta.Get(KeyTurnRNGRequired) == nil {
 			if err := meta.Put(KeyTurnRNGRequired, []byte(turnRNGRequired)); err != nil {
 				return fmt.Errorf("turn RNG marker: %w", err)
+			}
+		}
+		if rec.Kind == CommitKindUpdate {
+			history := CivilianLossRecord{Turn: rec.Turn, Segment: rec.Segment, CommitSeq: rec.CommitSeq, WallTime: rec.WallTime, CivilianLosses: c.CivilianLosses}
+			if err := put(meta, CivilianLossKey(rec.Turn), &history); err != nil {
+				return fmt.Errorf("civilian loss history: %w", err)
 			}
 		}
 		if err := put(meta, KeyCommit, &rec); err != nil {

@@ -173,6 +173,8 @@ func (s *State) doPlanet(star *model.Star, planet *model.Planet, starNum, planet
 	for _, c := range coords {
 		p := planet.SectorAt(c.x, c.y)
 
+		before := *p
+		cause, value := "unknown", 0
 		if p.Owner != 0 && (p.Popn > 0 || p.Troops > 0) {
 			if star.NovaStage == 0 {
 				s.produce(star, planet, p, c.x, c.y, compat, accum)
@@ -180,7 +182,10 @@ func (s *State) doPlanet(star *model.Star, planet *model.Planet, starNum, planet
 					planet.Info[p.Owner-1].EstProduction += estProduction(p, s.races[p.Owner-1])
 				}
 				s.sectorSpread(planet, p, c.x, c.y, compat, &totCapt, &claims)
+				// Production records its own losses. Migration is a transfer.
+				before = *p
 			} else {
+				cause, value = "nova", int(star.NovaStage)
 				// Supernova damage
 				p.Resource++
 				p.Fert = uint8(float64(p.Fert) * 0.8)
@@ -200,6 +205,7 @@ func (s *State) doPlanet(star *model.Star, planet *model.Planet, starNum, planet
 			p.Popn = 0
 			p.Troops = 0
 		}
+		s.recordSectorLoss(planet, c.x, c.y, before, p, cause, value)
 	}
 
 	// ---- Count sectors owned per player ----------------------------------
@@ -264,10 +270,12 @@ func (s *State) doPlanet(star *model.Star, planet *model.Planet, starNum, planet
 		nukeX = s.intRand(0, int(planet.MaxX)-1)
 		nukeY = s.intRand(0, int(planet.MaxY)-1)
 		p := planet.SectorAt(nukeX, nukeY)
+		before := *p
 		p.Condition = model.SectorWasted
 		p.Popn = 0
 		p.Owner = 0
 		p.Troops = 0
+		s.recordSectorLoss(planet, nukeX, nukeY, before, p, "toxicity", int(planet.Conditions[model.AtmosToxic]))
 		nuked = true
 	}
 
@@ -746,6 +754,7 @@ func (s *State) produce(star *model.Star, planet *model.Planet,
 		sec.Condition = sec.Type
 	}
 
+	before := *sec
 	// Population growth / starvation
 	maxSup := maxSupport(race, sec, compat[idx], int(planet.Conditions[model.AtmosToxic]))
 	diff := int(sec.Popn) - maxSup
@@ -767,6 +776,11 @@ func (s *State) produce(star *model.Star, planet *model.Planet,
 		}
 	} else if sec.Popn == 0 {
 		sec.Owner = 0
+	}
+	if diff > 0 && delta < 0 {
+		s.recordSectorLoss(planet, x, y, before, sec, "insufficient_support", maxSup)
+	} else {
+		s.recordSectorLoss(planet, x, y, before, sec, "unknown", 0)
 	}
 }
 

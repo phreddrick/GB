@@ -74,6 +74,7 @@ type turnEffects struct {
 	news      []db.NewsEntry
 	telegrams []db.TelegramEntry
 	market    *db.MarketSettlement
+	losses    civilianLossJournal
 }
 
 // turnAllocator stages ship and commodity numbers until the world commits.
@@ -318,6 +319,7 @@ func (s *State) persistTurn(kind string) persistResult {
 		News:             s.effects.news,
 		Telegrams:        s.effects.telegrams,
 		Market:           s.effects.market,
+		CivilianLosses:   s.effects.losses.CivilianLosses,
 		ShipAllocations:  s.turnAlloc.shipReservations,
 		ShipActorMax:     s.turnAlloc.shipActorMax,
 		ShipRetirements:  s.turnAlloc.retirements,
