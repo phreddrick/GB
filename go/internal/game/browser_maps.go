@@ -245,6 +245,10 @@ func (s *State) SystemMap(ctx context.Context, id gbnet.Identity, number int, op
 			return engine.SystemMap{}, errors.New("invalid orbit count")
 		}
 		v := engine.SystemMap{ID: number, Name: star.Name, Planets: []engine.Orbit{}}
+		if opts.SystemHazards && star.NovaStage <= 15 {
+			stage := star.NovaStage
+			v.NovaStage = &stage
+		}
 		for i := 0; i < int(star.NumPlanets); i++ {
 			orbit := engine.Orbit{Orbit: i + 1}
 			if p := s.planetAtOrbit(star, i); p != nil {
@@ -254,6 +258,15 @@ func (s *State) SystemMap(ctx context.Context, id gbnet.Identity, number int, op
 				}
 				if p.Info[id.PlayerNum-1].Explored {
 					orbit.Known = &engine.PlanetDetails{Name: star.PlanetNames[i], Type: kind, X: p.XPos, Y: p.YPos}
+					if opts.SystemHazards {
+						// doPlanet uses an int16 threshold. Only report the risk for a representable setting.
+						threshold := s.cfg.EnvirDamageTox
+						orbit.Known.ToxicSectorRisk = threshold >= math.MinInt16 && threshold <= math.MaxInt16 &&
+							int(p.Conditions[model.AtmosToxic]) > threshold
+						if star.NovaStage == 0 {
+							orbit.Known.CivilianSupportRisk = civilianSupportRisk(p, s.races[id.PlayerNum-1])
+						}
+					}
 				} else if opts.OrbitNames {
 					name := star.PlanetNames[i]
 					orbit.Name = &name
@@ -286,6 +299,24 @@ func (s *State) SystemMap(ctx context.Context, id gbnet.Identity, number int, op
 		}
 		return v, nil
 	})
+}
+
+// Report present pressure on the caller's own civilians. Production can change
+// the environment before the next population calculation, so this is no forecast.
+func civilianSupportRisk(p *model.Planet, race *model.Race) bool {
+	w, h := int(p.MaxX), int(p.MaxY)
+	if w > model.MaxX || h > model.MaxY || len(p.Sectors) != w*h {
+		return false
+	}
+	compat := compatibility(p, race)
+	for i := range p.Sectors {
+		sec := &p.Sectors[i]
+		if int(sec.Owner) == race.PlayerNum && sec.Popn > 0 && int(sec.Condition) < len(race.Likes) &&
+			int(sec.Popn) > maxSupport(race, sec, compat, int(p.Conditions[model.AtmosToxic])) {
+			return true
+		}
+	}
+	return false
 }
 
 // A nil system selects the current governor's assigned home at admission.

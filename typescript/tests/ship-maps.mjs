@@ -212,6 +212,15 @@ export async function checkShipMaps({browser, dir, url, spki, player, placement,
     await scopePath.getByText("/" + homeName, {exact:true}).waitFor();
     assert.equal(await draft.inputValue(), "survey");
     const displayed = await commandRead("map", systemURL);
+    assert.equal(displayed.nova_stage, 13);
+    const warning = page.getByRole("region", {name:"Active hazards"});
+    await warning.getByText("Nova in progress · Stage 13").waitFor();
+    await warning.getByText(/next full update advances to stage 14/).waitFor();
+    const toxic = displayed.planets.find(p => p.known?.toxic_sector_risk);
+    assert.ok(toxic, "explored fixture planet exceeds the environmental damage threshold");
+    await warning.getByRole("listitem").filter({hasText:toxic.known.name}).getByText(/randomly chosen sector/).waitFor();
+    assert.equal(await warning.evaluate(el => el.parentElement.getAttribute("aria-live")), "polite");
+    if (process.env.GB_HAZARD_SCREENSHOT) await warning.screenshot({path:process.env.GB_HAZARD_SCREENSHOT});
     const unseen = displayed.planets.find(p => !p.known && p.name);
     assert.ok(unseen, "a real unexplored planet in the displayed system");
     const target = star + "/" + unseen.orbit;
@@ -481,7 +490,8 @@ async function checkProbeOrders({page, url, placement, orders, frames, ctl}) {
   const older = await page.evaluate(async ({url, authorization}) => (await fetch(url, {headers:{
     authorization, "X-GB-Map-Ships":"1", "X-GB-Map-Orders":"1", "X-GB-Probe-Orders":"1", "X-GB-Orbit-Types":"1",
   }})).json(), {url:arrivedURL, authorization});
-  const {star_orbit, ...priorShape} = arrivedSystem;
+  const {star_orbit, nova_stage, ...priorShape} = arrivedSystem;
+  assert.equal(nova_stage, 0);
   assert.deepEqual(older, {...priorShape, planets:priorShape.planets.map(({name, ...slot}) => slot)});
   const atStar = page.getByRole("list",{name:"Ships in star orbit"}).getByRole("button",{name:/Scout Probe/});
   await atStar.press("Enter");

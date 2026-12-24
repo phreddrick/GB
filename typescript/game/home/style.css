@@ -144,6 +144,12 @@
 .surface-tile[data-selected]::after { content: ""; position: absolute; inset: -2px; border: 1px dashed currentColor; pointer-events: none; }
 .sector-inspector p { margin: .6rem 0; overflow-wrap: anywhere; }
 
+.system-hazards { margin: 1rem 0; padding: .85rem 1rem; border: 1px solid #bf9242; border-left-width: .35rem; background: #312615; color: #fff3d6; overflow-wrap: anywhere; }
+.system-hazards h3 { margin: 0; color: #ffda84; }
+.system-hazards p, .system-hazards ul { margin: .4rem 0 0; }
+.system-hazards ul { padding-inline-start: 1.25rem; }
+.system-hazards li + li { margin-top: .65rem; }
+.nova-status { color: #bdd2c7; font-size: .9rem; }
 .solar-system .chart-heading { flex-wrap: wrap; }
 .solar-system h2, .orbit-detail { overflow-wrap: anywhere; }
 .solar-layout { display: grid; grid-template-columns: minmax(0, 31rem) minmax(0, 1fr); gap: 1.5rem; align-items: center; margin-top: 1rem; }

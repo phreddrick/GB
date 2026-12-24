@@ -259,6 +259,7 @@ function Home() {
       }
       if (typeof selected === "object" && selected.page === "survey") headers.set("X-GB-Sector-Civilians", "1");
       if (typeof selected === "object" && selected.page === "system") {
+        headers.set("X-GB-System-Hazards", "1");
         headers.set("X-GB-Star-Orbit-Ships", "1");
         headers.set("X-GB-Orbit-Names", "1");
       }

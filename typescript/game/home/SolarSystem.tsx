@@ -38,6 +38,31 @@ function orbitLayout(planets: System["planets"]) {
   return points;
 }
 
+function SystemHazards({ system }: { system: System }) {
+  const stage = system.nova_stage;
+  const nova = stage !== undefined && stage > 0;
+  const planets = system.planets.filter(p => p.known?.toxic_sector_risk || p.known?.civilian_support_risk);
+  return <div aria-live="polite" aria-atomic="true">
+    {nova || planets.length ? <section className="system-hazards" aria-labelledby="hazard-title">
+      <h3 id="hazard-title">Active hazards</h3>
+      {nova && <>
+        <p><strong>Nova in progress · Stage {stage}</strong></p>
+        <p>Ships in this system can take damage.{stage !== 15 && " Hold off on unloading civilians while the nova is active."}</p>
+        <p>{stage === 13 ? "The next full update advances to stage 14, which clears civilians, troops and control from occupied sectors."
+          : stage === 14 ? "The stage 14 update already cleared civilians, troops and control from occupied sectors. The next full update advances to stage 15 and can halve the civilian population in each occupied sector."
+          : stage === 15 ? "The next full update ends the nova before planets are processed."
+          : "Full updates during the nova can halve each occupied sector’s civilian population. Stage 14 clears civilians, troops and sector control."}</p>
+      </>}
+      {planets.length > 0 && <ul>{planets.map(({ orbit, known }) => <li key={orbit}>
+        <strong>{known?.name || "Orbit " + orbit}</strong>
+        {known?.toxic_sector_risk && <p>Toxicity is above the damage threshold. A full update can wipe out civilians and troops in a randomly chosen sector.</p>}
+        {known?.civilian_support_risk && <p>Some of your civilians exceed their sector’s current population support. Starvation can reduce their numbers on a full update.</p>}
+      </li>)}</ul>}
+    </section> : null}
+    {!nova && <p className="nova-status">{stage === 0 ? "No active nova reported." : "Hazard data unavailable. Current nova status is unknown."}</p>}
+  </div>;
+}
+
 export function SolarSystem({ system, select, fleet }: { system: System; fleet: FleetSelection; select: (orbit: number) => void }) {
   const { planets } = system;
   const [orbit, setOrbit] = useState(planets.find(p => p.known)?.orbit ?? 1);
@@ -53,6 +78,7 @@ export function SolarSystem({ system, select, fleet }: { system: System; fleet: 
   return <section className="panel solar-system" aria-labelledby="solar-title">
     <div className="chart-heading"><h2 id="solar-title">{system.name}</h2>
       <span>{planets.length} {planets.length === 1 ? "orbit" : "orbits"}</span></div>
+    <SystemHazards system={system} />
     <div className="solar-layout">
       <figure className="solar-figure">
         <div className="solar-plot" role="group" aria-label="Planet orbits" aria-describedby="solar-caption">
