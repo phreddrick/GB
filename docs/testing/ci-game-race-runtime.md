@@ -209,9 +209,8 @@ earlier one fails, and any failure fails the required build/test/lint job.
 
 Game fixtures use disposable stores and actors. The immutable enrolled-world
 seed initializes once per test process. Real crash children are launched by
-their parent test with their own boundary and database. Tests that share
-inventory accounting in process (`TestGolden` and `TestCEWCallSite`) run
-together in the complement, which has no `-run` filter. Its TestMain still
+their parent test with their own boundary and database. `TestGolden` owns the remaining
+game inventory entries and runs in the complement, which has no `-run` filter. Its TestMain still
 validates the inventory. The normal suite and record reconciliation stay
 unfiltered. The driver preserves `GB_LONG_TESTS` from the caller.
 

@@ -55,13 +55,10 @@ the Go RNG becomes injectable and can be driven by the same sequence.
 
 ## Not covered in Phase 0 (and why)
 
-- `CEW_hit` strength multiplier at the call site (CR-27) is **not** covered by a
-  generated fixture: `shoot_ship_to_ship` needs the whole server state. It is
-  covered instead by `go/internal/game/cew_callsite_test.go`, which drives the
-  Go call site deterministically (target at exact CEW range, radiation mode,
-  no armour, body 40) and compares against the C formula at that call site,
-  `hits = strength * CEW_hit(...)`. The reference there is the C source line,
-  not a C execution; the harness covers `cew_hit_odds` and `CEW_hit` themselves.
+- The Phase 0 CSV generator covers `cew_hit_odds` and `CEW_hit`. The separate
+  [CR-27 call-site tests](../../docs/testing/cr27-cew-strength.md) now use
+  results from the original C ship-to-ship function for the strength
+  multiplier, range limits, radiation dose and hull damage.
 - `do_damage`, `ground_attack` casualties, `produce` with resources, population
   growth: RNG value dependent.
 

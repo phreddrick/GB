@@ -572,7 +572,7 @@ func (s *State) shootShipToShip(from, to *model.Ship, strength, cew, ignore int,
 
 	var hits int
 	if cew > 0 {
-		hits = s.cewHit(dist, int(from.CEWRange))
+		hits = strength * s.cewHit(dist, int(from.CEWRange))
 	} else {
 		hits, _ = s.numHits(dist, focus, strength, from.Tech,
 			int(from.Damage), fevade, tevade, fspeed, tspeed, tbody, caliber, defense)
