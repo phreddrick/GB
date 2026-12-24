@@ -247,6 +247,9 @@ func (s *State) runTurn(kind turnKind, trigger string) (err error) {
 	}
 	committed = res.rec
 	s.publishCommittedTurn(string(kind), res)
+	if kind == turnUpdate {
+		reportSafely(func() { s.logCivilianLosses(committed) })
+	}
 	finish("ok")
 
 	// Phase 3: best-effort delivery of the held notifications. The commit
