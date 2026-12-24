@@ -68,6 +68,7 @@ func (srv *Server) playerViewRead(w http.ResponseWriter, r *http.Request, key []
 		view, err = srv.game.BrowserCompletion(ctx, claims.identity())
 	case r.URL.Path == browserapi.Chart:
 		opts.ShipRoutes = r.Header.Get(browserapi.ShipRoutesHeader) == "1"
+		opts.Settlements = r.Header.Get(browserapi.SettlementsHeader) == "1"
 		opts.StarNames = r.Header.Get(browserapi.StarNamesHeader) == "1"
 		view, err = srv.game.SystemChart(ctx, claims.identity(), opts)
 	case r.URL.Path == browserapi.Help || r.PathValue("topic") != "":

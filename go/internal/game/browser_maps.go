@@ -83,6 +83,24 @@ func (s *State) chartShip(sh *model.Ship, opts engine.MapOptions) engine.MapShip
 	return v
 }
 
+// The turn census can lag a transfer. Match Survey's current sector ownership
+// and civilian count, stopping at the first settlement visible to this race.
+func (s *State) hasSettlement(star *model.Star, player int) bool {
+	for orbit := 0; orbit < int(star.NumPlanets); orbit++ {
+		planet := s.exploredPlanet(player, star, orbit)
+		if planet == nil {
+			continue
+		}
+		for i := range planet.Sectors {
+			sec := &planet.Sectors[i]
+			if int(sec.Owner) == player && sec.Popn > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (s *State) SystemChart(ctx context.Context, id gbnet.Identity, opts engine.MapOptions) (engine.SystemChart, error) {
 	return call(s, ctx, opBrowserMaps, func() (engine.SystemChart, error) {
 		if err := s.authorizeBrowserRead(id); err != nil {
@@ -97,7 +115,12 @@ func (s *State) SystemChart(ctx context.Context, id gbnet.Identity, opts engine.
 				continue
 			}
 			if star.IsExplored(id.PlayerNum) {
-				v.Stars = append(v.Stars, engine.ChartStar{KnownStar: engine.KnownStar{Name: star.Name, X: star.XPos, Y: star.YPos}, ID: number})
+				entry := engine.ChartStar{KnownStar: engine.KnownStar{Name: star.Name, X: star.XPos, Y: star.YPos}, ID: number}
+				if opts.Settlements {
+					settled := s.hasSettlement(star, id.PlayerNum)
+					entry.Settled = &settled
+				}
+				v.Stars = append(v.Stars, entry)
 			} else if opts.Unexplored {
 				point := engine.UnexploredStar{StarPosition: engine.StarPosition{X: star.XPos, Y: star.YPos}}
 				if opts.StarNames && strings.TrimSpace(star.Name) != "" {

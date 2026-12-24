@@ -117,6 +117,49 @@ func TestBrowserDisplaysActorScope(t *testing.T) {
 		t.Fatal("coordinates granted access to an unexplored system", err)
 	}
 	onEnrollmentActor(t, f, func() { f.state.stars[a.Star].SetExplored(b.Player) })
+	t.Run("settlement follows current own visible civilians", func(t *testing.T) {
+		check := func(id gbnet.Identity, want bool) {
+			t.Helper()
+			chart, err := f.state.SystemChart(ctx, id, engine.MapOptions{Settlements: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, star := range chart.Stars {
+				if star.ID == int(a.Star) {
+					if star.Settled == nil || *star.Settled != want {
+						t.Fatalf("player %d settlement should be %t", id.PlayerNum, want)
+					}
+					return
+				}
+			}
+			t.Fatal("missing explored star")
+		}
+		check(god, true)
+		onEnrollmentActor(t, f, func() {
+			pl := f.state.planets[a.Star][a.Planet]
+			pl.Info[b.Player-1].Explored = true
+		})
+		check(delegate, false) // Other race's populated planet.
+		onEnrollmentActor(t, f, func() {
+			pl := f.state.planets[a.Star][a.Planet]
+			for i := range pl.Sectors {
+				if int(pl.Sectors[i].Owner) == a.Player {
+					pl.Sectors[i].Popn = 0
+					pl.Sectors[i].Troops = 3
+				}
+			}
+		})
+		check(god, false) // Stale positive census, government ship and troops remain.
+		onEnrollmentActor(t, f, func() {
+			pl := f.state.planets[a.Star][a.Planet]
+			pl.Sectors[0].Owner, pl.Sectors[0].Popn = 2, 1
+			pl.Info[b.Player-1].Popn = 0
+		})
+		check(delegate, true)
+		check(god, false)
+		onEnrollmentActor(t, f, func() { f.state.planets[a.Star][a.Planet].Info[b.Player-1].Explored = false })
+		check(delegate, false)
+	})
 	checkChart(delegate, []engine.ChartStar{namedNorth, namedEast}, far)
 	checkChart(god, []engine.ChartStar{namedNorth}, append([]engine.StarPosition{{X: east.X, Y: east.Y}}, far...))
 	if m, err := f.state.SystemMap(ctx, delegate, int(a.Star), engine.MapOptions{OrbitTypes: true, Ships: true}); err != nil || m.Name != north.Name {
@@ -145,7 +188,7 @@ func TestBrowserDisplaysActorScope(t *testing.T) {
 	}
 	deny := func(id gbnet.Identity, want error) {
 		t.Helper()
-		v, err := f.state.SystemChart(ctx, id, engine.MapOptions{Unexplored: true, StarNames: true})
+		v, err := f.state.SystemChart(ctx, id, engine.MapOptions{Unexplored: true, StarNames: true, Settlements: true})
 		if !errors.Is(err, want) || v.Stars != nil || v.Unexplored != nil {
 			t.Fatal("inspection did not fail closed", err)
 		}

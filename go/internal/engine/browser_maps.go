@@ -1,7 +1,7 @@
 package engine
 
 type MapOptions struct {
-	Unexplored, StarNames, OrbitTypes, OrbitNames, Ships, Orders, ProbeOrders, ProbeFuel, StarOrbit, ShipRoutes, ShipDetails, SectorCivilians bool
+	Unexplored, StarNames, Settlements, OrbitTypes, OrbitNames, Ships, Orders, ProbeOrders, ProbeFuel, StarOrbit, ShipRoutes, ShipDetails, SectorCivilians bool
 }
 
 type MapNavigation struct {
@@ -78,7 +78,8 @@ type UnexploredStar struct {
 
 type ChartStar struct {
 	KnownStar
-	ID int `json:"id"`
+	ID      int   `json:"id"`
+	Settled *bool `json:"settled,omitempty"`
 }
 
 type SystemMap struct {

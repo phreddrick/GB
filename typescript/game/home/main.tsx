@@ -266,6 +266,7 @@ function Home() {
         headers.set("X-GB-Ship-Routes", "1");
         headers.set("X-GB-Unexplored-Positions", "1");
         headers.set("X-GB-Unexplored-Names", "1");
+        headers.set("X-GB-Star-Settlements", "1");
       }
       if (selected === "home" || (typeof selected === "object" && selected.page === "system")) headers.set("X-GB-Orbit-Types", "1");
       const response = await fetch(path, { ...options, headers });

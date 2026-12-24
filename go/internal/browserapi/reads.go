@@ -18,6 +18,7 @@ const (
 	ProbeFuelHeader       = "X-GB-Probe-Fuel"
 	MapOrdersHeader       = "X-GB-Map-Orders"
 	MapShipsHeader        = "X-GB-Map-Ships"
+	SettlementsHeader     = "X-GB-Star-Settlements"
 	StarNamesHeader       = "X-GB-Unexplored-Names"
 	UnexploredHeader      = "X-GB-Unexplored-Positions"
 	OrbitNamesHeader      = "X-GB-Orbit-Names"
