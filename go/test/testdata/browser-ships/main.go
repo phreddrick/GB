@@ -41,6 +41,9 @@ func main() {
 	target, err := s.GetPlanet(home.StOrbits, targetIndex)
 	check(err)
 	target.Info[1].Explored = true
+	if !probes {
+		target.Conditions[model.AtmosToxic] = 100
+	}
 	check(s.PutPlanet(target))
 	sd, err := s.GetStarData()
 	check(err)
@@ -58,6 +61,7 @@ func main() {
 		// Give the two explored planets colliding prefixes in orbit order.
 		star, err := s.GetStar(home.StOrbits)
 		check(err)
+		star.NovaStage = 13
 		star.PlanetNames[min(home.PNumOrbits, targetIndex)] = "Arcadia"
 		star.PlanetNames[max(home.PNumOrbits, targetIndex)] = "Arc"
 		check(s.PutStar(star))

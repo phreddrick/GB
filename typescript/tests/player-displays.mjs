@@ -107,6 +107,9 @@ export async function checkPlayerDisplays(page, base, player, placement, home) {
   assert.equal(await mapResponse.request().headerValue("x-gb-orbit-types"), "1");
   assert.equal(await mapResponse.request().headerValue("x-gb-orbit-names"), "1");
   const system = await mapResponse.json();
+  assert.equal(await mapResponse.request().headerValue("x-gb-system-hazards"), "1");
+  assert.equal(system.nova_stage, 0);
+  await page.getByText("No active nova reported.", {exact:true}).waitFor();
   assert.equal(system.id, stars[0].id);
   assert.ok(system.planets.length >= 2);
   assert.deepEqual(system.planets.map(p => p.orbit), system.planets.map((_, i) => i + 1));
@@ -117,13 +120,17 @@ export async function checkPlayerDisplays(page, base, player, placement, home) {
     return {status:r.status, map:await r.json()};
   }, {url:mapResponse.url(), auth});
   assert.equal(legacy.status, 200);
-  assert.deepEqual(legacy.map, {...system, planets:system.planets.map(({orbit, known}) => ({orbit, known}))});
+  assert.deepEqual(legacy.map, {id:system.id, name:system.name, planets:system.planets.map(({orbit, known}) => {
+    if (!known) return {orbit, known};
+    const {toxic_sector_risk, civilian_support_risk, ...original} = known;
+    return {orbit, known:original};
+  })});
   assert.equal(system.planets.find(p => p.known).type, known[0].known.type);
   const denied = await page.evaluate(async ({id,own,orbit,auth}) => {
     const requests = [`systems/${id}`, `systems/${id}/planets/1/surface`,
       `systems/${own}/planets/${orbit}/surface`, "help/shout", "help/quit"];
     return Promise.all(requests.map(async path => {
-      const res = await fetch("/api/v1/me/" + path, {headers:{Authorization:auth, "X-GB-Orbit-Names":"1", "X-GB-Orbit-Types":"1", "X-GB-Unexplored-Positions":"1", "X-GB-Unexplored-Names":"1"}});
+      const res = await fetch("/api/v1/me/" + path, {headers:{Authorization:auth, "X-GB-System-Hazards":"1", "X-GB-Orbit-Names":"1", "X-GB-Orbit-Types":"1", "X-GB-Unexplored-Positions":"1", "X-GB-Unexplored-Names":"1"}});
       return [res.status, res.headers.get("cache-control"), await res.text()];
     }));
   }, {id:1-stars[0].id,own:stars[0].id,orbit:system.planets.find(p => p.known === null).orbit,auth});

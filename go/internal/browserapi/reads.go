@@ -21,6 +21,7 @@ const (
 	SettlementsHeader     = "X-GB-Star-Settlements"
 	StarNamesHeader       = "X-GB-Unexplored-Names"
 	UnexploredHeader      = "X-GB-Unexplored-Positions"
+	SystemHazardsHeader   = "X-GB-System-Hazards"
 	OrbitNamesHeader      = "X-GB-Orbit-Names"
 	OrbitTypesHeader      = "X-GB-Orbit-Types"
 	Chart                 = "/api/v1/me/systems"

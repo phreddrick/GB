@@ -1017,6 +1017,12 @@
             }
           },
           {
+            "name": "X-GB-System-Hazards",
+            "in": "header",
+            "description": "Send 1 for the current nova stage of this explored star and evidenced risks on explored planets. Older servers omit these fields.",
+            "schema": { "type": "string", "enum": ["1"] }
+          },
+          {
             "name": "X-GB-Orbit-Names",
             "in": "header",
             "description": "Send 1 to include the name of each valid unexplored planet. Explored planets already have known.name.",
@@ -3027,6 +3033,14 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "toxic_sector_risk": {
+            "type": "boolean",
+            "description": "Current toxicity exceeds the engine threshold for environmental sector damage."
+          },
+          "civilian_support_risk": {
+            "type": "boolean",
+            "description": "Outside a nova, some civilians of this race currently exceed their sector's support."
+          },
           "name": {
             "type": "string"
           },
@@ -3089,6 +3103,10 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "nova_stage": {
+            "type": "integer", "minimum": 0, "maximum": 15,
+            "description": "Current reported nova stage. Zero means inactive. Omission means unavailable."
+          },
           "id": {
             "type": "integer",
             "minimum": 0,

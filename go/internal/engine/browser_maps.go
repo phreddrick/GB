@@ -1,7 +1,7 @@
 package engine
 
 type MapOptions struct {
-	Unexplored, StarNames, Settlements, OrbitTypes, OrbitNames, Ships, Orders, ProbeOrders, ProbeFuel, StarOrbit, ShipRoutes, ShipDetails, SectorCivilians bool
+	Unexplored, StarNames, Settlements, OrbitTypes, OrbitNames, Ships, Orders, ProbeOrders, ProbeFuel, StarOrbit, ShipRoutes, ShipDetails, SectorCivilians, SystemHazards bool
 }
 
 type MapNavigation struct {
@@ -83,6 +83,7 @@ type ChartStar struct {
 }
 
 type SystemMap struct {
+	NovaStage *uint8    `json:"nova_stage,omitempty"`
 	StarOrbit []MapShip `json:"star_orbit,omitempty"`
 	ID        int       `json:"id"`
 	Name      string    `json:"name"`
@@ -99,11 +100,13 @@ type Orbit struct {
 }
 
 type PlanetDetails struct {
-	Orbiting []MapShip `json:"orbiting,omitempty"`
-	Name     string    `json:"name"`
-	Type     string    `json:"type"`
-	X        float64   `json:"x"`
-	Y        float64   `json:"y"`
+	ToxicSectorRisk     bool      `json:"toxic_sector_risk,omitempty"`
+	CivilianSupportRisk bool      `json:"civilian_support_risk,omitempty"`
+	Orbiting            []MapShip `json:"orbiting,omitempty"`
+	Name                string    `json:"name"`
+	Type                string    `json:"type"`
+	X                   float64   `json:"x"`
+	Y                   float64   `json:"y"`
 }
 
 type SurfaceMap struct {

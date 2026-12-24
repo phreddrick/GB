@@ -209,6 +209,28 @@ export async function checkDenseOrbits(page, base) {
     if (process.env.GB_SYSTEM_MOBILE_SCREENSHOT) await panel.screenshot({path:process.env.GB_SYSTEM_MOBILE_SCREENSHOT});
     await page.getByRole("button", {name:"Refresh",exact:true}).click();
     assert.deepEqual(await checkGeometry(page, system), points);
+    const refresh = page.getByRole("button", {name:"Refresh",exact:true});
+    for (const [stage, details] of [
+      [5, [/can halve/]],
+      [14, [/already cleared civilians, troops and control/, /next full update advances to stage 15 and can halve/]],
+      [15, [/next full update ends the nova before planets are processed/]],
+    ]) {
+      map = {...system, nova_stage:stage};
+      await refresh.click();
+      const warning = page.getByRole("region", {name:"Active hazards"});
+      await warning.getByText("Nova in progress · Stage " + stage).waitFor();
+      await warning.getByText(/Ships in this system can take damage/).waitFor();
+      assert.equal(await warning.getByText(/unloading civilians/i).count(), stage === 15 ? 0 : 1);
+      for (const detail of details) await warning.getByText(detail).waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    map = {...system, nova_stage:0, planets:planets.map(p => p.orbit===1
+      ? {...p, known:{...p.known, civilian_support_risk:true}} : p)};
+    await refresh.click();
+    const risk = page.getByRole("region", {name:"Active hazards"});
+    await risk.getByText(/Starvation can reduce/).waitFor();
+    await risk.getByText("Opal", {exact:true}).waitFor();
+    assert.equal(await page.getByText(/Nova in progress/).count(), 0);
     for (const invalid of [{...planets[0], type:"bogus"}, {...planets[0], type:"Forest"}, {...planets[3], owner:2}, {...planets[3], name:42}]) {
       map = {...system, planets:planets.map(p => p.orbit === invalid.orbit ? invalid : p)};
       const loaded = page.waitForResponse(url);
@@ -221,6 +243,8 @@ export async function checkDenseOrbits(page, base) {
     map = {...system, planets:planets.map(({orbit,known}) => ({orbit,known}))};
     await page.getByRole("button", {name:"Retry",exact:true}).click();
     await checkGeometry(page, map);
+    await page.getByText("Hazard data unavailable. Current nova status is unknown.").waitFor();
+    assert.equal(await page.getByRole("region", {name:"Active hazards"}).count(), 0);
     await plot(page).getByRole("button",{name:"Inspect orbit 4, Unknown, unexplored",exact:true}).click();
     assert.equal(await page.locator("#orbit-detail .orbit-type").innerText(), "Unknown");
     await navigation.getByRole("button", {name:"Home system",exact:true}).click();
