@@ -38,6 +38,20 @@ func (s *Server) registerDesignAdmin(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, rows)
 	}))
+	mux.Handle(path+"/receipt", s.auth(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
+		account := r.URL.Query().Get("account")
+		game := r.URL.Query().Get("game")
+		if !enrollmentapi.ID(account, 64) || game != s.opts.Engine.Status().Universe.GameID() {
+			writeErr(w, 400, "invalid registration context")
+			return
+		}
+		receipt, e := s.opts.Accounts.RegistrationReceipt(account, game)
+		if e != nil {
+			accountError(w, e)
+			return
+		}
+		writeJSON(w, 200, receipt)
+	}))
 	mux.Handle(path+"/decision", s.auth(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
 		var in browseraccount.RegistrationDecision
 		if enrollmentapi.DecodeBody(r.Body, &in) != nil {

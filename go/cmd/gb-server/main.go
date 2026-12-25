@@ -160,7 +160,11 @@ func run() int {
 	if path := cfg.BrowserAccountsDB; path != "" {
 		accounts, e := browseraccount.OpenStore(path)
 		if e != nil {
-			logger.Error("could not open private GB account store")
+			if errors.Is(e, browseraccount.ErrAccountFormat) {
+				logger.Error("unsupported or incomplete private account store format; use a compatible release")
+			} else {
+				logger.Error("could not open private GB account store")
+			}
 			_ = store.Close()
 			return exitConfig
 		}

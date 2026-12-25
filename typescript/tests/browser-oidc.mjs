@@ -70,8 +70,44 @@ export async function checkOIDCBrowser({dir,startGame,env,hosted}) {
   const [row]=ctl("list");assert.equal(row.external.subject,sub);assert.equal(row.external.issuer,issuer);assert.equal(row.state,"pending");
   const file=join(home,"decision.json");await writeFile(file,JSON.stringify({id:row.id,username:row.username,target:row.target,external:row.external,action:"approve"}),{mode:0o600});
   await writeFile(file,JSON.stringify(ctl("preview","-f",file)));assert.equal(ctl("decide","-f",file).state,"approved");
-  await game.stop();game=await startGame(opts,["-dev-browser"]);
+  const principal=join(home,"principal.json");
+  await writeFile(principal,JSON.stringify({account:row.id,external:row.external}),{mode:0o600});
+  assert.equal(ctl("approver-status","-f",principal).enabled,false);
+  assert.equal(ctl("grant-approver","-f",principal).enabled,true);
+  const adminCLI=(...args)=>{const out=execFileSync(join(dir,"gbctl"),["-json",...args],{cwd:home,env:{GBCTL_SERVER:"http://"+env.GB_ADMIN_ADDR,GBCTL_TOKEN:env.GB_ADMIN_TOKEN}});return args[0]==="credentials"?undefined:JSON.parse(out);};
+  const restart=async()=>{await game.stop();game=await startGame(opts,["-dev-browser"]);};
+  const definitions=await page.evaluate(async()=>(await fetch("/api/enroll/options")).json());
+  await initializeReviewWorld(home,adminCLI,opts,definitions,restart);
+  await page.goto(base);const signed=page.waitForResponse(r=>new URL(r.url()).pathname==="/auth/oidc/finish");
+  await login();await page.getByText("Signed in as "+row.id+".").waitFor();
+  const {account_token:reviewToken,game:gameGrant}=await (await signed).json();assert.equal(gameGrant,undefined);
+  await page.getByRole("button",{name:"Review account requests"}).waitFor();
+  const decision=await exerciseReview({page,base,ctl,principal,env,dir,reviewToken});
+  await restart();
+  await page.goto(base);const replayLogin=page.waitForResponse(r=>new URL(r.url()).pathname==="/auth/oidc/finish");await login();
+  const fresh=(await (await replayLogin).json()).account_token;
+  assert.equal(await reviewPost(page,fresh,"design-decision",decision),200);
+  await page.getByText("Signed in as "+row.id+".").waitFor();
+  ctl("revoke-approver","-f",principal);
+  await page.getByRole("button",{name:"Review submitted race designs"}).click();
+  await page.getByText(/Review unavailable or changed/).waitFor();
+  const query=join(home,"event.json");await writeFile(query,JSON.stringify({account:row.id}),{mode:0o600});
+  const revoke=ctl("approver-event","-f",query);
+  assert.equal(revoke.action,"revoke");
+  assert.equal(ctl("approver-status","-f",principal).enabled,false);
+  const replacementPage=await browser.newPage();sub="replacement-subject";
+  await replacementPage.goto(base);await replacementPage.getByRole("button",{name:"Request an account"}).click();
+  await replacementPage.getByLabel("Requested username").fill("recovery-proof");await replacementPage.getByLabel("Request with identity provider").check();
+  await replacementPage.getByRole("button",{name:"Submit request"}).click();await replacementPage.getByText(/Give this private receipt/).waitFor();
+  await replacementPage.close();
+  const proof=ctl("list").find(r=>r.username==="recovery-proof");
+  await writeFile(file,JSON.stringify({account:row.id,revocation:revoke.generation,previous:row.external,replacement:proof.external,receipt:proof.id}));
+  ctl("rebind-approver","-f",file);
+  assert.equal(ctl("approver-event","-f",query).action,"rebind");
+  assert.equal(await page.evaluate(async token=>(await fetch("/api/local/account",{headers:{Authorization:"Bearer "+token}})).status,fresh),401);
   await page.goto(base);await login();await page.getByText("Signed in as "+row.id+".").waitFor();
+  assert.equal(await page.getByRole("button",{name:"Review account requests"}).count(),0);
+  await restart();
   assert.equal(await page.getByRole("region",{name:"Command console"}).count(),0);
   assert.equal(await page.evaluate(async()=> (await fetch("/auth/oidc/finish",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).status),401);
   await page.getByRole("button",{name:"Sign out"}).click();
@@ -101,4 +137,125 @@ export async function checkOIDCBrowser({dir,startGame,env,hosted}) {
   await page.getByRole("button",{name:"Sign out"}).click();await login();
   await page.getByText("Signed in as "+local.id+".").waitFor();
  }finally{await browser?.close();await game?.stop();await new Promise(resolve=>provider.close(resolve));}
+}
+
+// Only the host-side CLI can grant or revoke. The review UI receives the
+// ordinary account session through the real provider and private HTTPS route.
+async function exerciseReview({page,base,ctl,principal,env,dir,reviewToken}) {
+ const cli=(...args)=>JSON.parse(execFileSync(join(dir,"gbctl"),["-json",...args],{env:{
+  GBCTL_SERVER:"http://"+env.GB_ADMIN_ADDR, GBCTL_TOKEN:env.GB_ADMIN_TOKEN}}));
+
+ const world=cli("enroll-game-id").game_id;
+ const reg="http://"+env.GB_ADMIN_ADDR+"/admin/v1/registration";
+ assert.equal((await fetch(reg+"/window",{method:"POST",headers:{Authorization:"Bearer "+env.GB_ADMIN_TOKEN,
+  "Content-Type":"application/json"},body:JSON.stringify({game:world,open:true})})).status,200);
+ const bearer={Authorization:"Bearer "+reviewToken,"Content-Type":"application/json"};
+ const operatorAttempt=await fetch("http://"+env.GB_ADMIN_ADDR+"/admin/v1/registration/window",{method:"POST",headers:bearer,body:JSON.stringify({game:world,open:false})});
+ assert.equal(operatorAttempt.status,401);
+ assert.deepEqual(await page.evaluate(async token=>{
+  const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
+  return await Promise.all([fetch("/api/v1/me/home-system",{headers}),fetch("/admin/v1/registration/window",{method:"POST",headers,body:"{}"}),fetch("/api/local/review/accounts",{method:"POST",headers:{...headers,"Content-Type":"text/plain"},body:"{}"})].map(async r=>(await r).status));
+ },reviewToken),[401,404,415]);
+ const applicant=await page.context().browser().newPage();
+ try {
+  await applicant.goto(base);
+  const password=randomBytes(20).toString("hex");
+  await applicant.getByRole("button",{name:"Request an account"}).click();
+  await applicant.getByLabel("Requested username").fill("candidate");
+  await applicant.getByLabel("New account password").fill(password);
+  await applicant.getByLabel("Requested access").selectOption("new-race");
+  await applicant.getByRole("button",{name:"Submit request"}).click();
+  await applicant.getByText(/Request received/).waitFor();
+  assert.equal(await page.getByRole("link",{name:"Open standalone Racegen"}).count(),0);
+  assert.equal(await page.getByRole("link",{name:"Species editor",exact:true}).count(),0);
+  const target={intent:"link",game_id:world,player:2,race:"Existing fixture",governor:0};
+  const link=await applicant.evaluate(async ({target,password})=>(await (await fetch("/api/local/account-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:"mapped-fixture",password,target})})).json()).receipt,{target,password});
+  const claim={id:link,username:"mapped-fixture",target,action:"approve"};
+  for(const route of ["preview","decide"]){assert.equal(await reviewPost(page,reviewToken,route,claim),409);}
+  await page.getByRole("button",{name:"Review account requests"}).click();
+  await page.getByRole("heading",{name:"candidate"}).waitFor();
+  assert.equal(await page.getByText("mapped-fixture",{exact:true}).count(),0);
+  const claimFile=join(dir,"mapped-claim.json");
+  await writeFile(claimFile,JSON.stringify(claim),{mode:0o600});
+  const verified=ctl("preview","-f",claimFile);assert.equal(verified.binding.player,2);assert.equal(verified.binding.governor,0);
+  await writeFile(claimFile,JSON.stringify(verified));assert.equal(ctl("decide","-f",claimFile).decided_by,"private-admin");
+  await page.getByRole("button",{name:"Review account requests"}).click();
+  await page.getByRole("button",{name:"Review approval"}).click();
+  assert.equal(ctl("list").find(r=>r.username==="candidate").state,"pending");
+  await page.getByRole("button",{name:"Confirm decision"}).click();
+  await page.getByText("Decision recorded.").waitFor();
+  const actor=ctl("list").find(r=>r.username==="external-player");
+  assert.equal(ctl("list").find(r=>r.username==="candidate").decided_by,"account:"+actor.id);
+  await applicant.getByLabel("Sign-in method").selectOption("account");
+  await applicant.getByLabel("Username",{exact:true}).fill("candidate");
+  await applicant.getByLabel("Account password").fill(password);
+  const response=applicant.waitForResponse(r=>new URL(r.url()).pathname==="/auth/account");
+  await applicant.getByRole("button",{name:"Sign in",exact:true}).click();
+  const {account_token}=await (await response).json();
+  const denials=await applicant.evaluate(async token=>Promise.all(["accounts","preview","decide","designs","design-decision"].map(async path=>(await fetch("/api/local/review/"+path,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:"{}"})).status)),account_token);
+  assert.deepEqual(denials,[403,403,403,403,403]);
+  await applicant.getByLabel("Name",{exact:true}).fill("Submitted fixture");
+  await applicant.getByRole("button",{name:"Submit design for review"}).click();
+  await applicant.getByText(/Race design: submitted/).waitFor();
+  await page.getByRole("button",{name:"Review submitted race designs"}).click();
+  await page.getByText(/Requester candidate · Account/).waitFor();
+  const [submitted]=await (await fetch(reg+"/queue",{headers:{Authorization:"Bearer "+env.GB_ADMIN_TOKEN}})).json();
+  assert.equal(await applicant.getByRole("link",{name:"Species editor",exact:true}).count(),1);
+  const edit={game:world,revision:0,submit:true,spec:submitted.spec};
+  const reviewerEdit=await page.evaluate(async ({token,edit})=>(await fetch("/api/local/registration/edit",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(edit)})).status,{token:reviewToken,edit});
+  assert.equal(reviewerEdit,409);
+  const decision={account:submitted.account,id:submitted.id,game:submitted.game,revision:submitted.revision,action:"approve"};
+  await page.getByRole("button",{name:"Review placement"}).click();
+  await page.getByRole("button",{name:"Confirm decision"}).click();
+  await page.getByText("Decision recorded.").waitFor();
+  assert.deepEqual(await (await fetch(reg+"/queue",{headers:{Authorization:"Bearer "+env.GB_ADMIN_TOKEN}})).json(),[]);
+  const applicantID=ctl("list").find(r=>r.username==="candidate").id;
+  const receipt=await (await fetch(reg+"/receipt?"+new URLSearchParams({account:applicantID,game:world}),{headers:{Authorization:"Bearer "+env.GB_ADMIN_TOKEN}})).json();
+  assert.equal(receipt.state,"placed");assert.equal(receipt.approved_by,"account:"+actor.id);
+  assert.equal(receipt.approval_grant,ctl("list").find(r=>r.username==="candidate").grant_generation);
+  // Exercise a second real submission through the independent decline path.
+  const rejectedUser="decline-fixture",newTarget={intent:"new-race",game_id:world};
+  const rejectionID=await applicant.evaluate(async ({username,password,target})=>(await (await fetch("/api/local/account-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password,target})})).json()).receipt,{username:rejectedUser,password,target:newTarget});
+  assert.ok(rejectionID);
+  const access={id:rejectionID,username:rejectedUser,target:newTarget,action:"approve"};
+  assert.equal(await reviewPost(page,reviewToken,"decide",access),200);
+  const status=await applicant.evaluate(async ({username,password,edit})=>{
+   const login=await fetch("/auth/account",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password})});
+   const session=await login.json();
+   return (await fetch("/api/local/registration/edit",{method:"POST",headers:{Authorization:"Bearer "+session.account_token,"Content-Type":"application/json"},body:JSON.stringify(edit)})).status;
+  },{username:rejectedUser,password,edit:{...edit,spec:{...edit.spec,name:"Decline fixture"}}});
+  assert.equal(status,200);
+  await page.getByRole("button",{name:"Review submitted race designs"}).click();
+  await page.getByText(/Requester decline-fixture · Account/).waitFor();
+  await page.getByRole("button",{name:"Review decline"}).click();
+  await page.getByRole("button",{name:"Confirm decision"}).click();
+  await page.getByText("Decision recorded.").waitFor();
+  const declined=await (await fetch(reg+"/receipt?"+new URLSearchParams({account:rejectionID,game:world}),{headers:{Authorization:"Bearer "+env.GB_ADMIN_TOKEN}})).json();
+  assert.equal(declined.state,"declined");assert.equal(declined.decline_grant,receipt.approval_grant);
+  return decision;
+ } finally {await applicant.close();}
+}
+
+async function reviewPost(page,token,path,body){
+ return page.evaluate(async ({token,path,body})=>(await fetch("/api/local/review/"+path,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body)})).status,{token,path,body});
+}
+
+async function initializeReviewWorld(dir,cli,opts,defs,restart){
+ cli("universe","init","-seed","42","-stars","8","-min-planets","3","-max-planets","6");
+ const world=cli("enroll-game-id").game_id;
+ const manifest={schema_version:1,operator_id:"review-fixture",game_id:world,bootstrap_enabled:true,accounts:[]};
+ const inputs=[];
+ for(const [account,god] of [["initial",true],["existing",false]]){
+  const files=["race","gov"].map(role=>join(dir,account+"-"+role));
+  for(const path of files)await writeFile(path,randomBytes(24).toString("hex"),{mode:0o600});
+  const out=join(dir,account+"-auth.json");
+  cli("credentials","prepare","-account",account,"-race-file",files[0],"-governor-file",files[1],"-out",out,...(god?["--god-bootstrap"]:[]));
+  const binding=JSON.parse(await readFile(out,"utf8"));manifest.accounts.push(binding);
+  const request={credential_version:binding.credential_version,request_id:"place-"+account,game_id:world,account_id:account,god,guest:false,
+   spec:{name:god?"Bootstrap fixture":"Existing fixture",race_type:0,homeworld:0,attributes:Object.fromEntries(defs.attributes.map(a=>[a.key,a.default])),sector_compat:defs.sectors.map(s=>["Land","Plated"].includes(s.name)?100:0)}};
+  const input=join(dir,account+"-place.json");await writeFile(input,JSON.stringify(request),{mode:0o600});inputs.push(input);
+ }
+ opts.GB_ENROLL_AUTHORITY_FILE=join(dir,"authority.json");
+ await writeFile(opts.GB_ENROLL_AUTHORITY_FILE,JSON.stringify(manifest),{mode:0o600});
+ await restart();for(const path of inputs)cli("enroll","-f",path);
 }

@@ -14,6 +14,11 @@ import (
 	"github.com/phreddrick/GB/go/internal/wirejson"
 )
 
+type accountClaims struct {
+	jwt.RegisteredClaims
+	BindingVersion string `json:"binding_version,omitempty"`
+}
+
 const accountTTL = 15 * time.Minute
 
 // The account token authenticates account reads and registration on this listener
@@ -35,16 +40,30 @@ func (srv *Server) registerAccounts(mux *http.ServeMux, origin string, readKey [
 	}
 	var sessionKey [32]byte
 	rand.Read(sessionKey[:])
-	subject := func(w http.ResponseWriter, r *http.Request) string {
+	session := func(w http.ResponseWriter, r *http.Request) *jwt.RegisteredClaims {
 		auth := r.Header.Values("Authorization")
 		if len(auth) != 1 || !strings.HasPrefix(auth[0], "Bearer ") {
 			http.Error(w, "sign in required", http.StatusUnauthorized)
-			return ""
+			return nil
 		}
-		claims := &jwt.RegisteredClaims{}
+		claims := &accountClaims{}
 		tok, err := jwt.ParseWithClaims(strings.TrimPrefix(auth[0], "Bearer "), claims, func(t *jwt.Token) (any, error) { return sessionKey[:], nil }, jwt.WithValidMethods([]string{"HS256"}), jwt.WithAudience("gb/browser-account"), jwt.WithExpirationRequired())
 		if err != nil || !tok.Valid || claims.Subject == "" {
 			http.Error(w, "sign in required", http.StatusUnauthorized)
+			return nil
+		}
+		if db := directory.Store(); db != nil {
+			version, e := db.BindingVersion(claims.Subject, nil)
+			if e != nil || version != claims.BindingVersion {
+				http.Error(w, "sign in required", http.StatusUnauthorized)
+				return nil
+			}
+		}
+		return &claims.RegisteredClaims
+	}
+	subject := func(w http.ResponseWriter, r *http.Request) string {
+		claims := session(w, r)
+		if claims == nil {
 			return ""
 		}
 		return claims.Subject
@@ -85,15 +104,28 @@ func (srv *Server) registerAccounts(mux *http.ServeMux, origin string, readKey [
 		})
 	}
 	mux.HandleFunc("GET "+browseraccount.SelfPath, func(w http.ResponseWriter, r *http.Request) {
-		id := subject(w, r)
-		if id == "" {
+		claims := session(w, r)
+		if claims == nil {
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"account_id": id})
+		result := map[string]any{"account_id": claims.Subject}
+		if claims.ID != "" && directory.Store() != nil && directory.Store().Allows(browseraccount.ApproverProof{Account: claims.Subject, Generation: claims.ID}) {
+			result["review_requests"] = true
+		}
+		writeJSON(w, http.StatusOK, result)
 	})
-	issue := func(w http.ResponseWriter, r *http.Request, id string, hasMemberships bool) {
+	issue := func(w http.ResponseWriter, r *http.Request, id string, hasMemberships bool, generation string, identity *browseraccount.External) {
 		exp := time.Now().Add(accountTTL)
-		claims := jwt.RegisteredClaims{Subject: id, Audience: jwt.ClaimStrings{"gb/browser-account"}, ExpiresAt: jwt.NewNumericDate(exp)}
+		version := ""
+		if db := directory.Store(); db != nil {
+			var e error
+			version, e = db.BindingVersion(id, identity)
+			if e != nil {
+				http.Error(w, "sign in required", http.StatusUnauthorized)
+				return
+			}
+		}
+		claims := accountClaims{BindingVersion: version, RegisteredClaims: jwt.RegisteredClaims{ID: generation, Subject: id, Audience: jwt.ClaimStrings{"gb/browser-account"}, ExpiresAt: jwt.NewNumericDate(exp)}}
 		session, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(sessionKey[:])
 		if err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
@@ -127,6 +159,7 @@ func (srv *Server) registerAccounts(mux *http.ServeMux, origin string, readKey [
 	}
 	if srv.oidc != nil && srv.oidc.origin == origin {
 		srv.oidc.register(mux, srv, issue)
+		srv.registerReviewer(mux, session)
 	}
 	mux.HandleFunc("POST "+browseraccount.LoginPath, func(w http.ResponseWriter, r *http.Request) {
 		if origins := r.Header.Values("Origin"); len(origins) != 1 || origins[0] != origin {
@@ -155,6 +188,6 @@ func (srv *Server) registerAccounts(mux *http.ServeMux, origin string, readKey [
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
 			return
 		}
-		issue(w, r, id, hasMemberships)
+		issue(w, r, id, hasMemberships, "", nil)
 	})
 }

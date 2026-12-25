@@ -1,25 +1,19 @@
 package admin
 
 import (
-	"context"
 	"errors"
 	"io"
 	"net/http"
-	"time"
 
 	"github.com/phreddrick/GB/go/internal/browseraccount"
 	"github.com/phreddrick/GB/go/internal/enrollmentapi"
 	"github.com/phreddrick/GB/go/internal/wirejson"
 )
 
-type memberReviewer interface {
-	ReviewMembership(context.Context, browseraccount.Target) (*browseraccount.Membership, error)
-}
-
 // Both preview and decision require the private operator bearer. The decision
 // repeats the immutable request and the actor identity the operator reviewed.
 func (s *Server) registerAccountRequests(mux *http.ServeMux) error {
-	actor, ok := s.opts.Engine.(memberReviewer)
+	actor, ok := s.opts.Engine.(browseraccount.MembershipReviewer)
 	if !ok {
 		return errors.New("durable account decisions require the game actor")
 	}
@@ -42,6 +36,55 @@ func (s *Server) registerAccountRequests(mux *http.ServeMux) error {
 		}
 		reply(w, "list", rows)
 	}))
+	mux.Handle(requestsPath+"/approver-event", s.auth(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		var in browseraccount.EventQuery
+		if enrollmentapi.DecodeBody(r.Body, &in) != nil {
+			writeErr(w, 400, "invalid audit query")
+			return
+		}
+		event, err := db.GrantEvent(in.Account, in.Generation)
+		if err != nil {
+			accountError(w, err)
+			return
+		}
+		reply(w, "approver-event", event)
+	}))
+	mux.Handle(requestsPath+"/rebind-approver", s.auth(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		var in browseraccount.Rebind
+		if enrollmentapi.DecodeBody(r.Body, &in) != nil {
+			writeErr(w, 400, "invalid rebind")
+			return
+		}
+		if err := db.RebindRevoked(in); err != nil {
+			accountError(w, err)
+			return
+		}
+		reply(w, "rebind-approver", in)
+	}))
+	for _, op := range []string{"approver", "approver-status"} {
+		mux.Handle("/admin/v1/account-requests/"+op, s.auth(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+			var c browseraccount.ApproverChange
+			if enrollmentapi.DecodeBody(r.Body, &c) != nil {
+				writeErr(w, 400, "invalid approver change")
+				return
+			}
+			if op == "approver-status" {
+				generation, err := db.ApproverGeneration(c.Account, c.External)
+				if err != nil {
+					accountError(w, err)
+					return
+				}
+				c.Enabled = generation != ""
+				reply(w, op, c)
+				return
+			}
+			if err := db.SetApprover(c); err != nil {
+				accountError(w, err)
+				return
+			}
+			reply(w, op, c)
+		}))
+	}
 	for _, op := range []string{"preview", "decide"} {
 		mux.Handle("/admin/v1/account-requests/"+op, s.auth(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
 			var d browseraccount.Decision
@@ -50,35 +93,7 @@ func (s *Server) registerAccountRequests(mux *http.ServeMux) error {
 				writeErr(w, 400, "invalid decision")
 				return
 			}
-			row, e := db.Review(d)
-			if e != nil {
-				accountError(w, e)
-				return
-			}
-			if row.State != "pending" {
-				if op == "preview" {
-					accountError(w, browseraccount.ErrConflict)
-					return
-				}
-				reply(w, op, row)
-				return
-			}
-			var m *browseraccount.Membership
-			if d.Action == "approve" && d.Target.Intent == "link" {
-				ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-				defer cancel()
-				m, e = actor.ReviewMembership(ctx, d.Target)
-				if e != nil {
-					accountError(w, e)
-					return
-				}
-			}
-			if op == "preview" {
-				d.Binding = m
-				reply(w, op, d)
-				return
-			}
-			row, e = db.Decide(d, m)
+			row, e := db.ReviewDecision(r.Context(), actor, d, op == "preview")
 			if e != nil {
 				accountError(w, e)
 				return

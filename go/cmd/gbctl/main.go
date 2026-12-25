@@ -66,7 +66,7 @@ func run(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string
 	timeout := fs.Duration("timeout", 10*time.Minute, "overall request timeout")
 	asJSON := fs.Bool("json", false, "print the raw JSON reply")
 	fs.Usage = func() {
-		_, _ = fmt.Fprintf(stderr, "usage: gbctl [-server URL] [-timeout D] [-json] status|update|segment|quiesce|resume|accounts list [after-id]|accounts preview|decide -f decision.json|enroll-game-id|enroll -f request.json|enroll-status -request-id ID -game GAME -account ACCOUNT|credentials prepare|universe init -seed N [-stars N] [-min-planets N] [-max-planets N] [--starlist FILE] [--planlist FILE]\n")
+		_, _ = fmt.Fprintf(stderr, "usage: gbctl [-server URL] [-timeout D] [-json] status|update|segment|quiesce|resume|accounts list [after-id]|accounts preview|decide -f decision.json|accounts grant-approver|revoke-approver|approver-status -f principal.json|accounts approver-event -f event.json|accounts rebind-approver -f recovery.json|enroll-game-id|enroll -f request.json|enroll-status -request-id ID -game GAME -account ACCOUNT|credentials prepare|universe init -seed N [-stars N] [-min-planets N] [-max-planets N] [--starlist FILE] [--planlist FILE]\n")
 		_, _ = fmt.Fprintf(stderr, "token: GBCTL_TOKEN or GBCTL_TOKEN_FILE (never a flag)\n")
 		fs.PrintDefaults()
 	}
